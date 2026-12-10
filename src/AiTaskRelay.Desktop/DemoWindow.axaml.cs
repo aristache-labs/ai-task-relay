@@ -414,7 +414,8 @@ public sealed partial class DemoWindow : Window
 
     public sealed record ChatLine(string Author, string Text, bool IsUser)
     {
-        public HorizontalAlignment Alignment => IsUser ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        public string AccessibleName => $"{Author}: {Text}";
+        public HorizontalAlignment Alignment =>IsUser ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         public IBrush Accent => IsUser ? Brushes.LightSteelBlue : Brushes.MediumAquamarine;
     }
 }

@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Xunit;
@@ -186,6 +187,10 @@ public sealed class DesktopDemoTests
             await Until(() => chat.ItemCount > 0 && chat.GetVisualDescendants().OfType<ListBoxItem>().Any());
             var texts = chat.GetVisualDescendants().OfType<SelectableTextBlock>().Select(text => text.Text).ToList();
             Assert.Contains("Update the tracked fixture, keep the staged edit, and finish the fixture check.", texts);
+            var first = chat.GetVisualDescendants().OfType<ListBoxItem>().First();
+            var name = Avalonia.Automation.AutomationProperties.GetName(first);
+            Assert.StartsWith("You: Update the tracked fixture", name);
+            Assert.DoesNotContain("ChatLine", name);
         }
         finally
         {
@@ -195,6 +200,92 @@ public sealed class DesktopDemoTests
             await Until(() => closed);
         }
     }
+
+    [AvaloniaFact]
+    public async Task TranscriptRowsAreNeverSelectedButMessageTextStillSelects()
+    {
+        using var fixture = new AiTaskRelay.Harness.FixtureScenario();
+        var window = new DemoWindow(noSave: true, historyDirectory: Path.GetDirectoryName(fixture.HistoryPath)!);
+        window.SeedHistory(2000);
+        window.Show();
+        try
+        {
+            var chat = Get<ListBox>(window, "ChatList");
+            await Until(() => chat.ItemCount > 0 && chat.GetVisualDescendants().OfType<ListBoxItem>().Any());
+            var viewer = chat.GetVisualDescendants().OfType<ScrollViewer>().First();
+            viewer.Offset = new Vector(0, 400);
+            await Until(() => viewer.Offset.Y > 0);
+            AssertNoRowSelected(chat);
+
+            // Click the row, then drag across its text: the text selects partially, the row never does.
+            ListBoxItem? Placed() => chat.GetVisualDescendants().OfType<ListBoxItem>()
+                .FirstOrDefault(item => item.Bounds.Height > 0 && item.TranslatePoint(default, window) is not null);
+            await Until(() => Placed() is not null);
+            var row = Placed()!;
+            var text = row.GetVisualDescendants().OfType<SelectableTextBlock>().First();
+            window.MouseDown(Point(window, row, 6, row.Bounds.Height / 2), MouseButton.Left);
+            window.MouseUp(Point(window, row, 6, row.Bounds.Height / 2), MouseButton.Left);
+            AssertNoRowSelected(chat);
+
+            // Re-query: the realized containers can be recycled between pointer events.
+            text = chat.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .First(block => block.Bounds.Width > 0 && block.TranslatePoint(default, window) is not null);
+            var from = Point(window, text, 4, text.Bounds.Height / 2);
+            var to = Point(window, text, Math.Min(text.Bounds.Width - 4, 90), text.Bounds.Height / 2);
+            window.MouseDown(from, MouseButton.Left);
+            window.MouseMove(Point(window, text, 40, text.Bounds.Height / 2), RawInputModifiers.LeftMouseButton);
+            window.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(to, MouseButton.Left);
+            AssertNoRowSelected(chat);
+
+            // Headless Avalonia cannot hit-test glyphs, so partial text selection is set directly here;
+            // the native Windows run covers the real pointer drag and Ctrl+C.
+            text.SelectionStart = 0;
+            text.SelectionEnd = 6;
+            Assert.Equal(text.Text![..6], text.SelectedText);
+            AssertNoRowSelected(chat);
+
+            // Keyboard navigation moves focus between rows but never selects one.
+            row.Focus();
+            foreach (var key in new[] { Key.Down, Key.Down, Key.PageDown, Key.Up, Key.PageUp, Key.End, Key.Home })
+            {
+                window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
+                AssertNoRowSelected(chat);
+            }
+            // Navigation still works: End and Home move focus to the last and first rows.
+            window.KeyPress(Key.End, RawInputModifiers.None, PhysicalKey.None, null);
+            Assert.Equal(chat.ItemCount - 1, FocusedRowIndex(window, chat));
+            window.KeyPress(Key.Home, RawInputModifiers.None, PhysicalKey.None, null);
+            Assert.Equal(0, FocusedRowIndex(window, chat));
+            window.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
+            AssertNoRowSelected(chat);
+            Assert.InRange(chat.GetVisualDescendants().OfType<ListBoxItem>().Count(), 1, 150);
+        }
+        finally
+        {
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+            window.Close();
+            await Until(() => closed);
+        }
+    }
+
+    private static int FocusedRowIndex(Window window, ListBox chat)
+    {
+        var focused = TopLevel.GetTopLevel(window)!.FocusManager!.GetFocusedElement() as Visual;
+        var row = focused?.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault();
+        return row is null ? -1 : chat.IndexFromContainer(row);
+    }
+
+    private static void AssertNoRowSelected(ListBox chat)
+    {
+        Assert.Equal(-1, chat.SelectedIndex);
+        Assert.Null(chat.SelectedItem);
+        Assert.DoesNotContain(chat.GetVisualDescendants().OfType<ListBoxItem>(), item => item.IsSelected);
+    }
+
+    private static Point Point(Window window, Visual target, double x, double y) =>
+        target.TranslatePoint(new Point(x, y), window)!.Value;
 
     private static T Get<T>(Window window, string name) where T : Control => window.FindControl<T>(name)!;
 
