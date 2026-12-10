@@ -174,6 +174,28 @@ public sealed class DesktopDemoTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task ChatMessageTextIsSelectableForCopy()
+    {
+        using var fixture = new AiTaskRelay.Harness.FixtureScenario();
+        var window = new DemoWindow(noSave: true, historyDirectory: Path.GetDirectoryName(fixture.HistoryPath)!);
+        window.Show();
+        try
+        {
+            var chat = Get<ListBox>(window, "ChatList");
+            await Until(() => chat.ItemCount > 0 && chat.GetVisualDescendants().OfType<ListBoxItem>().Any());
+            var texts = chat.GetVisualDescendants().OfType<SelectableTextBlock>().Select(text => text.Text).ToList();
+            Assert.Contains("Update the tracked fixture, keep the staged edit, and finish the fixture check.", texts);
+        }
+        finally
+        {
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+            window.Close();
+            await Until(() => closed);
+        }
+    }
+
     private static T Get<T>(Window window, string name) where T : Control => window.FindControl<T>(name)!;
 
     private static void Click(Button button)
