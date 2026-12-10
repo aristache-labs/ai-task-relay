@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AiTaskRelay.Desktop"
         x:Class="AiTaskRelay.Desktop.DemoWindow"
         Title="AI Task Relay — Demo mode" Width="1230" Height="790" MinWidth="790" MinHeight="620"
         WindowStartupLocation="CenterScreen" Background="#15191C" Foreground="#E8ECEF"
@@ -89,7 +90,7 @@
         </DockPanel>
       </Border>
       <Grid Grid.Row="1" Margin="24,12" MaxWidth="790" RowDefinitions="*,Auto,Auto,Auto,Auto" RowSpacing="9">
-        <ListBox x:Name="ChatList" Background="Transparent" BorderThickness="0"
+        <local:TranscriptListBox x:Name="ChatList" Background="Transparent" BorderThickness="0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Shared conversation">
           <ListBox.ItemsPanel>
             <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
@@ -98,6 +99,7 @@
             <Style Selector="ListBoxItem">
               <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
               <Setter Property="Padding" Value="0,3"/>
+              <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
             </Style>
           </ListBox.Styles>
           <ListBox.ItemTemplate>
@@ -110,7 +112,7 @@
               </Border>
             </DataTemplate>
           </ListBox.ItemTemplate>
-        </ListBox>
+        </local:TranscriptListBox>
         <Border x:Name="ActivityCard" Grid.Row="1" Classes="card">
           <StackPanel Spacing="5">
             <TextBlock x:Name="ActivityLabel" Classes="label" />

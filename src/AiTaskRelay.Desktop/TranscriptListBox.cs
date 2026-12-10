@@ -1,0 +1,86 @@
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia;
+using Avalonia.VisualTree;
+
+namespace AiTaskRelay.Desktop;
+
+/// <summary>
+/// A virtualized transcript whose rows are never selected: clicks, drags and arrow keys leave text selection
+/// (and Ctrl+C) to the message text, and the keys only move focus between rows.
+/// </summary>
+public sealed class TranscriptListBox : ListBox
+{
+    private const int PageRows = 5;
+
+    protected override Type StyleKeyOverride => typeof(ListBox);
+
+    public TranscriptListBox()
+    {
+        // Safety net for any path that still selects a row, such as focus changes.
+        SelectionChanged += (_, _) =>
+        {
+            if (SelectedIndex >= 0)
+                SelectedIndex = -1;
+        };
+    }
+
+    protected override Control CreateContainerForItemOverride(object? item, int index, object? recycleKey) => new TranscriptItem();
+
+    protected override bool NeedsContainerOverride(object? item, int index, out object? recycleKey) =>
+        NeedsContainer<TranscriptItem>(item, out recycleKey);
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || ItemCount == 0)
+        {
+            // Ctrl+A would select every row; leave it to a focused message's own text selection.
+            if (e.Key == Key.A && e.KeyModifiers == KeyModifiers.Control)
+                return;
+            base.OnKeyDown(e);
+            return;
+        }
+
+        var current = FocusedRow();
+        var target = e.Key switch
+        {
+            Key.Down => current + 1,
+            Key.Up => current < 0 ? 0 : current - 1,
+            Key.PageDown => current + PageRows,
+            Key.PageUp => current - PageRows,
+            Key.Home => 0,
+            Key.End => ItemCount - 1,
+            _ => int.MinValue,
+        };
+        if (target == int.MinValue)
+        {
+            base.OnKeyDown(e);
+            return;
+        }
+
+        e.Handled = true;
+        target = Math.Clamp(target, 0, ItemCount - 1);
+        ScrollIntoView(target);
+        ContainerFromIndex(target)?.Focus(NavigationMethod.Directional);
+    }
+
+    private int FocusedRow()
+    {
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
+        for (; focused is not null && focused != this; focused = focused.GetVisualParent())
+            if (focused is TranscriptItem row)
+                return IndexFromContainer(row);
+        return -1;
+    }
+}
+
+/// <summary>A row that takes keyboard focus but never selects itself from a pointer press.</summary>
+public sealed class TranscriptItem : ListBoxItem
+{
+    protected override Type StyleKeyOverride => typeof(ListBoxItem);
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e) { }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { }
+}
