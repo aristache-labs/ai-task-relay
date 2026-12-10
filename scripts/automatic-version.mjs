@@ -12,11 +12,8 @@ if (commits.length) {
   const manifest = JSON.parse(readFileSync('package.json','utf8'));
   if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(manifest.version)) throw Error('Expected stable numeric version');
   const parts = manifest.version.split('.').map(Number);
-  const breaking = commits.some(({message}) => /^[a-z]+(?:\([^\n]*\))?!:|^BREAKING[ -]CHANGE:/m.test(message));
-  const feature = commits.some(({message}) => /^feat(?:\([^\n]*\))?:/.test(message));
-  const index = breaking ? 0 : feature ? 1 : 2;
-  parts[index]++;
-  parts.fill(0,index+1);
+  // Auto releases always bump patch (1.2.x). Use changesets for minor/major.
+  parts[2]++;
   if(parts.some(part => part > 65534)) throw Error('Version exceeds .NET limits');
   manifest.version=parts.join('.');
   const changelog=readFileSync('CHANGELOG.md','utf8');
