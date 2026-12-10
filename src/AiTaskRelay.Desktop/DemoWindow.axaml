@@ -134,6 +134,7 @@
           <StackPanel Spacing="8">
             <TextBlock x:Name="PreviewTitle" FontSize="15" FontWeight="SemiBold" Foreground="#89E1C1" />
             <TextBlock x:Name="PreviewNote" Text="Review the exact context the receiving fake agent will get." Classes="muted" TextWrapping="Wrap" />
+            <TextBlock x:Name="PreviewRequested" IsVisible="False" Foreground="#EAC784" FontWeight="SemiBold" TextWrapping="Wrap" />
             <ScrollViewer MaxHeight="215" HorizontalScrollBarVisibility="Disabled">
               <SelectableTextBlock x:Name="PreviewText" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" LineHeight="17" />
             </ScrollViewer>
@@ -165,6 +166,11 @@
             <TextBlock Text="Changes &amp; Checks" FontSize="15" FontWeight="SemiBold" />
             <TextBlock Text="CHECKS" Classes="label" />
             <Border Classes="card"><TextBlock x:Name="CheckRows" TextWrapping="Wrap" LineHeight="22" /></Border>
+            <StackPanel x:Name="RunsSection" Spacing="13" IsVisible="False">
+              <TextBlock Text="RUNS · MODEL AND EFFORT" Classes="label" />
+              <Border Classes="card"><TextBlock x:Name="RunRows" TextWrapping="Wrap" FontSize="12" LineHeight="19" AutomationProperties.Name="Run diagnostics" /></Border>
+              <Button x:Name="CopyDiagnosticsButton" Content="Copy diagnostics" Click="CopyDiagnostics" IsEnabled="False" />
+            </StackPanel>
             <TextBlock Text="WORKTREE FILES" Classes="label" />
             <Border Classes="card"><TextBlock x:Name="FileRows" TextWrapping="Wrap" FontFamily="Consolas" LineHeight="21" /></Border>
             <TextBlock x:Name="ChangeSummary" Classes="muted" TextWrapping="Wrap" FontSize="11" />

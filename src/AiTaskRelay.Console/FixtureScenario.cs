@@ -62,7 +62,20 @@ public sealed class FixtureScenario : IDisposable
             if (file.IsReadOnly)
                 file.IsReadOnly = false;
         }
-        _root.Delete(recursive: true);
+        // A killed process can hold its working directory for a moment after Windows reports it exited, so retry briefly.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                _root.Delete(recursive: true);
+                return;
+            }
+            catch (Exception error) when (attempt < 20 && error is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(100);
+                _root.Refresh();
+            }
+        }
     }
 
     private void ValidateRoot()

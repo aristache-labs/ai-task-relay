@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 using AiTaskRelay.Core;
 using AiTaskRelay.Harness;
@@ -23,9 +24,10 @@ internal enum LivePhase
 
 internal sealed record LiveSnapshot(int Version, LivePhase Phase, string Label, string Text);
 internal sealed record LiveCheck(bool Ok, string Detail);
-internal sealed record LiveFacts(string? Refusal, bool TurnStarted, bool ToolObserved);
-internal sealed record LiveContext(WindowsWriterLease Lease, Action<string> Delta, Action<Guid, RunOutcome> TurnEnded, Action<string> Note);
-internal sealed record LiveAgent(IAgentAdapter Adapter, Func<Task?> Completion, Func<Task<bool>> Interrupt, Func<LiveFacts> Facts);
+/// <summary>ReportedModel and ReportedEffort are evidence from this run's own connection only; null means the provider did not report it.</summary>
+internal sealed record LiveFacts(string? Refusal, bool TurnStarted, bool ToolObserved, string? ReportedModel = null, string? ReportedEffort = null);
+internal sealed record LiveContext(WindowsWriterLease Lease, Action<string> Delta, Action<Guid, RunOutcome> TurnEnded, Action<string> Note, Action<string?, string?> Reported);
+internal sealed record LiveAgent(IAgentAdapter Adapter, Func<Task?> Completion, Func<Task<bool>> Interrupt, Func<LiveFacts> Facts, RequestedSettings Requested);
 
 /// <summary>The provider side of the live handoff test. Checks and launches are separate so nothing runs before the operator confirms.</summary>
 internal interface ILiveBackend
@@ -36,6 +38,8 @@ internal interface ILiveBackend
     TimeSpan ClaudeTimeout { get; }
     /// <summary>How long Windows gets to report a job empty on its own before the job is forced down.</summary>
     TimeSpan SettleTimeout { get; }
+    /// <summary>What would be requested from this provider, shown on the confirmation card before it starts.</summary>
+    RequestedSettings Requested(AgentKind kind);
     Task<LiveCheck> CheckAsync(AgentKind kind);
     LiveAgent CreateAgent(AgentKind kind, LiveContext context);
 }
@@ -57,6 +61,8 @@ internal sealed class LiveHandoffSession : IRelaySession
     private string _text = "Nothing has been sent. Review the first turn and confirm it to begin.";
     private int _version;
     private LiveAgent? _current;
+    private ImmutableList<RunDiagnostic> _runs = [];
+    private Guid? _activeRun;
     private (string Codename, string Number)? _chosen;
     private Guid _codexRun;
     private DateTime _codexEmptyAt;
@@ -84,6 +90,12 @@ internal sealed class LiveHandoffSession : IRelaySession
     public bool WriterHeld => _lease.IsHeld;
     public void AddMessage(TaskMessage message) => _relay.AppendMessage(message);
     internal string StartDescription => _backend.StartDescription;
+    internal RequestedSettings Requested(AgentKind kind) => _backend.Requested(kind);
+    /// <summary>In-memory diagnostics, one entry per provider run. Cleared with the session; never written to disk.</summary>
+    internal IReadOnlyList<RunDiagnostic> Diagnostics
+    {
+        get { lock (_gate) return _runs; }
+    }
     internal string WorktreePath => _fixture.Worktree.Path;
     /// <summary>True once the Claude adapter was asked to start; stays false when the handoff is canceled or invalidated.</summary>
     internal bool ClaudeStartAttempted { get; private set; }
@@ -184,11 +196,15 @@ internal sealed class LiveHandoffSession : IRelaySession
             var agent = _backend.CreateAgent(AgentKind.Codex, Context(reply));
             lock (_gate)
                 _current = agent;
+            var codexRecord = AddRun(AgentKind.Codex, agent.Requested);
             if (!_relay.Start(agent.Adapter))
             {
+                UpdateRun(codexRecord, run => run with { Outcome = "Did not start" });
                 Stop("The Codex adapter did not start (launch gate blocked it or the CLI is missing).");
                 return;
             }
+
+            UpdateRun(codexRecord, run => run with { Outcome = "Running" });
 
             _codexRun = _relay.Task.RunId!.Value;
             Set(LivePhase.CodexRunning, "CODEX · LIVE", "One read-only Codex turn is running. Switch agent stays disabled until Windows confirms Codex's job is empty.");
@@ -204,11 +220,13 @@ internal sealed class LiveHandoffSession : IRelaySession
             var facts = agent.Facts();
             var clean = _fixture.Worktree.Run("status", "--porcelain").Length == 0;
             var parsed = HandoffSmokeLogic.ParseCodexReply(text);
+            var codexDiag = Finish(codexRecord, facts, empty);
             var problem = facts.Refusal is not null ? $"Codex was refused before the turn: {facts.Refusal}"
                 : !facts.TurnStarted ? "The Codex turn never started."
                 : timedOut ? "The Codex turn timed out."
                 : _relay.Task.Outcome != RunOutcome.Completed ? $"The Codex turn ended as {_relay.Task.Outcome}."
                 : facts.ToolObserved ? "Codex used a tool or requested an approval, which stops the diagnostic."
+                : codexDiag.HasMismatch ? $"Codex reported a different {codexDiag.MismatchText.ToLowerInvariant()} than was requested."
                 : !clean ? "The disposable worktree changed during the Codex turn."
                 : !empty ? "Windows could not confirm the Codex job empty."
                 : forced ? "The Codex job had to be forced down."
@@ -251,10 +269,12 @@ internal sealed class LiveHandoffSession : IRelaySession
             var recording = new RecordingAdapter(agent.Adapter);
             lock (_gate)
                 _current = agent;
+            var claudeRecord = AddRun(AgentKind.Claude, agent.Requested);
             var confirmed = _relay.Confirm(preview.Id, recording);
             ClaudeStartAttempted = recording.Run is not null;
             if (!confirmed)
             {
+                RemoveRun(claudeRecord);
                 _relay.AppendMessage(new TaskMessage("Relay", "The handoff changed: the payload or the worktree no longer matches the reviewed preview. Nothing was sent to Claude. Open Switch agent to review a fresh preview."));
                 Set(LivePhase.ReadyForSwitch, "PREVIEW INVALIDATED", "The reviewed preview no longer matches. Nothing was sent to Claude.");
                 return;
@@ -262,9 +282,12 @@ internal sealed class LiveHandoffSession : IRelaySession
 
             if (recording.Run is null || _relay.Task.Stage == TaskStage.Failed)
             {
+                UpdateRun(claudeRecord, run => run with { Outcome = "Did not start" });
                 Stop("The Claude adapter did not start (launch gate blocked it or the CLI is missing).");
                 return;
             }
+
+            UpdateRun(claudeRecord, run => run with { Outcome = "Running" });
 
             _relay.AppendMessage(new TaskMessage("Relay", $"{AgentKind.Codex} → {AgentKind.Claude} · confirmed handoff of the exact reviewed payload."));
             Set(LivePhase.ClaudeRunning, "CLAUDE · LIVE", "One Claude turn is running with tools and local integrations disabled.");
@@ -279,11 +302,13 @@ internal sealed class LiveHandoffSession : IRelaySession
                 _relay.AppendMessage(new TaskMessage("Claude", text));
             var facts = agent.Facts();
             var clean = _fixture.Worktree.Run("status", "--porcelain").Length == 0;
+            var claudeDiag = Finish(claudeRecord, facts, empty);
             var expected = HandoffSmokeLogic.ExpectedClaudeReply(_chosen!.Value.Codename, _chosen.Value.Number);
             var problem = facts.Refusal is not null ? $"Claude was refused before the turn: {facts.Refusal}"
                 : timedOut ? "The Claude turn timed out."
                 : _relay.Task.Outcome != RunOutcome.Completed ? $"The Claude turn ended as {_relay.Task.Outcome}."
                 : facts.ToolObserved ? "Claude used a tool or requested an approval, which stops the diagnostic."
+                : claudeDiag.HasMismatch ? $"Claude reported a different {claudeDiag.MismatchText.ToLowerInvariant()} than was requested."
                 : !clean ? "The disposable worktree changed during the Claude turn."
                 : !empty ? "Windows could not confirm the Claude job empty."
                 : forced ? "The Claude job had to be forced down."
@@ -311,7 +336,73 @@ internal sealed class LiveHandoffSession : IRelaySession
     }
 
     private LiveContext Context(StringBuilder reply) => new(_lease, delta => { lock (reply) reply.Append(delta); }, _relay.ObserveTurnEnd,
-        note => { try { _relay.AppendMessage(new TaskMessage("Relay", note)); } catch (ObjectDisposedException) { } });
+        note => { try { _relay.AppendMessage(new TaskMessage("Relay", note)); } catch (ObjectDisposedException) { } },
+        (model, effort) => ReportActive(model, effort));
+
+    private Guid AddRun(AgentKind provider, RequestedSettings requested)
+    {
+        var run = new RunDiagnostic(Guid.NewGuid(), provider, requested, null, null, "Not started", null);
+        lock (_gate)
+        {
+            _runs = _runs.Add(run);
+            _activeRun = run.Id;
+            _version++;
+        }
+
+        return run.Id;
+    }
+
+    private void RemoveRun(Guid id)
+    {
+        lock (_gate)
+        {
+            _runs = _runs.RemoveAll(run => run.Id == id);
+            if (_activeRun == id)
+                _activeRun = null;
+            _version++;
+        }
+    }
+
+    private void UpdateRun(Guid id, Func<RunDiagnostic, RunDiagnostic> change)
+    {
+        lock (_gate)
+        {
+            var at = _runs.FindIndex(run => run.Id == id);
+            if (at < 0)
+                return;
+            _runs = _runs.SetItem(at, change(_runs[at]));
+            _version++;
+        }
+    }
+
+    /// <summary>The active run's own connection reported a model or effort. Only that run's entry changes; earlier runs are never touched.</summary>
+    private void ReportActive(string? model, string? effort)
+    {
+        Guid? active;
+        lock (_gate)
+            active = _activeRun;
+        if (active is { } id)
+            UpdateRun(id, run => run with
+            {
+                ReportedModel = LiveDiagnostics.Sanitize(model) ?? run.ReportedModel,
+                ReportedEffort = LiveDiagnostics.Sanitize(effort) ?? run.ReportedEffort,
+            });
+    }
+
+    /// <summary>Closes a run's entry with its final evidence: the connection's reported values, the outcome, and Windows' job check.</summary>
+    private RunDiagnostic Finish(Guid id, LiveFacts facts, bool jobEmpty)
+    {
+        var outcome = _relay.Task.Outcome?.ToString() ?? "Unknown";
+        UpdateRun(id, run => run with
+        {
+            ReportedModel = LiveDiagnostics.Sanitize(facts.ReportedModel) ?? run.ReportedModel,
+            ReportedEffort = LiveDiagnostics.Sanitize(facts.ReportedEffort) ?? run.ReportedEffort,
+            Outcome = outcome,
+            JobEmpty = jobEmpty,
+        });
+        lock (_gate)
+            return _runs.First(run => run.Id == id);
+    }
 
     private void Set(LivePhase phase, string label, string text)
     {

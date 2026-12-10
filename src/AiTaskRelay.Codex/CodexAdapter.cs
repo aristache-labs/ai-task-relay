@@ -28,6 +28,8 @@ public sealed class CodexAdapter(
     public bool TurnStartSent { get; private set; }
     /// <summary>Diagnostic only: a tool item or approval request was observed, so the smoke test failed.</summary>
     public bool ToolInvocationObserved { get; private set; }
+    /// <summary>The model this connection's thread/start response reported. Evidence from the server, never the echoed request.</summary>
+    public string? ReportedModel { get; private set; }
     private static readonly string[] TextOnlyItems = ["userMessage", "agentMessage", "reasoning"];
 
     public AgentStart Start(AgentRun run)
@@ -118,6 +120,11 @@ public sealed class CodexAdapter(
                         approvalPolicy = "on-request", sandbox = "workspace-write", ephemeral = true, config = (Dictionary<string, object>?)null,
                     });
                 var thread = await Response(output, 4);
+                // The thread/start response reports the model. It reports an effort only as the thread's own value, which the turn's
+                // request can override, so the effective effort for the turn is deliberately not taken from it.
+                ReportedModel = Text(thread, "model");
+                if (ReportedModel is { } reportedModel)
+                    diagnostic?.Invoke("reported-model=" + reportedModel);
                 if (diag)
                 {
                     var sandbox = thread.GetProperty("sandbox");

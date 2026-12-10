@@ -115,6 +115,8 @@ public sealed partial class DemoWindow : Window
         PreviewTitle.Text = "Start the Codex turn · live test";
         PreviewNote.Text = "Review exactly what will be sent to Codex. Nothing runs until you confirm. Cancel sends nothing and starts no provider process.";
         PreviewText.Text = Live!.StartDescription;
+        PreviewRequested.Text = Live.Requested(AgentKind.Codex).Describe(AgentKind.Codex);
+        PreviewRequested.IsVisible = true;
         ConfirmButton.Content = "Start Codex turn";
         PreviewCard.IsVisible = true;
         ConfirmButton.Focus();
@@ -345,6 +347,9 @@ public sealed partial class DemoWindow : Window
         PreviewTitle.Text = Live is null ? $"Continue with {preview.Receiver}" : $"Continue with {preview.Receiver} · live";
         PreviewNote.Text = Live is null ? DemoPreviewNote
             : $"Review the exact text that will be sent to {preview.Receiver}. Nothing is sent until you confirm. Cancel sends nothing and starts no Claude process. Any change to the payload or worktree invalidates this preview.";
+        PreviewRequested.IsVisible = Live is not null;
+        if (Live is { } requestedFor)
+            PreviewRequested.Text = requestedFor.Requested(preview.Receiver).Describe(preview.Receiver) + " The values the session reports are shown in Changes & Checks once it starts.";
         PreviewText.Text = preview.Text;
         PreviewCard.IsVisible = true;
         ConfirmButton.Focus();
@@ -418,6 +423,31 @@ public sealed partial class DemoWindow : Window
         });
     }
 
+    // Test seam: lets a test capture what would be copied. Production uses the system clipboard.
+    internal Func<string, Task>? CopyTextOverride { get; set; }
+
+    private async void CopyDiagnostics(object? sender, RoutedEventArgs args)
+    {
+        if (Live is not { } live || live.Diagnostics.Count == 0)
+            return;
+        // Only provider, requested and reported model and effort, outcome and the Windows job check; built fresh from in-memory entries.
+        var text = LiveDiagnostics.CopyText(live.Diagnostics);
+        try
+        {
+            if (CopyTextOverride is { } copy)
+                await copy(text);
+            else if (Clipboard is { } clipboard)
+                await clipboard.SetTextAsync(text);
+            else
+                return;
+            CopyDiagnosticsButton.Content = "Copied";
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException or IOException)
+        {
+            CopyDiagnosticsButton.Content = "Copy failed";
+        }
+    }
+
     private void ToggleChanges(object? sender, RoutedEventArgs args) => ChangesPanel.IsVisible = !ChangesPanel.IsVisible;
     private void Approve(object? sender, RoutedEventArgs args) => DecideApproval("Approved for the simulated run.");
     private void Deny(object? sender, RoutedEventArgs args) => DecideApproval("Denied for the simulated run.");
@@ -435,6 +465,7 @@ public sealed partial class DemoWindow : Window
         _preview = null;
         _startPending = false;
         PreviewCard.IsVisible = false;
+        PreviewRequested.IsVisible = false;
         ConfirmButton.Content = "Confirm handoff";
     }
 
@@ -445,6 +476,12 @@ public sealed partial class DemoWindow : Window
         RailAgent.Text = _record.Agent is null ? "No active run" : $"{_record.Agent} · {(Live is null ? "simulated" : "live")}";
         CheckRows.Text = string.Join(Environment.NewLine, _record.Checks.TakeLast(4).Select(check => $"{check.Name}  ·  {check.Status}"));
         FileRows.Text = string.Join(Environment.NewLine, _changes);
+        RunsSection.IsVisible = Live is not null;
+        if (Live is { } runs)
+        {
+            RunRows.Text = LiveDiagnostics.Entries(runs.Diagnostics);
+            CopyDiagnosticsButton.Content = "Copy diagnostics";
+        }
         ChangeSummary.Text = Live is null ? "MM  Staged and unstaged changes\n??   Untracked file" : "Synthetic fixture only. Any change here stops the test.";
     }
 
@@ -498,6 +535,7 @@ public sealed partial class DemoWindow : Window
             ConfirmButton.IsEnabled = enabled && (_preview is not null || _startPending);
             CancelPreviewButton.IsEnabled = ConfirmButton.IsEnabled;
             RecheckButton.IsEnabled = false;
+            CopyDiagnosticsButton.IsEnabled = !_closing && live.Diagnostics.Count > 0;
             NoSaveButton.IsVisible = NewSavedButton.IsVisible = DeleteHistoryButton.IsVisible = false;
             NoSaveButton.IsEnabled = NewSavedButton.IsEnabled = DeleteHistoryButton.IsEnabled = ConfirmDeleteButton.IsEnabled = false;
             return;

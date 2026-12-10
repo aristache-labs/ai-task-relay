@@ -19,10 +19,15 @@ internal sealed class FakeLiveBackend : ILiveBackend
     public bool ClaudeChecksPass = true;
     public string CodexReply = "CODENAME=Moonfox; CHECKPOINT=47";
     public bool CodexUsesATool;
+    public string? CodexReportedModel = "gpt-6.1-sol";
+    public string? ClaudeReportedModel = "claude-haiku-5-5";
+    public bool ReportClaudeOnStart = true;
     public string StartDescription => "Receiver: Codex (scripted)." + Environment.NewLine + HandoffSmokeLogic.CodexPrompt;
     public TimeSpan CodexTimeout => TimeSpan.FromSeconds(30);
     public TimeSpan ClaudeTimeout => TimeSpan.FromSeconds(30);
     public TimeSpan SettleTimeout => TimeSpan.FromSeconds(60);
+    public RequestedSettings Requested(AgentKind kind) => kind == AgentKind.Codex
+        ? new("gpt-6.1-sol", "low") : new(RequestedSettings.ProviderDefault, RequestedSettings.ProviderDefault);
     public IEnumerable<FakeLiveAgent> Started(AgentKind kind) => Agents.Where(agent => agent.Kind == kind && agent.Run is not null);
 
     public Task<LiveCheck> CheckAsync(AgentKind kind)
@@ -37,7 +42,8 @@ internal sealed class FakeLiveBackend : ILiveBackend
         var agent = new FakeLiveAgent(kind, context, this, Directory.CreateDirectory(Path.Combine(_dir, Agents.Count.ToString())).FullName);
         lock (Agents)
             Agents.Add(agent);
-        return new(agent, () => agent.Completion, agent.InterruptAsync, () => new(null, agent.Run is not null, agent.ToolObserved));
+        return new(agent, () => agent.Completion, agent.InterruptAsync,
+            () => new(null, agent.Run is not null, agent.ToolObserved, agent.Reported ? agent.ModelToReport : null), Requested(kind));
     }
 
     public void Cleanup()
@@ -56,12 +62,25 @@ internal sealed class FakeLiveAgent(AgentKind kind, LiveContext context, FakeLiv
     public Task? Completion { get; private set; }
     public int ProcessId { get; private set; }
     public bool ToolObserved => Kind == AgentKind.Codex && backend.CodexUsesATool;
+    public bool Reported { get; private set; }
+    public string? ModelToReport => Kind == AgentKind.Codex ? backend.CodexReportedModel : backend.ClaudeReportedModel;
+
+    /// <summary>The scripted provider reports its model on its own connection; the test decides when.</summary>
+    public void Report()
+    {
+        if (ModelToReport is null)
+            return;
+        Reported = true;
+        context.Reported(ModelToReport, null);
+    }
 
     public AgentStart Start(AgentRun run)
     {
         Run = run;
         // A real process in the real Windows Job Object, so the writer lease and the exit check are the real ones.
         ProcessId = context.Lease.Launch(run.Id, ContainmentFixture.Dotnet, ContainmentFixture.Arguments("parent", directory), directory);
+        if (Kind == AgentKind.Codex || backend.ReportClaudeOnStart)
+            Report();
         Completion = Task.Run(async () =>
         {
             await _gate.Task;
@@ -95,7 +114,7 @@ public sealed class LiveHandoffWindowTests
     private static string[] Authors(Window window) => Get<ListBox>(window, "ChatList").Items.Cast<DemoWindow.ChatLine>().Select(line => line.Author).ToArray();
     private static string[] Lines(Window window) => Get<ListBox>(window, "ChatList").Items.Cast<DemoWindow.ChatLine>().Select(line => line.Text).ToArray();
 
-    private static async Task<(DemoWindow Window, FakeLiveBackend Backend)> OpenAsync(Action<FakeLiveBackend>? configure = null)
+    internal static async Task<(DemoWindow Window, FakeLiveBackend Backend)> OpenAsync(Action<FakeLiveBackend>? configure = null)
     {
         var backend = new FakeLiveBackend();
         configure?.Invoke(backend);
@@ -105,7 +124,7 @@ public sealed class LiveHandoffWindowTests
         return (window, backend);
     }
 
-    private static async Task Finish(DemoWindow window, FakeLiveBackend backend)
+    internal static async Task Finish(DemoWindow window, FakeLiveBackend backend)
     {
         var closed = false;
         window.Closed += (_, _) => closed = true;
@@ -115,7 +134,7 @@ public sealed class LiveHandoffWindowTests
     }
 
     /// <summary>Runs the first confirmation and Codex's turn until Windows reports its job empty.</summary>
-    private static async Task<FakeLiveAgent> RunCodexAsync(DemoWindow window, FakeLiveBackend backend)
+    internal static async Task<FakeLiveAgent> RunCodexAsync(DemoWindow window, FakeLiveBackend backend)
     {
         Click(Get<Button>(window, "ConfirmButton"));
         await Until(() => backend.Started(AgentKind.Codex).Any());
@@ -361,15 +380,15 @@ public sealed class LiveHandoffWindowTests
         Assert.Contains("Auto-reload", description);
     }
 
-    private static T Get<T>(Window window, string name) where T : Control => window.FindControl<T>(name)!;
+    internal static T Get<T>(Window window, string name) where T : Control => window.FindControl<T>(name)!;
 
-    private static void Click(Button button)
+    internal static void Click(Button button)
     {
         Assert.True(button.IsEnabled);
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
-    private static async Task Until(Func<bool> ready)
+    internal static async Task Until(Func<bool> ready)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         while (!ready())
