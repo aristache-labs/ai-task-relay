@@ -1,5 +1,25 @@
 # ai-task-relay
 
+## 1.2.6
+
+### Added
+
+- add offline launch gates for executable, model, effort and provider facts (605d7cf)
+- add version-scoped Codex ChatGPT route policy (427cdd7)
+- add read-only Codex route preflight and stricter config checks (0428e7d)
+- classify Codex backend endpoint and report all config checks at once (c8f22f0)
+- add opt-in one-turn Claude diagnostic through the adapter and Job Object (327967d)
+- enhance CodexAdapter with optional diagnostic support and improved config checks (4920b99)
+- enhance ClaudeCodeAdapter with tool-use observation and improve pre-launch checks (81eab6f)
+- implement live handoff testing and enhance session management (4d7d68c)
+- enhance CodexAdapter and DemoWindow with model reporting and diagnostics (2ad9d66)
+
+### Fixed
+
+- drop a pending Claude approval on a matching control_cancel_request (524496d)
+
+
+
 ## 1.2.5
 
 - fix: stop selecting chat rows and name them Author: message (00bc9e2)
