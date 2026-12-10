@@ -13,5 +13,7 @@
     <ProjectReference Include="../../src/AiTaskRelay.Console/AiTaskRelay.Console.csproj" />
     <ProjectReference Include="../../src/AiTaskRelay.Codex/AiTaskRelay.Codex.csproj" />
     <ProjectReference Include="../../src/AiTaskRelay.ClaudeCode/AiTaskRelay.ClaudeCode.csproj" />
+    <ProjectReference Include="../../src/AiTaskRelay.Desktop/AiTaskRelay.Desktop.csproj" />
+    <PackageReference Include="Avalonia.Headless.XUnit" Version="11.3.23" />
   </ItemGroup>
 </Project>

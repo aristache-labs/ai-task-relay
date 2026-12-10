@@ -4,5 +4,6 @@
   <Project Path="src/AiTaskRelay.Platform.Windows/AiTaskRelay.Platform.Windows.csproj" />
   <Project Path="src/AiTaskRelay.Codex/AiTaskRelay.Codex.csproj" />
   <Project Path="src/AiTaskRelay.ClaudeCode/AiTaskRelay.ClaudeCode.csproj" />
+  <Project Path="src/AiTaskRelay.Desktop/AiTaskRelay.Desktop.csproj" />
   <Project Path="tests/AiTaskRelay.Core.Tests/AiTaskRelay.Core.Tests.csproj" />
 </Solution>

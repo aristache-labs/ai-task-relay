@@ -1,0 +1,163 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="AiTaskRelay.Desktop.DemoWindow"
+        Title="AI Task Relay — Demo mode" Width="1230" Height="790" MinWidth="790" MinHeight="620"
+        WindowStartupLocation="CenterScreen" Background="#15191C" Foreground="#E8ECEF"
+        FontFamily="Segoe UI" FontSize="13">
+  <Window.Styles>
+    <Style Selector="Button">
+      <Setter Property="Background" Value="#1C2227" />
+      <Setter Property="BorderBrush" Value="#313A41" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="11,7" />
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="#75D7B5" />
+      <Setter Property="Foreground" Value="#102A22" />
+      <Setter Property="BorderBrush" Value="#75D7B5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="#191E22" />
+      <Setter Property="BorderBrush" Value="#293238" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="14" />
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="#A5B0B9" />
+    </Style>
+    <Style Selector="TextBlock.label">
+      <Setter Property="Foreground" Value="#8898A3" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="54,*" ColumnDefinitions="208,*">
+    <Border Grid.ColumnSpan="2" Background="#101315" BorderBrush="#293238" BorderThickness="0,0,0,1">
+      <DockPanel Margin="18,0" LastChildFill="False">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBlock Text="◫" Foreground="#75D7B5" FontWeight="SemiBold" FontSize="22" VerticalAlignment="Center" />
+          <TextBlock Text="AI Task Relay" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </StackPanel>
+        <Border DockPanel.Dock="Right" VerticalAlignment="Center" CornerRadius="5" Background="#29251B" Padding="9,5">
+          <TextBlock Text="Demo mode" Foreground="#EAC784" FontWeight="SemiBold" />
+        </Border>
+      </DockPanel>
+    </Border>
+    <Border Grid.Row="1" Background="#111518" BorderBrush="#293238" BorderThickness="0,0,1,0">
+      <DockPanel Margin="13,18">
+        <StackPanel DockPanel.Dock="Bottom" Spacing="5" Margin="4,0">
+          <TextBlock Classes="muted" Text="●  In-memory history" />
+          <TextBlock Classes="muted" FontSize="11" Text="Local fixture · simulated agents" />
+        </StackPanel>
+        <StackPanel Spacing="13">
+          <TextBlock Classes="label" Text="PROJECTS" Margin="4,0" />
+          <TextBlock Text="⌄  relay-fixture" FontWeight="SemiBold" Margin="4,0" />
+          <Border Background="#1E282A" CornerRadius="5" BorderThickness="2,0,0,0" BorderBrush="#75D7B5" Padding="8">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Continue the fixture" TextWrapping="Wrap" />
+              <TextBlock x:Name="RailAgent" Classes="muted" FontSize="11" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <Grid Grid.Row="1" Grid.Column="1" RowDefinitions="53,*" ColumnDefinitions="*,Auto">
+      <Border Grid.ColumnSpan="2" BorderBrush="#293238" BorderThickness="0,0,0,1">
+        <DockPanel Margin="18,0" VerticalAlignment="Center">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+            <Border CornerRadius="6" Background="#20362F" Padding="10,6" VerticalAlignment="Center">
+              <TextBlock x:Name="ActiveAgent" Foreground="#89E1C1" FontWeight="SemiBold" />
+            </Border>
+            <Button x:Name="ChangesToggle" Content="Changes &amp; Checks" Click="ToggleChanges" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="11" VerticalAlignment="Center">
+            <TextBlock Text="Continue the fixture" FontSize="15" FontWeight="SemiBold" />
+            <TextBlock Text="linked worktree" Classes="muted" FontFamily="Consolas" VerticalAlignment="Center" />
+          </StackPanel>
+        </DockPanel>
+      </Border>
+      <Grid Grid.Row="1" Margin="24,12" MaxWidth="790" RowDefinitions="*,Auto,Auto,Auto,Auto" RowSpacing="9">
+        <ListBox x:Name="ChatList" Background="Transparent" BorderThickness="0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Shared conversation">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+              <Setter Property="Padding" Value="0,3"/>
+            </Style>
+          </ListBox.Styles>
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="card" HorizontalAlignment="{Binding Alignment}" MaxWidth="680">
+                <StackPanel Spacing="5">
+                  <TextBlock Text="{Binding Author}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding Accent}" />
+                  <TextBlock Text="{Binding Text}" TextWrapping="Wrap" LineHeight="19" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Border x:Name="ActivityCard" Grid.Row="1" Classes="card">
+          <StackPanel Spacing="5">
+            <TextBlock x:Name="ActivityLabel" Classes="label" />
+            <TextBlock x:Name="ActivityText" TextWrapping="Wrap" Classes="muted" MinHeight="19"/>
+          </StackPanel>
+        </Border>
+        <Border x:Name="ApprovalCard" Grid.Row="2" Classes="card" IsVisible="False">
+          <StackPanel Spacing="8">
+            <TextBlock Text="Simulated approval · continue the fixture check" FontWeight="SemiBold" />
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Button Content="Approve" Click="Approve" />
+              <Button Content="Deny" Click="Deny" />
+              <Button x:Name="DisconnectButton" Content="Simulate disconnect" Click="Disconnect" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border x:Name="PreviewCard" Grid.Row="3" Classes="card" IsVisible="False" BorderBrush="#40584E">
+          <StackPanel Spacing="8">
+            <TextBlock x:Name="PreviewTitle" FontSize="15" FontWeight="SemiBold" Foreground="#89E1C1" />
+            <TextBlock Text="Review the exact context the receiving fake agent will get." Classes="muted" />
+            <ScrollViewer MaxHeight="215" HorizontalScrollBarVisibility="Disabled">
+              <SelectableTextBlock x:Name="PreviewText" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" LineHeight="17" />
+            </ScrollViewer>
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+              <Button x:Name="CancelPreviewButton" Content="Cancel" Click="CancelPreview" />
+              <Button x:Name="ConfirmButton" Classes="primary" Content="Confirm handoff" Click="Confirm" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Grid.Row="4" Classes="card">
+          <StackPanel Spacing="9">
+            <TextBox x:Name="Composer" Watermark="Reply in the shared conversation…" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="42"
+                     AutomationProperties.Name="Message composer" KeyDown="ComposerKeyDown" />
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="7">
+                <Button x:Name="StopButton" Content="Stop" Click="Stop" IsEnabled="False"/>
+                <Button x:Name="SwitchButton" Content="Switch agent" Click="Switch" IsEnabled="False"/>
+                <Button x:Name="SendButton" Content="Send" Classes="primary" Click="Send" IsEnabled="False"/>
+              </StackPanel>
+              <TextBlock Classes="muted" Text="Enter to send" FontSize="11" VerticalAlignment="Center" />
+            </DockPanel>
+          </StackPanel>
+        </Border>
+      </Grid>
+      <Border x:Name="ChangesPanel" Grid.Row="1" Grid.Column="1" Width="246" Background="#111518"
+              BorderBrush="#293238" BorderThickness="1,0,0,0" Padding="14">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="13">
+            <TextBlock Text="Changes &amp; Checks" FontSize="15" FontWeight="SemiBold" />
+            <TextBlock Text="CHECKS" Classes="label" />
+            <Border Classes="card"><TextBlock x:Name="CheckRows" TextWrapping="Wrap" LineHeight="22" /></Border>
+            <TextBlock Text="WORKTREE FILES" Classes="label" />
+            <Border Classes="card"><TextBlock x:Name="FileRows" TextWrapping="Wrap" FontFamily="Consolas" LineHeight="21" /></Border>
+            <TextBlock x:Name="ChangeSummary" Classes="muted" TextWrapping="Wrap" FontSize="11" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>
