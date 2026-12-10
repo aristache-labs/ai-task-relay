@@ -172,6 +172,17 @@ Stress mode seeds 5,000 messages in a No-save task.
 
 ## Commands
 
+Pushing commits to master automatically bumps the version and prepends changelog
+entries from commit subjects. Ordinary commits select a patch bump, feat: or
+feat(scope): selects minor, and a conventional breaking-change marker selects
+major. Each run includes all unversioned non-merge commits and uses the highest
+bump. The bot commits synchronized npm and .NET versions directly to master.
+GitHub must permit the Actions token to write to master, including any branch rules.
+Publishing downloadable releases remains manual.
+
+The automatic workflow uses .changeset/last-versioned-commit as its baseline.
+Manual changesets are optional and are separate from this automatic workflow.
+
 | Command | Description |
 | --- | --- |
 | dotnet build .\AiTaskRelay.slnx | Build all projects |
@@ -257,18 +268,13 @@ The current demo targets Windows 11 x64. Platform containment, key protection, p
 
 GitHub Actions runs the Release build and offline suite on Windows for pull
 requests and pushes to master. It checks that npm and .NET versions agree.
-The Prepare release workflow opens or updates a version PR when changesets reach
-master, generating the version updates and changelog through the existing script.
-
-Enable **Allow GitHub Actions to create and approve pull requests** in repository
-Settings → Actions → General. The workflow uses the built-in GitHub token. A PR
-created with that token may need Windows CI started manually through **Run workflow**,
-selecting the release PR branch. Review and merge the version PR when ready.
+Automatic version commits use the built-in GitHub token with contents write access.
+Branch protection must permit that bot to push version metadata to master.
 GitHub Release creation and distribution stay manual.
 
 Report problems and suggest improvements through [Issues][issues], or submit a pull request.
 
-Run the offline suite before submitting code changes. Keep fake-provider tests deterministic and preserve the distinction between provider completion and writer exit. Add a changeset for release-worthy changes. Documentation-only updates can omit one.
+Run the offline suite before submitting code changes. Keep fake-provider tests deterministic and preserve the distinction between provider completion and writer exit. Write descriptive commit subjects, since they become changelog entries automatically.
 
 ## Contributors
 
