@@ -66,11 +66,13 @@ public sealed partial class DemoWindow : Window
             if (_noSave)
                 return (new DemoSession(new MemoryTaskStore(), null), false);
             _history ??= new DemoHistory(_historyDirectory);
-            var store = _history.Store;
-            if (store.IsDeleted && !createAfterDeletion)
+            if (_history.IsDeleted && !createAfterDeletion)
+            {
+                _history.Delete();
                 return ((DemoSession?)null, false);
-            var checkpoint = store.Load();
-            return (new DemoSession(store, checkpoint), checkpoint is not null);
+            }
+            var checkpoint = _history.Load();
+            return (new DemoSession(_history, checkpoint), checkpoint is not null);
         });
         _session = session;
         if (session is null)
@@ -121,7 +123,7 @@ public sealed partial class DemoWindow : Window
             return;
         var history = _history;
         await EndSession(keepHistoryLock: true);
-        await Task.Run(history.Store.Delete);
+        await Task.Run(history.Delete);
         ActivityLabel.Text = "HISTORY DELETED";
         ActivityText.Text = "Conversation and recovery copies removed. Worktree files were kept.";
     });

@@ -1,4 +1,6 @@
 using AiTaskRelay.Desktop;
+using AiTaskRelay.Harness;
+using AiTaskRelay.Platform.Windows;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -18,6 +20,76 @@ public static class DemoTestApp
 
 public sealed class DesktopDemoTests
 {
+    [AvaloniaFact]
+    public async Task SecondWindowCannotRecoverOrRewriteDeletedHistory()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        using var sandbox = new FixtureScenario();
+        var directory = Path.GetDirectoryName(sandbox.HistoryPath)!;
+        var checkpoint = Path.Combine(directory, "task.json");
+        var windows = new List<DemoWindow>();
+        string? demoFixture = null;
+        try
+        {
+            var owner = Open();
+            await Until(() => Get<Button>(owner, "SendButton").IsEnabled);
+            var store = new EncryptedTaskStore(checkpoint, new CurrentUserKeyProtector(), keepRecovery: true);
+            demoFixture = store.Load()!.FixtureDirectory;
+            Get<TextBox>(owner, "Composer").Text = "conversation about to be deleted";
+            Click(Get<Button>(owner, "SendButton"));
+            await Until(() => Get<TextBox>(owner, "Composer").Text == "" && Get<Button>(owner, "DeleteHistoryButton").IsEnabled);
+
+            var second = Open();
+            await Until(() => Get<TextBlock>(second, "ActivityLabel").Text == "DEMO PAUSED");
+            Assert.Contains("Another demo window", Get<TextBlock>(second, "ActivityText").Text);
+            Assert.Equal(0, Get<ListBox>(second, "ChatList").ItemCount);
+            Assert.False(Get<Button>(second, "SendButton").IsEnabled);
+            Assert.False(Get<Button>(second, "DeleteHistoryButton").IsEnabled);
+
+            Click(Get<Button>(owner, "DeleteHistoryButton"));
+            Click(Get<Button>(owner, "ConfirmDeleteButton"));
+            await Until(() => Get<TextBlock>(owner, "ActivityLabel").Text == "HISTORY DELETED");
+            await Close(owner);
+            Assert.Equal(0, Get<ListBox>(second, "ChatList").ItemCount);
+            Assert.False(Get<Button>(second, "SendButton").IsEnabled);
+
+            var reopened = Open();
+            await Until(() => Get<TextBlock>(reopened, "ActivityLabel").Text == "HISTORY DELETED");
+            Assert.Equal(0, Get<ListBox>(reopened, "ChatList").ItemCount);
+            Assert.False(Get<Button>(reopened, "SendButton").IsEnabled);
+            Assert.Null(store.Load());
+            Assert.False(File.Exists(checkpoint));
+            Assert.False(File.Exists(checkpoint + ".previous"));
+            Assert.True(File.Exists(Path.Combine(demoFixture!, "task", "tracked.txt")));
+        }
+        finally
+        {
+            foreach (var window in windows.ToArray())
+                await Close(window);
+            if (demoFixture is not null)
+                FixtureScenario.Reopen(demoFixture).Dispose();
+        }
+
+        DemoWindow Open()
+        {
+            var window = new DemoWindow(noSave: false, historyDirectory: directory);
+            windows.Add(window);
+            window.Show();
+            return window;
+        }
+
+        async Task Close(DemoWindow window)
+        {
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+            window.Close();
+            await Until(() => closed);
+            windows.Remove(window);
+        }
+    }
+
     [AvaloniaFact]
     public async Task TypesAndScrollsDuringStreamingThenStopsAndHandsOffBothWays()
     {

@@ -96,9 +96,43 @@ public sealed class RecoveryTests
         // A recovery copy left behind by an interrupted deletion must stay invisible.
         File.WriteAllBytes(path + ".previous", previous);
         Assert.Null(reopenedStore.Load());
-        reopenedStore.Save(new TaskRecord("Explicit new task"));
+        Assert.Throws<InvalidOperationException>(() => reopenedStore.Save(lastValid));
+        reopenedStore.StartAfterDeletion(new TaskRecord("Explicit new task"));
         Assert.Equal("Explicit new task", reopenedStore.Load()!.Request);
         Assert.False(File.Exists(path + ".previous"));
+    }
+
+    [Fact]
+    public void InterruptedDeleteHidesLockedRecoveryCopyAndRejectsLateSave()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        using var fixture = new FixtureScenario();
+        var path = fixture.HistoryPath;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var store = new EncryptedTaskStore(path, new CurrentUserKeyProtector(), keepRecovery: true);
+        var old = new TaskRecord("old conversation");
+        store.Save(old);
+        store.Save(old with { RemainingWork = "later checkpoint" });
+        var temporary = path + ".stale.tmp";
+        File.WriteAllBytes(temporary, File.ReadAllBytes(path));
+        using (var locked = new FileStream(path + ".previous", FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.Throws<IOException>(store.Delete);
+            Assert.True(store.IsDeleted);
+            Assert.True(File.Exists(path + ".previous"));
+            Assert.True(File.Exists(temporary));
+            Assert.Null(store.Load());
+            Assert.Throws<InvalidOperationException>(() => store.Save(old));
+        }
+
+        var reopened = new EncryptedTaskStore(path, new CurrentUserKeyProtector(), keepRecovery: true);
+        Assert.Null(reopened.Load());
+        reopened.Delete();
+        Assert.False(File.Exists(path + ".previous"));
+        Assert.False(File.Exists(temporary));
+        Assert.Null(reopened.Load());
     }
 
     [Fact]

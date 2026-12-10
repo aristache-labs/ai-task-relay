@@ -19,14 +19,14 @@ internal sealed class DemoSession : IDisposable
 
     internal DemoSession(ITaskStore store, TaskRecord? restored)
     {
-        _keepFixture = store is EncryptedTaskStore;
+        _keepFixture = store is DemoHistory;
         _seedChanges = restored is null;
         _fixture = restored is null ? new FixtureScenario() :
             FixtureScenario.Reopen(restored.FixtureDirectory ?? throw new IOException("Saved history has no fixture location."));
         _writer = new WindowsWriterLease(_fixture.Worktree.Path);
         try
         {
-            _relay = new TaskCoordinator(_fixture.Worktree, _writer, store, new TaskRecord(Request)
+            var initial = new TaskRecord(Request)
             {
                 FixtureDirectory = _fixture.DirectoryPath,
                 Messages =
@@ -34,7 +34,10 @@ internal sealed class DemoSession : IDisposable
                     new("You", Request, true),
                     new("Codex · simulated", "I opened the linked task worktree. I’ll prepare the staged, unstaged, and untracked edits and start the fixture check."),
                 ],
-            });
+            };
+            if (restored is null && store is DemoHistory { IsDeleted: true } history)
+                history.StartAfterDeletion(initial);
+            _relay = new TaskCoordinator(_fixture.Worktree, _writer, store, initial);
             _sourceIndex = _fixture.Source.Run("rev-parse", "--path-format=absolute", "--git-path", "index").TrimEnd('\r', '\n');
             _initialIndex = File.ReadAllBytes(_sourceIndex);
             _sourceHead = _fixture.Source.Run("rev-parse", "HEAD");

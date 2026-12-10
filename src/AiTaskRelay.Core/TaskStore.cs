@@ -111,6 +111,23 @@ public sealed class EncryptedTaskStore(string path, IKeyProtector keyProtector, 
 
     public void Save(TaskRecord task)
     {
+        if (IsDeleted)
+            throw new InvalidOperationException("The saved conversation was deleted. Start a new conversation explicitly.");
+        SaveCheckpoint(task);
+    }
+
+    public void StartAfterDeletion(TaskRecord newTask)
+    {
+        if (!IsDeleted)
+            throw new InvalidOperationException("Starting after deletion requires a deletion marker.");
+
+        RemoveCheckpointFiles();
+        SaveCheckpoint(newTask);
+        File.Delete(path + ".deleted");
+    }
+
+    private void SaveCheckpoint(TaskRecord task)
+    {
         var plaintext = JsonSerializer.SerializeToUtf8Bytes(task);
         var key = RandomNumberGenerator.GetBytes(32);
         var nonce = RandomNumberGenerator.GetBytes(12);
@@ -121,11 +138,7 @@ public sealed class EncryptedTaskStore(string path, IKeyProtector keyProtector, 
             using var cipher = new AesGcm(key, tag.Length);
             cipher.Encrypt(nonce, plaintext, ciphertext, tag);
             var checkpoint = new Checkpoint(keyProtector.Protect(key), nonce, tag, ciphertext);
-            if (IsDeleted)
-                RemoveCheckpointFiles();
             WriteCheckpoint(JsonSerializer.SerializeToUtf8Bytes(checkpoint));
-            if (IsDeleted)
-                File.Delete(path + ".deleted");
         }
         finally
         {
