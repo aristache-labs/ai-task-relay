@@ -57,9 +57,14 @@ internal static class CodexReadiness
 
             Check("ChatGPT account type (account/read)", await Query(2, "account/read", new { refreshToken = false }) is { } account
                 ? CodexRoute.CheckAccount(account) : "No result.");
-            Check("effective provider, endpoint overrides, sandbox, command network, approval (config/read)",
-                await Query(3, "config/read", new { includeLayers = false, cwd = fixture.Worktree.Path }) is { } config
-                    ? CodexRoute.CheckConfig(config) : "No result.");
+            Console.WriteLine("Requested by the profile's config.toml (Relay does not read it): forced_login_method=chatgpt, sandbox_mode=workspace-write, approval_policy=on-request, network_access=false.");
+            Console.WriteLine("Effective config/read results (observed = reported by this server; unavailable = not reported):");
+            if (await Query(3, "config/read", new { includeLayers = false, cwd = fixture.Worktree.Path }) is { } config)
+                foreach (var finding in CodexRoute.EvaluateConfig(config))
+                    Check($"config/read {finding.Name}", finding.State == FindingState.Observed ? null : finding.Detail,
+                        finding.State == FindingState.Observed ? $"observed {finding.Detail}" : finding.State.ToString().ToLowerInvariant());
+            else
+                Check("config/read", "No result.");
             Check("managed requirements (configRequirements/read)",
                 await Query(4, "configRequirements/read", new { }) is { } requirements
                     ? CodexRoute.CheckRequirements(requirements) : "No result.");
@@ -87,9 +92,9 @@ internal static class CodexReadiness
             try { await drain; } catch (IOException) { } catch (ObjectDisposedException) { }
         }
 
-        void Check(string name, string? reason)
+        void Check(string name, string? reason, string? note = null)
         {
-            Console.WriteLine($"{(reason is null ? "PASS" : "BLOCK")}: {name}{(reason is null ? "" : " - " + reason)}");
+            Console.WriteLine($"{(reason is null ? "PASS" : "BLOCK")}: {name}{(note is null ? "" : " [" + note + "]")}{(reason is null ? "" : " - " + reason)}");
             if (reason is not null)
                 blocked.Add(name);
         }

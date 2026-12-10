@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AiTaskRelay.Codex;
 
 namespace AiTaskRelay.Harness;
 
@@ -38,6 +39,20 @@ internal static class CodexStdioFixture
             ["approval_policy"] = scenario == "route-approval" ? "never" : "on-request",
             ["sandbox_workspace_write"] = new { network_access = scenario == "route-network" },
         };
+        config["chatgpt_base_url"] = scenario switch
+        {
+            "route-endpoint-different" => "https://chatgpt.com.example.invalid/backend-api/",
+            "route-endpoint-malformed" => "not a url",
+            "route-endpoint-missing" => null,
+            _ => CodexRoute.OfficialBackendBaseUrl,
+        };
+        if (scenario == "route-multi")
+        {
+            config["sandbox_mode"] = "danger-full-access";
+            config["approval_policy"] = "never";
+            config["sandbox_workspace_write"] = new { network_access = true };
+            config["chatgpt_base_url"] = "http://chatgpt.com:8080/backend-api/?x=1";
+        }
         if (scenario == "route-base-url")
             config["openai_base_url"] = "https://example.invalid/v1";
         if (scenario == "route-provider-override")

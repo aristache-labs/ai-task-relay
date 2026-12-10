@@ -8,6 +8,13 @@ namespace AiTaskRelay.Codex;
 /// It proves only the authentication route and the absence of an API-key fallback on one connection.
 /// It says nothing about paid credits or extra usage; the billing gate stays separate and closed.
 /// </summary>
+public enum EndpointClass { Official, Different, Unverified }
+
+/// <summary>Observed passes. Blocked contradicts the route. Unavailable means the evidence is missing. Only Observed opens a gate.</summary>
+public enum FindingState { Observed, Blocked, Unavailable }
+
+public sealed record RouteFinding(string Name, FindingState State, string Detail);
+
 public sealed partial class CodexRoute
 {
     public const string SupportedVersion = "0.167.0";
@@ -71,31 +78,88 @@ public sealed partial class CodexRoute
         Property(result, "account") is { ValueKind: JsonValueKind.Object } account && Text(account, "type") == ChatGptAuth
             ? null : "The connection is not signed in through the ChatGPT authentication route.";
 
-    /// <summary>config/read (effective, with the worktree as cwd): built-in provider, forced ChatGPT login, no endpoint override.</summary>
-    public static string? CheckConfig(JsonElement result)
+    /// <summary>
+    /// The ChatGPT backend base URL that the packaged defaults (config/defaults.toml, rust-v0.167.0) supply when no
+    /// layer overrides it. It is used for auth, workspace routing and backend calls such as rate limits. Model
+    /// inference on ChatGPT auth uses the built-in provider's own endpoint (CHATGPT_CODEX_BASE_URL), which only
+    /// <c>openai_base_url</c> or a provider override can change, and both are checked separately.
+    /// </summary>
+    public const string OfficialBackendBaseUrl = "https://chatgpt.com/backend-api/";
+
+    /// <summary>Classifies without ever echoing the value: official, different, or unverified.</summary>
+    public static EndpointClass ClassifyBackendBaseUrl(JsonElement? value)
+    {
+        if (value is not { ValueKind: JsonValueKind.String } text || text.GetString() is not { Length: > 0 } url ||
+            !Uri.TryCreate(url, UriKind.Absolute, out _))
+            return EndpointClass.Unverified;
+        // Exact comparison on purpose: it rejects lookalike hosts, http, ports, other paths, userinfo, queries and fragments.
+        return string.Equals(url, OfficialBackendBaseUrl, StringComparison.Ordinal) ? EndpointClass.Official : EndpointClass.Different;
+    }
+
+    /// <summary>config/read (effective, with the worktree as cwd): every independent check, none short-circuiting the rest.</summary>
+    public static IReadOnlyList<RouteFinding> EvaluateConfig(JsonElement result)
     {
         if (Property(result, "config") is not { ValueKind: JsonValueKind.Object } config)
-            return "The effective configuration was not reported.";
-        if (Text(config, "model_provider") is { } provider && provider != OpenAiProvider)
-            return "A custom model provider is configured.";
-        if (Property(config, "model_provider") is { ValueKind: not (JsonValueKind.String or JsonValueKind.Null) })
-            return "The model provider is not reported as text.";
-        if (Text(config, "forced_login_method") != ChatGptAuth)
-            return "The profile does not force ChatGPT login.";
-        // Unset or unknown values block: Relay does not assume provider defaults for sandbox, approval or command network.
-        if (Text(config, "sandbox_mode") != "workspace-write")
-            return "The effective sandbox mode is not workspace-write.";
-        if (Text(config, "approval_policy") != "on-request")
-            return "The effective approval policy is not on-request.";
-        if (Property(config, "sandbox_workspace_write") is not { } workspaceWrite ||
-            Property(workspaceWrite, "network_access") is not { ValueKind: JsonValueKind.False })
-            return "Command network access is not reported as disabled.";
-        foreach (var key in new[] { "openai_base_url", "chatgpt_base_url", "profile" })
-            if (Property(config, key) is { ValueKind: not JsonValueKind.Null })
-                return $"The configuration sets {key}.";
-        return Property(config, "model_providers") is { } providers && Overrides(providers)
-            ? "The configuration overrides the built-in openai provider." : null;
+            return [new("effective configuration", FindingState.Unavailable, "The effective configuration was not reported.")];
+        var provider = Property(config, "model_provider");
+        var workspaceWrite = Property(config, "sandbox_workspace_write");
+        var network = workspaceWrite is { } write ? Property(write, "network_access") : null;
+        // The server drops packaged-default entries from origins, so a value with no origin came from the defaults.
+        var explicitLayer = Property(result, "origins") is { ValueKind: JsonValueKind.Object } origins &&
+            origins.TryGetProperty("chatgpt_base_url", out _);
+        var endpoint = ClassifyBackendBaseUrl(Property(config, "chatgpt_base_url"));
+        var overrideKey = new[] { "openai_base_url", "profile" }.FirstOrDefault(key => Property(config, key) is { ValueKind: not JsonValueKind.Null });
+
+        return
+        [
+            provider switch
+            {
+                null or { ValueKind: JsonValueKind.Null } => new("model provider", FindingState.Observed, "built-in default (openai)"),
+                { ValueKind: JsonValueKind.String } text when text.GetString() == OpenAiProvider =>
+                    new("model provider", FindingState.Observed, "openai"),
+                { ValueKind: JsonValueKind.String } => new("model provider", FindingState.Blocked, "A custom model provider is configured."),
+                _ => new("model provider", FindingState.Blocked, "The model provider is not reported as text."),
+            },
+            Text(config, "forced_login_method") == ChatGptAuth
+                ? new("forced login method", FindingState.Observed, "chatgpt")
+                : new("forced login method", Property(config, "forced_login_method") is null or { ValueKind: JsonValueKind.Null }
+                    ? FindingState.Unavailable : FindingState.Blocked, "The profile does not force ChatGPT login."),
+            endpoint switch
+            {
+                EndpointClass.Official => new("ChatGPT backend endpoint", FindingState.Observed,
+                    $"official ({(explicitLayer ? "set by a configuration layer to the official value" : "packaged default, no layer override")})"),
+                EndpointClass.Different => new("ChatGPT backend endpoint", FindingState.Blocked, "The ChatGPT backend endpoint is different from the official one."),
+                _ => new("ChatGPT backend endpoint", FindingState.Unavailable, "The ChatGPT backend endpoint could not be verified."),
+            },
+            overrideKey is not null
+                ? new("endpoint and profile overrides", FindingState.Blocked, $"The configuration sets {overrideKey}.")
+                : Property(config, "model_providers") is { } providers && Overrides(providers)
+                    ? new("endpoint and profile overrides", FindingState.Blocked, "The configuration overrides the built-in openai provider.")
+                    : new("endpoint and profile overrides", FindingState.Observed, "none (openai_base_url, profile and openai provider override absent)"),
+            Text(config, "sandbox_mode") switch
+            {
+                "workspace-write" => new("sandbox", FindingState.Observed, "workspace-write"),
+                { } => new("sandbox", FindingState.Blocked, "The effective sandbox mode is not workspace-write."),
+                null => new("sandbox", FindingState.Unavailable, "The effective sandbox mode is not reported."),
+            },
+            Text(config, "approval_policy") switch
+            {
+                "on-request" => new("approval policy", FindingState.Observed, "on-request"),
+                { } => new("approval policy", FindingState.Blocked, "The effective approval policy is not on-request."),
+                null => new("approval policy", FindingState.Unavailable, "The effective approval policy is not reported."),
+            },
+            network switch
+            {
+                { ValueKind: JsonValueKind.False } => new("command network access", FindingState.Observed, "disabled"),
+                { ValueKind: JsonValueKind.True } => new("command network access", FindingState.Blocked, "Command network access is enabled."),
+                _ => new("command network access", FindingState.Unavailable, "Command network access is not reported as disabled."),
+            },
+        ];
     }
+
+    /// <summary>First reason the effective configuration blocks the route, or null. Unknown counts as blocked.</summary>
+    public static string? CheckConfig(JsonElement result) =>
+        EvaluateConfig(result).FirstOrDefault(finding => finding.State != FindingState.Observed)?.Detail;
 
     /// <summary>
     /// account/rateLimits/read: what the server itself returned about credits, for display only. It is never a

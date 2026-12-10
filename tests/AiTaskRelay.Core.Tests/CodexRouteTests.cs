@@ -98,13 +98,14 @@ public sealed class CodexRouteTests
     [InlineData("""{"model_provider":"openai","forced_login_method":"api"}""", false)]
     [InlineData("""{"forced_login_method":"chatgpt","openai_base_url":"https://example.invalid"}""", false)]
     [InlineData("""{"forced_login_method":"chatgpt","chatgpt_base_url":"https://example.invalid"}""", false)]
+    [InlineData("""{"forced_login_method":"chatgpt","chatgpt_base_url":null}""", false)]
     [InlineData("""{"forced_login_method":"chatgpt","profile":"work"}""", false)]
     [InlineData("""{"forced_login_method":"chatgpt","model_providers":{"openai":{}}}""", false)]
     [InlineData("""{"forced_login_method":"chatgpt","model_providers":[]}""", false)]
     public void ConfigMustUseTheBuiltInProviderForcedChatGptLoginAndNoEndpointOverride(string config, bool accepted)
     {
         // The inline JSON overrides a complete, valid base; a null value removes that key from the base.
-        var merged = System.Text.Json.Nodes.JsonNode.Parse("""{"sandbox_mode":"workspace-write","approval_policy":"on-request","sandbox_workspace_write":{"network_access":false}}""")!.AsObject();
+        var merged = System.Text.Json.Nodes.JsonNode.Parse("""{"chatgpt_base_url":"https://chatgpt.com/backend-api/","sandbox_mode":"workspace-write","approval_policy":"on-request","sandbox_workspace_write":{"network_access":false}}""")!.AsObject();
         foreach (var (key, value) in System.Text.Json.Nodes.JsonNode.Parse(config)!.AsObject().ToList())
         {
             merged.Remove(key);
@@ -113,6 +114,74 @@ public sealed class CodexRouteTests
 
         Assert.Equal(accepted, CodexRoute.CheckConfig(Parse($$"""{"config":{{merged.ToJsonString()}}}""")) is null);
         Assert.NotNull(CodexRoute.CheckConfig(Parse("{}")));
+    }
+
+    [Theory]
+    [InlineData("https://chatgpt.com/backend-api/", EndpointClass.Official)]
+    [InlineData("https://chatgpt.com/backend-api", EndpointClass.Different)]
+    [InlineData("http://chatgpt.com/backend-api/", EndpointClass.Different)]
+    [InlineData("https://chatgpt.com:8443/backend-api/", EndpointClass.Different)]
+    [InlineData("https://chatgpt.com/backend-api/codex", EndpointClass.Different)]
+    [InlineData("https://chatgpt.com/backend-api/?x=1", EndpointClass.Different)]
+    [InlineData("https://chatgpt.com/backend-api/#frag", EndpointClass.Different)]
+    [InlineData("https://user:pw@chatgpt.com/backend-api/", EndpointClass.Different)]
+    [InlineData("https://chatgpt.com.example.invalid/backend-api/", EndpointClass.Different)]
+    [InlineData("https://chatgpt.co/backend-api/", EndpointClass.Different)]
+    [InlineData("https://gov.chatgpt.com/backend-api/", EndpointClass.Different)]
+    [InlineData("HTTPS://CHATGPT.COM/backend-api/", EndpointClass.Different)]
+    [InlineData("https://chatgpt.com/backend-api/ ", EndpointClass.Different)]
+    [InlineData("not a url", EndpointClass.Unverified)]
+    [InlineData("", EndpointClass.Unverified)]
+    public void BackendEndpointIsOfficialOnlyWhenItEqualsTheExactPackagedDefault(string url, EndpointClass expected) =>
+        Assert.Equal(expected, CodexRoute.ClassifyBackendBaseUrl(JsonDocument.Parse(JsonSerializer.Serialize(url)).RootElement));
+
+    [Fact]
+    public void BackendEndpointThatIsNotATextValueIsUnverified()
+    {
+        Assert.Equal(EndpointClass.Unverified, CodexRoute.ClassifyBackendBaseUrl(null));
+        Assert.Equal(EndpointClass.Unverified, CodexRoute.ClassifyBackendBaseUrl(Parse("null")));
+        Assert.Equal(EndpointClass.Unverified, CodexRoute.ClassifyBackendBaseUrl(Parse("7")));
+        Assert.Equal(EndpointClass.Unverified, CodexRoute.ClassifyBackendBaseUrl(Parse("""{"a":1}""")));
+    }
+
+    [Fact]
+    public void ServerDefaultWithNoLayerOriginIsOfficialAndAnExplicitLayerIsReportedAsSuch()
+    {
+        const string config = """{"config":{"model_provider":"openai","forced_login_method":"chatgpt","chatgpt_base_url":"https://chatgpt.com/backend-api/","sandbox_mode":"workspace-write","approval_policy":"on-request","sandbox_workspace_write":{"network_access":false}}""";
+        var defaulted = CodexRoute.EvaluateConfig(Parse(config + ",\"origins\":{}}"));
+        Assert.All(defaulted, finding => Assert.Equal(FindingState.Observed, finding.State));
+        Assert.Contains("packaged default", defaulted.Single(f => f.Name == "ChatGPT backend endpoint").Detail);
+        var explicitLayer = CodexRoute.EvaluateConfig(Parse(config + ",\"origins\":{\"chatgpt_base_url\":{}}}"));
+        Assert.Contains("configuration layer", explicitLayer.Single(f => f.Name == "ChatGPT backend endpoint").Detail);
+    }
+
+    [Fact]
+    public void SeveralIndependentFailuresAreAllReportedAndNoDetailEchoesAValue()
+    {
+        var findings = CodexRoute.EvaluateConfig(Parse("""
+            {"config":{"model_provider":"corp-secret-id","forced_login_method":"api","chatgpt_base_url":"http://chatgpt.com:8080/backend-api/?token=abc",
+            "openai_base_url":"https://example.invalid/v1","sandbox_mode":"danger-full-access","approval_policy":"never",
+            "sandbox_workspace_write":{"network_access":true}}}
+            """));
+
+        Assert.Equal(7, findings.Count);
+        Assert.All(findings, finding => Assert.Equal(FindingState.Blocked, finding.State));
+        var text = string.Join(' ', findings.Select(finding => finding.Detail));
+        foreach (var leaked in new[] { "corp-secret-id", "example.invalid", "token=abc", "8080", "danger-full-access" })
+            Assert.DoesNotContain(leaked, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MissingEvidenceIsUnavailableAndStillKeepsTheGateClosed()
+    {
+        var findings = CodexRoute.EvaluateConfig(Parse("""{"config":{}}"""));
+        Assert.Equal(FindingState.Unavailable, findings.Single(f => f.Name == "ChatGPT backend endpoint").State);
+        Assert.Equal(FindingState.Unavailable, findings.Single(f => f.Name == "sandbox").State);
+        Assert.Equal(FindingState.Unavailable, findings.Single(f => f.Name == "approval policy").State);
+        Assert.Equal(FindingState.Unavailable, findings.Single(f => f.Name == "command network access").State);
+        Assert.Equal(FindingState.Unavailable, findings.Single(f => f.Name == "forced login method").State);
+        Assert.NotNull(CodexRoute.CheckConfig(Parse("""{"config":{}}""")));
+        Assert.Equal(FindingState.Unavailable, Assert.Single(CodexRoute.EvaluateConfig(Parse("{}"))).State);
     }
 
     [Theory]
@@ -126,7 +195,7 @@ public sealed class CodexRouteTests
     [InlineData("""{"sandbox_workspace_write":null}""")]
     public void ConfigWithUnexpectedOrUnknownSandboxApprovalOrCommandNetworkBlocks(string overrides)
     {
-        var merged = System.Text.Json.Nodes.JsonNode.Parse("""{"forced_login_method":"chatgpt","sandbox_mode":"workspace-write","approval_policy":"on-request","sandbox_workspace_write":{"network_access":false}}""")!.AsObject();
+        var merged = System.Text.Json.Nodes.JsonNode.Parse("""{"forced_login_method":"chatgpt","chatgpt_base_url":"https://chatgpt.com/backend-api/","sandbox_mode":"workspace-write","approval_policy":"on-request","sandbox_workspace_write":{"network_access":false}}""")!.AsObject();
         Assert.Null(CodexRoute.CheckConfig(Parse($$"""{"config":{{merged.ToJsonString()}}}""")));
         foreach (var (key, value) in System.Text.Json.Nodes.JsonNode.Parse(overrides)!.AsObject().ToList())
         {
@@ -189,6 +258,10 @@ public sealed class CodexRouteTests
     [InlineData("route-sandbox", "sandbox mode")]
     [InlineData("route-approval", "approval policy")]
     [InlineData("route-network", "network access")]
+    [InlineData("route-endpoint-different", "different from the official")]
+    [InlineData("route-endpoint-malformed", "could not be verified")]
+    [InlineData("route-endpoint-missing", "could not be verified")]
+    [InlineData("route-multi", "different from the official")]
     [InlineData("route-managed-api", "permit ChatGPT login")]
     [InlineData("route-managed-sandbox", "workspace-write")]
     [InlineData("permissions", "sandbox")]
