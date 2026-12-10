@@ -15,6 +15,8 @@ public sealed class ClaudeCodeAdapter(
     Action<string>? approvalCancelled = null) : IAgentAdapter
 {
     private readonly SemaphoreSlim _send = new(1, 1);
+    // Test seam: lets a test hold the transport writer to stage the decision-versus-cancellation race.
+    internal SemaphoreSlim WriterGate => _send;
     private StreamWriter? _input;
     private volatile bool _active;
     private int _interruptSent;

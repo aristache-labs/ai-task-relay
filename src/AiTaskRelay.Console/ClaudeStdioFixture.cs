@@ -71,7 +71,7 @@ internal static class ClaudeStdioFixture
             return 0;
         }
 
-        if (scenario is "cancel" or "cancel-unrelated" or "cancel-stale")
+        if (scenario is "cancel" or "cancel-unrelated" or "cancel-stale" or "cancel-race")
         {
             await CancelScenario(scenario);
             await Finish(success: true);
@@ -105,6 +105,17 @@ internal static class ClaudeStdioFixture
             await Approval("fresh", "Bash", "allow");
             await Delta("after cancel");
         }
+        else if (scenario == "cancel-race")
+        {
+            var root = Directory.GetCurrentDirectory();
+            await Request("raced", "Bash");
+            await WaitForFile(Path.Combine(root, "arm.now"));
+            await Write(new { type = "control_cancel_request", request_id = "raced" });
+            File.WriteAllText(Path.Combine(root, "cancel.sent"), "");
+            await WaitForFile(Path.Combine(root, "decided.now"));
+            // The next response must be for "fresh"; any reply for "raced" fails the request_id check.
+            await Approval("fresh", "Bash", "allow");
+        }
         else if (scenario == "cancel-unrelated")
         {
             await Request("keep", "Bash");
@@ -120,6 +131,13 @@ internal static class ClaudeStdioFixture
             await Write(new { type = "control_cancel_request", request_id = "first" });
             await Approval("second", "Bash", "allow");
         }
+    }
+
+    private static async Task WaitForFile(string path)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (!File.Exists(path))
+            await Task.Delay(25, timeout.Token);
     }
 
     private static Task Request(string id, string tool) => Write(new { type = "control_request", request_id = id, request = new

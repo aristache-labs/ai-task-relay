@@ -195,6 +195,65 @@ public sealed class ClaudeOfflineTests
         await VerifyExit(relay, lease);
     }
 
+    // Simulated protocol behavior. The operator's Allow is complete and the writer is held while a matching cancellation
+    // arrives; the cancellation must win. A reply that has already started sending cannot be recalled, and is not claimed.
+    [Fact]
+    public async Task AllowCompletedWhileTheWriterIsHeldLosesToAMatchingCancellation()
+    {
+        using var fixture = new FixtureScenario();
+        using var lease = new WindowsWriterLease(fixture.Worktree.Path);
+        var relay = CreateCoordinator(fixture, lease);
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allow = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var cancellations = 0;
+        var adapter = new ClaudeCodeAdapter(lease, Launch("cancel-race"), (_, _) =>
+        {
+            if (Interlocked.Increment(ref calls) != 1)
+                return Task.FromResult(true);
+            requested.SetResult();
+            return allow.Task;
+        }, _ => { }, relay.ObserveTurnEnd, id =>
+        {
+            Interlocked.Increment(ref cancellations);
+            cancelled.TrySetResult(id);
+        });
+
+        Assert.True(relay.Start(adapter));
+        await requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+        await adapter.WriterGate.WaitAsync();
+        var released = false;
+        try
+        {
+            allow.SetResult(true);
+            File.WriteAllText(Path.Combine(fixture.Worktree.Path, "arm.now"), "");
+            // Condition wait, not a fixed sleep: the fixture has flushed the cancellation while the writer is still held.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (!File.Exists(Path.Combine(fixture.Worktree.Path, "cancel.sent")))
+                await Task.Delay(10, timeout.Token);
+            adapter.WriterGate.Release();
+            released = true;
+        }
+        finally
+        {
+            if (!released)
+                adapter.WriterGate.Release();
+        }
+
+        Assert.Equal("raced", await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.True(lease.IsHeld);
+        Assert.False(adapter.Completion!.IsCompleted);
+
+        // A fresh approval on the same connection still works; the fake fails if any reply for "raced" came first.
+        File.WriteAllText(Path.Combine(fixture.Worktree.Path, "decided.now"), "");
+        await adapter.Completion.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(RunOutcome.Completed, relay.Task.Outcome);
+        Assert.Equal((2, 1), (calls, cancellations));
+        await VerifyExit(relay, lease);
+    }
+
     [Fact]
     public async Task CancellationForAnUnrelatedRequestKeepsThePendingApproval()
     {
