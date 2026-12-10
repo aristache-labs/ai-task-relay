@@ -12,5 +12,6 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
     <ProjectReference Include="../../src/AiTaskRelay.Console/AiTaskRelay.Console.csproj" />
     <ProjectReference Include="../../src/AiTaskRelay.Codex/AiTaskRelay.Codex.csproj" />
+    <ProjectReference Include="../../src/AiTaskRelay.ClaudeCode/AiTaskRelay.ClaudeCode.csproj" />
   </ItemGroup>
 </Project>

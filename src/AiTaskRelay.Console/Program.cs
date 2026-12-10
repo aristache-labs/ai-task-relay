@@ -5,6 +5,8 @@ if (args is ["containment-fixture", var role, var directory])
     return await ContainmentFixture.RunAsync(role, directory);
 if (args is ["codex-fake", var scenario, var fixtureDirectory])
     return await CodexStdioFixture.RunAsync(scenario, fixtureDirectory);
+if (args is ["claude-fake", var claudeScenario])
+    return await ClaudeStdioFixture.RunAsync(claudeScenario);
 if (args is ["codex-readiness"])
     return await CodexReadiness.RunAsync();
 

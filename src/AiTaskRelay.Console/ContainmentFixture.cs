@@ -12,9 +12,16 @@ public static class ContainmentFixture
     public static string[] Arguments(string role, string directory) =>
         [typeof(ContainmentFixture).Assembly.Location, "containment-fixture", role, directory];
 
-    public static Process Start(string role, string directory)
+    public static Process Start(string role, string directory, bool isolateStdio = false)
     {
-        var info = new ProcessStartInfo(Dotnet) { UseShellExecute = false, CreateNoWindow = true };
+        var info = new ProcessStartInfo(Dotnet)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = isolateStdio,
+            RedirectStandardOutput = isolateStdio,
+            RedirectStandardError = isolateStdio,
+        };
         foreach (var argument in Arguments(role, directory))
             info.ArgumentList.Add(argument);
         return Process.Start(info) ?? throw new InvalidOperationException("Could not start fixture process.");

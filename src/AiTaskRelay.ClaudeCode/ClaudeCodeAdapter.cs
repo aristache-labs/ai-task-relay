@@ -1,0 +1,221 @@
+using System.Text;
+using System.Text.Json;
+using AiTaskRelay.Core;
+using AiTaskRelay.Platform.Windows;
+
+namespace AiTaskRelay.ClaudeCode;
+
+public sealed record ClaudeCodeLaunch(string Executable, IReadOnlyList<string> Arguments, string Model);
+
+public sealed class ClaudeCodeAdapter(
+    WindowsWriterLease lease, ClaudeCodeLaunch launch,
+    Func<string, JsonElement, Task<bool>> approve,
+    Action<string> messageDelta,
+    Action<Guid, RunOutcome> turnEnded) : IAgentAdapter
+{
+    private readonly SemaphoreSlim _send = new(1, 1);
+    private StreamWriter? _input;
+    private volatile bool _active;
+    private int _interruptSent;
+    public AgentKind Kind => AgentKind.Claude;
+    public Task? Completion { get; private set; }
+
+    public AgentStart Start(AgentRun run)
+    {
+        if (Completion is not null)
+            throw new InvalidOperationException("Use one Claude Code adapter per run.");
+        if (!File.Exists(launch.Executable))
+            return AgentStart.MissingCli;
+        var pipes = lease.LaunchStdio(run.Id, launch.Executable, launch.Arguments, run.WorktreePath);
+        Completion = Task.Run(() => RunAsync(run, pipes));
+        return AgentStart.Started;
+    }
+
+    public async Task<bool> InterruptAsync()
+    {
+        if (!_active || Interlocked.Exchange(ref _interruptSent, 1) != 0)
+            return false;
+        await Send(new { type = "control_request", request_id = "interrupt", request = new { subtype = "interrupt" } });
+        return true;
+    }
+
+    private async Task RunAsync(AgentRun run, WriterStdio pipes)
+    {
+        using (pipes)
+        using (var output = new StreamReader(pipes.Output))
+        {
+            _input = new StreamWriter(pipes.Input, new UTF8Encoding(false)) { AutoFlush = true };
+            var drain = pipes.Error.CopyToAsync(Stream.Null);
+            var outcome = RunOutcome.TransientFailure;
+            var failure = RunOutcome.ProviderFailure;
+            var confirmedQuota = false;
+            var interrupted = false;
+            var approvalReplySent = false;
+            var initialized = false;
+            string? session = null;
+            (string? Id, JsonElement Input, Task<bool> Decision)? pending = null;
+            try
+            {
+                await Send(new { type = "control_request", request_id = "initialize", request = new { subtype = "initialize" } });
+                var nextLine = output.ReadLineAsync();
+                while (true)
+                {
+                    if (pending is { } approval)
+                    {
+                        await Task.WhenAny(nextLine, approval.Decision);
+                        // Process any available transport frame before accepting an operator reply.
+                        if (!nextLine.IsCompleted)
+                        {
+                            if (await SendApproval(approval.Id, approval.Input, await approval.Decision, nextLine))
+                            {
+                                approvalReplySent = true;
+                                pending = null;
+                                continue;
+                            }
+                        }
+                    }
+                    if (await nextLine is not { } line)
+                    {
+                        if (pending is not null || approvalReplySent)
+                            outcome = RunOutcome.Interrupted;
+                        break;
+                    }
+                    using var document = JsonDocument.Parse(line);
+                    var frame = document.RootElement;
+                    var type = Text(frame, "type");
+                    if (type == "control_response")
+                    {
+                        var response = frame.GetProperty("response");
+                        if (Text(response, "request_id") == "initialize" && !initialized)
+                        {
+                            if (Text(response, "subtype") != "success")
+                            {
+                                outcome = RunOutcome.ProviderFailure;
+                                break;
+                            }
+                            initialized = true;
+                            await Send(new
+                            {
+                                type = "user", session_id = "", parent_tool_use_id = (string?)null,
+                                message = new { role = "user", content = new[] { new { type = "text", text = run.Input } } },
+                            });
+                        }
+                        if (Text(response, "request_id") == "interrupt" && Volatile.Read(ref _interruptSent) != 0)
+                            interrupted = Text(response, "subtype") == "success";
+                    }
+                    else if (type == "system" && Text(frame, "subtype") == "init")
+                    {
+                        if (!initialized || session is not null || Text(frame, "model") != launch.Model ||
+                            Text(frame, "session_id") is not { Length: > 0 } id)
+                        {
+                            outcome = RunOutcome.ProviderFailure;
+                            break;
+                        }
+                        session = id;
+                        _active = true;
+                    }
+                    else if (type == "control_request")
+                    {
+                        var request = frame.GetProperty("request");
+                        var id = frame.GetProperty("request_id").GetString();
+                        if (Text(request, "subtype") != "can_use_tool")
+                            await Send(new { type = "control_response", response = new { subtype = "error", request_id = id, error = "Unsupported control request" } });
+                        else
+                        {
+                            var input = request.GetProperty("input").Clone();
+                            if (session is not null && pending is null && Volatile.Read(ref _interruptSent) == 0)
+                                pending = (id, input, approve(request.GetProperty("tool_name").GetString()!, input));
+                            else
+                                await SendApproval(id, input, accepted: false);
+                        }
+                    }
+                    else if (session is not null && Text(frame, "session_id") == session)
+                    {
+                        if (type == "stream_event")
+                        {
+                            var streamEvent = frame.GetProperty("event");
+                            if (Text(streamEvent, "type") == "content_block_delta" &&
+                                Text(streamEvent.GetProperty("delta"), "type") == "text_delta")
+                                messageDelta(streamEvent.GetProperty("delta").GetProperty("text").GetString()!);
+                        }
+                        if (type == "rate_limit_event")
+                        {
+                            var limit = frame.GetProperty("rate_limit_info");
+                            confirmedQuota = Text(limit, "status") == "rejected" && Text(limit, "errorCode") == "credits_required";
+                            if (Text(limit, "status") == "rejected")
+                                failure = RunOutcome.TransientFailure;
+                        }
+                        if (type == "system" && Text(frame, "subtype") == "api_retry" &&
+                            Text(frame, "error") is "rate_limit" or "overloaded" or "server_error")
+                            failure = RunOutcome.TransientFailure;
+                        if (type == "result")
+                        {
+                            outcome = Text(frame, "subtype") == "success" && frame.GetProperty("is_error").ValueKind == JsonValueKind.False
+                                ? RunOutcome.Completed : confirmedQuota ? RunOutcome.ConfirmedQuota
+                                : interrupted ? RunOutcome.Interrupted : failure;
+                            break;
+                        }
+                    }
+                    nextLine = output.ReadLineAsync();
+                }
+            }
+            catch (IOException)
+            {
+                outcome = pending is not null || approvalReplySent
+                    ? RunOutcome.Interrupted : RunOutcome.TransientFailure;
+            }
+            catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                outcome = RunOutcome.ProviderFailure;
+            }
+            finally
+            {
+                _active = false;
+                await _send.WaitAsync();
+                try
+                {
+                    try { _input.Dispose(); } catch (IOException) { }
+                    _input = null;
+                }
+                finally { _send.Release(); }
+                pipes.Dispose();
+                turnEnded(run.Id, outcome);
+                try { await drain; } catch (IOException) { } catch (ObjectDisposedException) { }
+            }
+        }
+    }
+
+    private Task<bool> SendApproval(string? id, JsonElement input, bool accepted, Task? pendingRead = null) =>
+        WriteUnlessReadReady(_send, pendingRead, () =>
+        {
+            object decision = accepted && Volatile.Read(ref _interruptSent) == 0
+                ? new { behavior = "allow", updatedInput = input }
+                : new { behavior = "deny", message = "Denied by Relay operator." };
+            return WriteFrame(new { type = "control_response", response = new { subtype = "success", request_id = id, response = decision } });
+        });
+
+    private async Task Send(object frame)
+    {
+        await WriteUnlessReadReady(_send, null, () => WriteFrame(frame));
+    }
+
+    private Task WriteFrame(object frame) =>
+        (_input ?? throw new IOException("Claude Code stdio closed.")).WriteLineAsync(JsonSerializer.Serialize(frame));
+
+    internal static async Task<bool> WriteUnlessReadReady(SemaphoreSlim send, Task? pendingRead, Func<Task> write)
+    {
+        await send.WaitAsync();
+        try
+        {
+            // A read can complete while the approval reply waits for the writer.
+            if (pendingRead?.IsCompleted == true)
+                return false;
+            await write();
+            return true;
+        }
+        finally { send.Release(); }
+    }
+
+    private static string? Text(JsonElement element, string property) =>
+        element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+}
