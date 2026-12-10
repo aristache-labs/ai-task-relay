@@ -5,28 +5,40 @@ using AiTaskRelay.Platform.Windows;
 
 namespace AiTaskRelay.ClaudeCode;
 
-public sealed record ClaudeCodeLaunch(string Executable, IReadOnlyList<string> Arguments, string Model);
+public sealed record ClaudeCodeLaunch(string Executable, IReadOnlyList<string> Arguments, string Model, string Effort, LaunchPermit Permit);
 
 public sealed class ClaudeCodeAdapter(
     WindowsWriterLease lease, ClaudeCodeLaunch launch,
     Func<string, JsonElement, Task<bool>> approve,
     Action<string> messageDelta,
-    Action<Guid, RunOutcome> turnEnded) : IAgentAdapter
+    Action<Guid, RunOutcome> turnEnded,
+    Action<string>? approvalCancelled = null,
+    Action<string>? frameObserved = null) : IAgentAdapter
 {
     private readonly SemaphoreSlim _send = new(1, 1);
+    // Test seam: lets a test hold the transport writer to stage the decision-versus-cancellation race.
+    internal SemaphoreSlim WriterGate => _send;
     private StreamWriter? _input;
     private volatile bool _active;
     private int _interruptSent;
     public AgentKind Kind => AgentKind.Claude;
     public Task? Completion { get; private set; }
+    public string? Executable => launch.Permit.Executable;
 
     public AgentStart Start(AgentRun run)
     {
         if (Completion is not null)
             throw new InvalidOperationException("Use one Claude Code adapter per run.");
+        // The prompt is sent before the init event, so a real session's facts cannot be verified first: block until proven live.
+        // Only the offline harness or the opt-in diagnostic permit can start; the diagnostic is bound to its exact sanitized environment.
+        var permit = launch.Permit;
+        var environment = permit.Diagnostic ? permit.Environment : null;
+        if (!(permit.Fixture || permit.Diagnostic) || ClaudeLaunchArguments.HasForbidden(launch.Arguments) ||
+            !permit.TryConsume(AgentKind.Claude, launch.Executable, launch.Arguments, environment, launch.Model, launch.Effort))
+            return AgentStart.Blocked;
         if (!File.Exists(launch.Executable))
             return AgentStart.MissingCli;
-        var pipes = lease.LaunchStdio(run.Id, launch.Executable, launch.Arguments, run.WorktreePath);
+        var pipes = lease.LaunchStdio(run.Id, launch.Executable, launch.Arguments, run.WorktreePath, environment);
         Completion = Task.Run(() => RunAsync(run, pipes));
         return AgentStart.Started;
     }
@@ -83,6 +95,7 @@ public sealed class ClaudeCodeAdapter(
                     using var document = JsonDocument.Parse(line);
                     var frame = document.RootElement;
                     var type = Text(frame, "type");
+                    frameObserved?.Invoke(type + (Text(frame, "subtype") is { } kind ? "/" + kind : ""));
                     if (type == "control_response")
                     {
                         var response = frame.GetProperty("response");
@@ -105,13 +118,14 @@ public sealed class ClaudeCodeAdapter(
                     }
                     else if (type == "system" && Text(frame, "subtype") == "init")
                     {
-                        if (!initialized || session is not null || Text(frame, "model") != launch.Model ||
+                        if (!initialized || session is not null || (!launch.Permit.Diagnostic && Text(frame, "model") != launch.Model) ||
                             Text(frame, "session_id") is not { Length: > 0 } id)
                         {
                             outcome = RunOutcome.ProviderFailure;
                             break;
                         }
                         session = id;
+                        frameObserved?.Invoke("session-model=" + Text(frame, "model"));
                         _active = true;
                     }
                     else if (type == "control_request")
@@ -129,6 +143,17 @@ public sealed class ClaudeCodeAdapter(
                                 await SendApproval(id, input, accepted: false);
                         }
                     }
+                    else if (type == "control_cancel_request")
+                    {
+                        // Only the request still awaiting the operator is cancelled. A stale or unrelated id changes
+                        // nothing, and no allow or deny is ever sent for the cancelled request. The turn and writer
+                        // lease are not affected; the stream keeps running and a fresh request can be approved.
+                        if (pending is { Id: { } cancelled } && Text(frame, "request_id") == cancelled)
+                        {
+                            pending = null;
+                            approvalCancelled?.Invoke(cancelled);
+                        }
+                    }
                     else if (session is not null && Text(frame, "session_id") == session)
                     {
                         if (type == "stream_event")
@@ -138,6 +163,12 @@ public sealed class ClaudeCodeAdapter(
                                 Text(streamEvent.GetProperty("delta"), "type") == "text_delta")
                                 messageDelta(streamEvent.GetProperty("delta").GetProperty("text").GetString()!);
                         }
+                        // Diagnostic observation only: report any tool-use block so a smoke test can fail on it.
+                        if (type == "assistant" && frame.TryGetProperty("message", out var assistant) &&
+                            assistant.TryGetProperty("content", out var blocks) && blocks.ValueKind == JsonValueKind.Array)
+                            foreach (var block in blocks.EnumerateArray())
+                                if (Text(block, "type") is { } blockType && blockType.EndsWith("tool_use", StringComparison.Ordinal))
+                                    frameObserved?.Invoke("tool_use");
                         if (type == "rate_limit_event")
                         {
                             var limit = frame.GetProperty("rate_limit_info");

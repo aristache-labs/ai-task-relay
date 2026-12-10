@@ -7,8 +7,17 @@ if (args is ["codex-fake", var scenario, var fixtureDirectory])
     return await CodexStdioFixture.RunAsync(scenario, fixtureDirectory);
 if (args is ["claude-fake", var claudeScenario])
     return await ClaudeStdioFixture.RunAsync(claudeScenario);
-if (args is ["codex-readiness"])
-    return await CodexReadiness.RunAsync();
+if (args is ["codex-readiness", ..var readinessFlags] && readinessFlags.All(flag => flag == CodexReadiness.ApprovalFlag))
+    return await CodexReadiness.RunAsync(readinessFlags.Length == 1);
+
+if (args is ["claude-smoke", ..var smokeFlags] && smokeFlags.All(flag => flag == ClaudeSmoke.ApprovalFlag))
+    return await ClaudeSmoke.RunAsync(smokeFlags.Length == 1);
+
+if (args is ["codex-smoke", ..var codexSmokeFlags] && codexSmokeFlags.All(flag => flag == CodexSmoke.ApprovalFlag))
+    return await CodexSmoke.RunAsync(codexSmokeFlags.Length == 1);
+
+if (args is ["handoff-smoke", ..var handoffFlags])
+    return await HandoffSmoke.RunAsync(handoffFlags);
 
 var direction = args is [var value] ? value : "";
 if (direction is not ("codex-to-claude" or "claude-to-codex"))

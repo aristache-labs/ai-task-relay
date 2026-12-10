@@ -18,7 +18,7 @@ public sealed class CodexPreflightTests
         var deltas = new List<string>();
         var approvalRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var operatorDecision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var codex = new CodexAdapter(lease, Launch(fixture, "interactive"), plan => plan == "plus",
+        var codex = new CodexAdapter(lease, Launch(fixture, "interactive"),
             (method, _) =>
             {
                 approvals.Add(method);
@@ -50,7 +50,11 @@ public sealed class CodexPreflightTests
 
         var path = Path.Combine(fixture.Worktree.Path, "tracked.txt");
         File.WriteAllText(Path.Combine(fixture.Worktree.Path, "child.write"), "");
-        await Until(() => File.ReadAllText(path).Contains("child still writing", StringComparison.Ordinal));
+        // The child signals after its write finished and the file closed. Polling tracked.txt instead holds it open
+        // for reading and can make the child's append fail, which kills the child.
+        var wrote = Path.Combine(fixture.Worktree.Path, "child.wrote");
+        await Until(() => File.Exists(wrote));
+        Assert.Contains("child still writing", File.ReadAllText(path));
         Assert.Null(coordinator.Preview(receiver.Kind));
         var preserved = File.ReadAllText(path);
         lease.Terminate(run);
@@ -76,7 +80,7 @@ public sealed class CodexPreflightTests
         using var fixture = new FixtureScenario();
         using var lease = new WindowsWriterLease(fixture.Worktree.Path);
         var coordinator = new TaskCoordinator(fixture.Worktree, lease, new MemoryTaskStore(), new TaskRecord("Edit the fixture."));
-        var codex = new CodexAdapter(lease, Launch(fixture, scenario), _ => true, (_, _) => Task.FromResult(false), _ => { }, coordinator.ObserveTurnEnd);
+        var codex = new CodexAdapter(lease, Launch(fixture, scenario), (_, _) => Task.FromResult(false), _ => { }, coordinator.ObserveTurnEnd);
         Assert.True(coordinator.Start(codex));
         await codex.Completion!.WaitAsync(TimeSpan.FromSeconds(15));
         Assert.Equal(expected, coordinator.Task.Outcome);
@@ -87,8 +91,7 @@ public sealed class CodexPreflightTests
         Assert.True(coordinator.ObserveWriterExit());
     }
 
-    private static CodexLaunch Launch(FixtureScenario fixture, string scenario) => new(ContainmentFixture.Dotnet,
-        [typeof(ContainmentFixture).Assembly.Location, "codex-fake", scenario, fixture.Worktree.Path], "gpt-6.1-sol", "low");
+    private static CodexLaunch Launch(FixtureScenario fixture, string scenario) => CodexFixtureLaunch.Create(fixture, scenario);
 
     private static async Task Until(Func<bool> condition)
     {

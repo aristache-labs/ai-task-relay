@@ -71,6 +71,13 @@ internal static class ClaudeStdioFixture
             return 0;
         }
 
+        if (scenario is "cancel" or "cancel-unrelated" or "cancel-stale" or "cancel-race")
+        {
+            await CancelScenario(scenario);
+            await Finish(success: true);
+            return 0;
+        }
+
         await Approval("deny-id", "Edit", "deny");
         await Approval("allow-id", "Bash", "allow");
         await Write(new { type = "stream_event", session_id = "fixture", @event = new
@@ -83,6 +90,65 @@ internal static class ClaudeStdioFixture
         await Finish(success: false);
         return 0;
     }
+
+    // Simulated protocol only: the control_cancel_request frame shape is modelled, not observed from the real CLI.
+    private static async Task CancelScenario(string scenario)
+    {
+        if (scenario == "cancel")
+        {
+            await Request("cancelled", "Bash");
+            await Write(new { type = "control_cancel_request", request_id = "cancelled" });
+            // The host decides late. A stray reply for "cancelled" would arrive before the reply for "fresh" and fail Approval.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (!File.Exists(Path.Combine(Directory.GetCurrentDirectory(), "decided.now")))
+                await Task.Delay(25, timeout.Token);
+            await Approval("fresh", "Bash", "allow");
+            await Delta("after cancel");
+        }
+        else if (scenario == "cancel-race")
+        {
+            var root = Directory.GetCurrentDirectory();
+            await Request("raced", "Bash");
+            await WaitForFile(Path.Combine(root, "arm.now"));
+            await Write(new { type = "control_cancel_request", request_id = "raced" });
+            File.WriteAllText(Path.Combine(root, "cancel.sent"), "");
+            await WaitForFile(Path.Combine(root, "decided.now"));
+            // The next response must be for "fresh"; any reply for "raced" fails the request_id check.
+            await Approval("fresh", "Bash", "allow");
+        }
+        else if (scenario == "cancel-unrelated")
+        {
+            await Request("keep", "Bash");
+            await Write(new { type = "control_cancel_request", request_id = "other" });
+            await Delta("after unrelated cancel");
+            var response = (await Read()).GetProperty("response");
+            Require(response.GetProperty("request_id").GetString() == "keep");
+            Require(response.GetProperty("response").GetProperty("behavior").GetString() == "allow");
+        }
+        else
+        {
+            await Approval("first", "Bash", "allow");
+            await Write(new { type = "control_cancel_request", request_id = "first" });
+            await Approval("second", "Bash", "allow");
+        }
+    }
+
+    private static async Task WaitForFile(string path)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (!File.Exists(path))
+            await Task.Delay(25, timeout.Token);
+    }
+
+    private static Task Request(string id, string tool) => Write(new { type = "control_request", request_id = id, request = new
+    {
+        subtype = "can_use_tool", tool_name = tool, input = new { fixture = "unchanged" },
+    } });
+
+    private static Task Delta(string text) => Write(new { type = "stream_event", session_id = "fixture", @event = new
+    {
+        type = "content_block_delta", delta = new { type = "text_delta", text },
+    } });
 
     private static async Task Approval(string id, string tool, string expected)
     {
