@@ -156,6 +156,99 @@ public sealed class ClaudeOfflineTests
         await VerifyExit(relay, lease);
     }
 
+    // Simulated protocol behavior: the fake CLI models control_cancel_request; live CLI behavior is unverified.
+    [Fact]
+    public async Task MatchingCancellationInvalidatesTheApprovalAndALateDecisionSendsNothing()
+    {
+        using var fixture = new FixtureScenario();
+        using var lease = new WindowsWriterLease(fixture.Worktree.Path);
+        var relay = CreateCoordinator(fixture, lease);
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var late = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deltas = new List<string>();
+        var calls = 0;
+        var adapter = new ClaudeCodeAdapter(lease, Launch("cancel"), (_, _) =>
+        {
+            if (Interlocked.Increment(ref calls) != 1)
+                return Task.FromResult(true);
+            requested.SetResult();
+            return late.Task;
+        }, deltas.Add, relay.ObserveTurnEnd, cancelled.SetResult);
+
+        Assert.True(relay.Start(adapter));
+        await requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal("cancelled", await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(15)));
+
+        // Cancelling one approval neither ends the turn nor releases the writer.
+        Assert.True(lease.IsHeld);
+        Assert.NotEqual(TaskStage.Stopping, relay.Task.Stage);
+        Assert.False(adapter.Completion!.IsCompleted);
+
+        // The operator answers after the cancellation; the fake fails if any reply for "cancelled" is sent.
+        late.SetResult(true);
+        File.WriteAllText(Path.Combine(fixture.Worktree.Path, "decided.now"), "");
+        await adapter.Completion.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(RunOutcome.Completed, relay.Task.Outcome);
+        Assert.Equal(2, calls);
+        Assert.Equal(new[] { "fixture streaming", "after cancel" }, deltas);
+        await VerifyExit(relay, lease);
+    }
+
+    [Fact]
+    public async Task CancellationForAnUnrelatedRequestKeepsThePendingApproval()
+    {
+        using var fixture = new FixtureScenario();
+        using var lease = new WindowsWriterLease(fixture.Worktree.Path);
+        var relay = CreateCoordinator(fixture, lease);
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var afterCancel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellations = 0;
+        var adapter = new ClaudeCodeAdapter(lease, Launch("cancel-unrelated"), (_, _) =>
+        {
+            requested.SetResult();
+            return decision.Task;
+        }, delta =>
+        {
+            if (delta == "after unrelated cancel")
+                afterCancel.SetResult();
+        }, relay.ObserveTurnEnd, _ => cancellations++);
+
+        Assert.True(relay.Start(adapter));
+        await requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        // Frames are handled in order, so this delta proves the unrelated cancellation was already processed.
+        await afterCancel.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(0, cancellations);
+        Assert.False(adapter.Completion!.IsCompleted);
+
+        decision.SetResult(true);
+        await adapter.Completion.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(RunOutcome.Completed, relay.Task.Outcome);
+        await VerifyExit(relay, lease);
+    }
+
+    [Fact]
+    public async Task StaleCancellationForAnAnsweredRequestDoesNotAffectTheNextApproval()
+    {
+        using var fixture = new FixtureScenario();
+        using var lease = new WindowsWriterLease(fixture.Worktree.Path);
+        var relay = CreateCoordinator(fixture, lease);
+        var cancellations = 0;
+        var calls = 0;
+        var adapter = new ClaudeCodeAdapter(lease, Launch("cancel-stale"), (_, _) =>
+        {
+            calls++;
+            return Task.FromResult(true);
+        }, _ => { }, relay.ObserveTurnEnd, _ => cancellations++);
+
+        Assert.True(relay.Start(adapter));
+        await adapter.Completion!.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(RunOutcome.Completed, relay.Task.Outcome);
+        Assert.Equal((2, 0), (calls, cancellations));
+        await VerifyExit(relay, lease);
+    }
+
     private static TaskCoordinator CreateCoordinator(FixtureScenario fixture, WindowsWriterLease lease) =>
         new(fixture.Worktree, lease, new MemoryTaskStore(), new TaskRecord("Continue the fixture."));
 

@@ -11,7 +11,8 @@ public sealed class ClaudeCodeAdapter(
     WindowsWriterLease lease, ClaudeCodeLaunch launch,
     Func<string, JsonElement, Task<bool>> approve,
     Action<string> messageDelta,
-    Action<Guid, RunOutcome> turnEnded) : IAgentAdapter
+    Action<Guid, RunOutcome> turnEnded,
+    Action<string>? approvalCancelled = null) : IAgentAdapter
 {
     private readonly SemaphoreSlim _send = new(1, 1);
     private StreamWriter? _input;
@@ -132,6 +133,17 @@ public sealed class ClaudeCodeAdapter(
                                 pending = (id, input, approve(request.GetProperty("tool_name").GetString()!, input));
                             else
                                 await SendApproval(id, input, accepted: false);
+                        }
+                    }
+                    else if (type == "control_cancel_request")
+                    {
+                        // Only the request still awaiting the operator is cancelled. A stale or unrelated id changes
+                        // nothing, and no allow or deny is ever sent for the cancelled request. The turn and writer
+                        // lease are not affected; the stream keeps running and a fresh request can be approved.
+                        if (pending is { Id: { } cancelled } && Text(frame, "request_id") == cancelled)
+                        {
+                            pending = null;
+                            approvalCancelled?.Invoke(cancelled);
                         }
                     }
                     else if (session is not null && Text(frame, "session_id") == session)
