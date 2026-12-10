@@ -163,6 +163,12 @@ public sealed class ClaudeCodeAdapter(
                                 Text(streamEvent.GetProperty("delta"), "type") == "text_delta")
                                 messageDelta(streamEvent.GetProperty("delta").GetProperty("text").GetString()!);
                         }
+                        // Diagnostic observation only: report any tool-use block so a smoke test can fail on it.
+                        if (type == "assistant" && frame.TryGetProperty("message", out var assistant) &&
+                            assistant.TryGetProperty("content", out var blocks) && blocks.ValueKind == JsonValueKind.Array)
+                            foreach (var block in blocks.EnumerateArray())
+                                if (Text(block, "type") is { } blockType && blockType.EndsWith("tool_use", StringComparison.Ordinal))
+                                    frameObserved?.Invoke("tool_use");
                         if (type == "rate_limit_event")
                         {
                             var limit = frame.GetProperty("rate_limit_info");

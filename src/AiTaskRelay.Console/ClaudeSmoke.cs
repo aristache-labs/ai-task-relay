@@ -45,17 +45,34 @@ internal static class ClaudeSmoke
             return 3;
         }
 
+        var ready = await PreflightAsync(executable.Path, env);
+        if (ready is null)
+            return 1;
+        return await Turn(ready.Executable, ready.Arguments, ready.Environment, ready.Permit);
+    }
+
+    internal sealed record ClaudeReady(string Executable, IReadOnlyList<string> Arguments, Dictionary<string, string> Environment, LaunchPermit Permit);
+
+    /// <summary>Environment allowlist for the sanitized Claude launch context (names only are ever printed).</summary>
+    internal static Dictionary<string, string> SanitizedEnvironment() => Allowlist
+        .Select(name => (name, value: Environment.GetEnvironmentVariable(name)))
+        .Where(pair => !string.IsNullOrEmpty(pair.value)).ToDictionary(pair => pair.name, pair => pair.value!, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The reviewed pre-launch checks. Read-only; sends no prompt. Returns null, after printing why, when anything blocks.</summary>
+    internal static async Task<ClaudeReady?> PreflightAsync(string executablePath, Dictionary<string, string> env)
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         // 1. Pinned version.
-        var version = await Tool(executable.Path, ["--version"], env);
+        var version = await Tool(executablePath, ["--version"], env);
         var versionOk = version.Exit == 0 && version.Output.Trim() == $"{LaunchGate.ClaudeDiagnosticVersion} (Claude Code)";
         if (!Check("pinned version", versionOk, versionOk ? $"reports {LaunchGate.ClaudeDiagnosticVersion}" : "not the pinned version or unreadable"))
-            return 1;
+            return null;
 
         // 2. The isolation controls exist in this binary's help.
-        var help = await Tool(executable.Path, ["--help"], env);
+        var help = await Tool(executablePath, ["--help"], env);
         var missing = RequiredHelpFlags.Where(flag => !help.Output.Contains(flag, StringComparison.Ordinal)).ToList();
         if (!Check("isolation controls listed in --help", help.Exit == 0 && missing.Count == 0, missing.Count == 0 ? "all present" : $"missing: {string.Join(", ", missing)}"))
-            return 1;
+            return null;
 
         // 3. Endpoint, proxy, key and managed-policy indications. Names and host comparisons only; no values.
         var indications = SettingsIndications(Path.Combine(profile, ".claude", "settings.json"));
@@ -66,10 +83,10 @@ internal static class ClaudeSmoke
         Check("user settings: API-key or provider route", !apiKey && !indications.Contains("provider-route"), apiKey || indications.Contains("provider-route") ? "indicated" : "none");
         Check("managed policy files on this machine", managed.Count == 0, managed.Count == 0 ? "none found (server-managed policy cannot be seen from here)" : $"{managed.Count} present");
         if (custom || apiKey || indications.Contains("provider-route") || managed.Count > 0)
-            return Stop("an endpoint, proxy, key or managed-policy indication was found");
+            return StopNull("an endpoint, proxy, key or managed-policy indication was found");
 
         // 4. Read-only auth status in the same sanitized context.
-        var auth = await Tool(executable.Path, ["auth", "status"], env);
+        var auth = await Tool(executablePath, ["auth", "status"], env);
         bool? loggedIn = null;
         string? method = null;
         try
@@ -81,15 +98,21 @@ internal static class ClaudeSmoke
         catch (JsonException) { }
         Console.WriteLine($"auth status: exit={auth.Exit} signedIn={(loggedIn?.ToString() ?? "unknown")} method={method ?? "unknown"} (login context only; not the session's billing)");
         if (auth.Exit != 0 || loggedIn != true || method != "claude.ai")
-            return Stop("the login context is not a signed-in claude.ai subscription");
+            return StopNull("the login context is not a signed-in claude.ai subscription");
 
         var evidence = new ClaudeDiagnosticEvidence(LaunchGate.ClaudeDiagnosticVersion, true, method, false, false, false);
         var arguments = ClaudeLaunchArguments.BuildDiagnostic();
-        var permit = LaunchGate.AuthorizeClaudeDiagnostic(executable.Path, arguments, env, evidence);
+        var permit = LaunchGate.AuthorizeClaudeDiagnostic(executablePath, arguments, env, evidence);
         if (permit is null)
-            return Stop("the launch gate refused the diagnostic permit");
+            return StopNull("the launch gate refused the diagnostic permit");
 
-        return await Turn(executable.Path, arguments, env, permit);
+        return new ClaudeReady(executablePath, arguments, env, permit);
+    }
+
+    private static ClaudeReady? StopNull(string reason)
+    {
+        Stop(reason);
+        return null;
     }
 
     private static async Task<int> Turn(string executable, IReadOnlyList<string> arguments, Dictionary<string, string> env, LaunchPermit permit)

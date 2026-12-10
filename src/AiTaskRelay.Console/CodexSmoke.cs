@@ -15,7 +15,7 @@ internal static class CodexSmoke
     internal const string ApprovalFlag = "--approved-live-codex-turn";
     private const string Prompt = "Reply with exactly RELAY_CODEX_SMOKE_OK and nothing else. Do not use any tools.";
     private const string Marker = "RELAY_CODEX_SMOKE_OK";
-    private const string Executable = @"C:\Users\adrian.cristache\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe";
+    internal const string Executable = @"C:\Users\adrian.cristache\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe";
 
     internal static async Task<int> RunAsync(bool approved)
     {
@@ -99,7 +99,7 @@ internal static class CodexSmoke
         return pass ? 0 : 1;
     }
 
-    private static async Task<bool> WaitEmpty(WindowsWriterLease lease, Guid runId, int seconds)
+    internal static async Task<bool> WaitEmpty(WindowsWriterLease lease, Guid runId, int seconds)
     {
         var deadline = DateTime.UtcNow.AddSeconds(seconds);
         while (!lease.ObserveExit(runId))

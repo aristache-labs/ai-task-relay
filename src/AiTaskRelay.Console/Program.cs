@@ -16,6 +16,9 @@ if (args is ["claude-smoke", ..var smokeFlags] && smokeFlags.All(flag => flag ==
 if (args is ["codex-smoke", ..var codexSmokeFlags] && codexSmokeFlags.All(flag => flag == CodexSmoke.ApprovalFlag))
     return await CodexSmoke.RunAsync(codexSmokeFlags.Length == 1);
 
+if (args is ["handoff-smoke", ..var handoffFlags])
+    return await HandoffSmoke.RunAsync(handoffFlags);
+
 var direction = args is [var value] ? value : "";
 if (direction is not ("codex-to-claude" or "claude-to-codex"))
 {
