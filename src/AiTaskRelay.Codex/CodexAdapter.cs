@@ -12,7 +12,8 @@ public sealed class CodexAdapter(
     WindowsWriterLease lease, CodexLaunch launch,
     Func<string, JsonElement, Task<bool>> approve,
     Action<string> messageDelta,
-    Action<Guid, RunOutcome> turnEnded) : IAgentAdapter
+    Action<Guid, RunOutcome> turnEnded,
+    Action<string>? diagnostic = null) : IAgentAdapter
 {
     private readonly SemaphoreSlim _send = new(1, 1);
     private StreamWriter? _input;
@@ -23,6 +24,11 @@ public sealed class CodexAdapter(
     public string? Executable => launch.Permit.Executable;
     /// <summary>Why the connection was refused before turn/start, if it was. Contains no provider values.</summary>
     public string? Refusal { get; private set; }
+    /// <summary>Diagnostic only: true once turn/start was written to the connection.</summary>
+    public bool TurnStartSent { get; private set; }
+    /// <summary>Diagnostic only: a tool item or approval request was observed, so the smoke test failed.</summary>
+    public bool ToolInvocationObserved { get; private set; }
+    private static readonly string[] TextOnlyItems = ["userMessage", "agentMessage", "reasoning"];
 
     public AgentStart Start(AgentRun run)
     {
@@ -72,42 +78,77 @@ public sealed class CodexAdapter(
                 if (Refuse(launch.Permit.Required.Auth == authType ? null : "The permit does not require the ChatGPT route."))
                     return;
                 await Request(7, "config/read", new { includeLayers = false, cwd = run.WorktreePath });
-                if (Refuse(CodexRoute.CheckConfig(await Response(output, 7))))
+                var diag = launch.Permit.Diagnostic;
+                if (Refuse(CodexRoute.CheckConfig(await Response(output, 7), diag)))
                     return;
+                diagnostic?.Invoke("provider, forced ChatGPT login, official endpoint, no overrides, approval policy and command network: observed in config/read");
                 await Request(8, "configRequirements/read", new { });
-                if (Refuse(CodexRoute.CheckRequirements(await Response(output, 8))))
+                if (Refuse(CodexRoute.CheckRequirements(await Response(output, 8), diag ? "read-only" : "workspace-write")))
                     return;
+                if (diag)
+                {
+                    await Request(9, "account/rateLimits/read", new { });
+                    var limits = await Response(output, 9);
+                    if (Refuse(CodexRoute.CheckZeroCredits(limits)))
+                        return;
+                    diagnostic?.Invoke(CodexRoute.DescribeCredits(limits));
+                }
 
                 await Request(3, "model/list", new { modelProvider = "openai", limit = 100 });
                 var catalog = await Response(output, 3);
                 if (!catalog.GetProperty("data").EnumerateArray().Any(model =>
                         Text(model, "model") == launch.Model && model.GetProperty("supportedReasoningEfforts")
                             .EnumerateArray().Any(effort => Text(effort, "reasoningEffort") == launch.Effort)))
-                    return;
-
-                await Request(4, "thread/start", new
                 {
-                    cwd = run.WorktreePath, model = launch.Model, modelProvider = "openai",
-                    approvalPolicy = "on-request", sandbox = "workspace-write", ephemeral = true,
-                });
+                    Refuse("The requested model and effort are not in the server's model list.");
+                    return;
+                }
+
+                if (diag)
+                    diagnostic?.Invoke("the requested model and effort are listed by the server");
+                await Request(4, "thread/start", diag
+                    ? new
+                    {
+                        cwd = run.WorktreePath, model = launch.Model, modelProvider = "openai",
+                        approvalPolicy = "on-request", sandbox = "read-only", ephemeral = true, config = TextOnlyOverrides,
+                    }
+                    : new
+                    {
+                        cwd = run.WorktreePath, model = launch.Model, modelProvider = "openai",
+                        approvalPolicy = "on-request", sandbox = "workspace-write", ephemeral = true, config = (Dictionary<string, object>?)null,
+                    });
                 var thread = await Response(output, 4);
+                if (diag)
+                {
+                    var sandbox = thread.GetProperty("sandbox");
+                    var readOnly = Text(sandbox, "type") == "readOnly" && sandbox.TryGetProperty("networkAccess", out var net) && net.ValueKind == JsonValueKind.False;
+                    if (Refuse(Text(thread, "model") != launch.Model ? "The thread reported another model."
+                            : Text(thread.GetProperty("thread"), "modelProvider") != CodexRoute.OpenAiProvider ? "The thread's provider is not the built-in openai provider."
+                            : !readOnly ? "The thread's effective sandbox is not read-only with network disabled."
+                            : Text(thread, "approvalPolicy") != "on-request" ? "The thread's approval policy is not on-request." : null))
+                        return;
+                    diagnostic?.Invoke("thread: built-in openai provider, requested model, read-only sandbox with network disabled, on-request approvals");
+                }
                 // Billing route is not reported by the provider, so a real permit blocks here until a source is proven.
                 var observed = new ProviderFacts(Text(thread.GetProperty("thread"), "modelProvider"), authType, null,
                     Text(thread.GetProperty("sandbox"), "type") == "workspaceWrite" ? "workspace-write" : null,
                     Text(thread, "approvalPolicy"));
-                if (Refuse(Text(thread, "model") != launch.Model ? "The thread reported another model."
+                if (!diag && Refuse(Text(thread, "model") != launch.Model ? "The thread reported another model."
                         : launch.Permit.Accepts(observed) ? null
                         : launch.Permit.Accepts(observed with { Billing = launch.Permit.Required.Billing })
                             ? "The billing route is not verified; the ChatGPT route alone does not establish it."
                             : "The thread's provider, sandbox or approval policy does not match."))
                     return;
                 var threadId = thread.GetProperty("thread").GetProperty("id").GetString()!;
+                TurnStartSent = diag;
                 await Request(5, "turn/start", new
                 {
                     threadId, input = new[] { new { type = "text", text = run.Input } },
                     model = launch.Model, effort = launch.Effort, cwd = run.WorktreePath,
                     approvalPolicy = "on-request",
-                    sandboxPolicy = new { type = "workspaceWrite", writableRoots = new[] { run.WorktreePath }, networkAccess = false },
+                    sandboxPolicy = diag
+                        ? (object)new { type = "readOnly", networkAccess = false }
+                        : new { type = "workspaceWrite", writableRoots = new[] { run.WorktreePath }, networkAccess = false },
                 });
                 var earlyFrames = new Queue<JsonElement>();
                 var turn = await Response(output, 5, earlyFrames);
@@ -127,7 +168,9 @@ public sealed class CodexAdapter(
                     {
                         if (method is "item/commandExecution/requestApproval" or "item/fileChange/requestApproval")
                         {
-                            var accepted = Text(parameters, "threadId") == threadId && Text(parameters, "turnId") == turnId
+                            if (diag)
+                                await ToolObserved(method, threadId, turnId);
+                            var accepted = !diag && Text(parameters, "threadId") == threadId && Text(parameters, "turnId") == turnId
                                 && (!parameters.TryGetProperty("networkApprovalContext", out var network) || network.ValueKind == JsonValueKind.Null)
                                 && (!parameters.TryGetProperty("availableDecisions", out var decisions) ||
                                     decisions.ValueKind == JsonValueKind.Null ||
@@ -141,6 +184,13 @@ public sealed class CodexAdapter(
                     }
                     if (Text(parameters, "threadId") != threadId)
                         continue;
+                    if (diag && method is "item/started" or "item/completed" && parameters.TryGetProperty("item", out var item) &&
+                        Text(item, "type") is { } itemKind)
+                    {
+                        diagnostic?.Invoke("item:" + itemKind);
+                        if (!TextOnlyItems.Contains(itemKind))
+                            await ToolObserved(itemKind, threadId, turnId);
+                    }
                     if (method == "item/agentMessage/delta" && Text(parameters, "turnId") == turnId)
                         messageDelta(parameters.GetProperty("delta").GetString()!);
                     if (method == "error" && Text(parameters, "turnId") == turnId)
@@ -185,6 +235,25 @@ public sealed class CodexAdapter(
                 try { await drain; } catch (IOException) { } catch (ObjectDisposedException) { }
             }
         }
+    }
+
+    /// <summary>Supported session controls that remove optional integrations. They do not prove that every tool is gone.</summary>
+    private static readonly Dictionary<string, object> TextOnlyOverrides = new()
+    {
+        ["web_search"] = "disabled",
+        ["features.shell_tool"] = false, ["features.view_image"] = false, ["features.apply_patch_freeform"] = false,
+        ["features.hooks"] = false, ["features.apps"] = false, ["features.plugins"] = false, ["features.image_generation"] = false,
+        ["features.multi_agent"] = false, ["features.tool_search"] = false, ["features.tool_suggest"] = false,
+        ["features.js_repl"] = false, ["features.memories"] = false, ["features.goals"] = false,
+    };
+
+    private async Task ToolObserved(string what, string threadId, string turnId)
+    {
+        var first = !ToolInvocationObserved;
+        ToolInvocationObserved = true;
+        diagnostic?.Invoke("TOOL OBSERVED: " + what);
+        if (first)
+            await Send(new { id = 6, method = "turn/interrupt", @params = new { threadId, turnId } });
     }
 
     private bool Refuse(string? reason)

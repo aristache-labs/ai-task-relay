@@ -97,7 +97,7 @@ public sealed partial class CodexRoute
     }
 
     /// <summary>config/read (effective, with the worktree as cwd): every independent check, none short-circuiting the rest.</summary>
-    public static IReadOnlyList<RouteFinding> EvaluateConfig(JsonElement result)
+    public static IReadOnlyList<RouteFinding> EvaluateConfig(JsonElement result, bool diagnostic = false)
     {
         if (Property(result, "config") is not { ValueKind: JsonValueKind.Object } config)
             return [new("effective configuration", FindingState.Unavailable, "The effective configuration was not reported.")];
@@ -139,6 +139,8 @@ public sealed partial class CodexRoute
             Text(config, "sandbox_mode") switch
             {
                 "workspace-write" => new("sandbox", FindingState.Observed, "workspace-write"),
+                // The one-turn diagnostic narrows the thread to read-only; the profile may only request the same or a narrower mode.
+                "read-only" when diagnostic => new("sandbox", FindingState.Observed, "read-only"),
                 { } => new("sandbox", FindingState.Blocked, "The effective sandbox mode is not workspace-write."),
                 null => new("sandbox", FindingState.Unavailable, "The effective sandbox mode is not reported."),
             },
@@ -158,8 +160,8 @@ public sealed partial class CodexRoute
     }
 
     /// <summary>First reason the effective configuration blocks the route, or null. Unknown counts as blocked.</summary>
-    public static string? CheckConfig(JsonElement result) =>
-        EvaluateConfig(result).FirstOrDefault(finding => finding.State != FindingState.Observed)?.Detail;
+    public static string? CheckConfig(JsonElement result, bool diagnostic = false) =>
+        EvaluateConfig(result, diagnostic).FirstOrDefault(finding => finding.State != FindingState.Observed)?.Detail;
 
     /// <summary>
     /// account/rateLimits/read: what the server itself returned about credits, for display only. It is never a
@@ -178,8 +180,26 @@ public sealed partial class CodexRoute
         return $"Server-reported credits: hasCredits={has}; balance={balance}; unlimited={unlimited}.";
     }
 
+    /// <summary>
+    /// The one-turn diagnostic requires the server itself to report no credit balance: credits present or unlimited, or a missing or
+    /// unparseable report, all block. This is a report from the server, not a spending guarantee.
+    /// </summary>
+    public static string? CheckZeroCredits(JsonElement result)
+    {
+        var credits = Property(result, "rateLimits") is { } snapshot ? Property(snapshot, "credits") : null;
+        if (credits is not { ValueKind: JsonValueKind.Object } value)
+            return "The server did not report a credit balance.";
+        if (Property(value, "hasCredits") is not { ValueKind: JsonValueKind.False })
+            return "The server did not report hasCredits=false.";
+        if (Property(value, "unlimited") is not { ValueKind: JsonValueKind.False })
+            return "The server did not report unlimited=false.";
+        return Property(value, "balance") is { ValueKind: JsonValueKind.String } balance &&
+            decimal.TryParse(balance.GetString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var amount) && amount == 0
+            ? null : "The server did not report a zero credit balance.";
+    }
+
     /// <summary>configRequirements/read: managed policy must permit, not contradict, the route and Relay's settings.</summary>
-    public static string? CheckRequirements(JsonElement result)
+    public static string? CheckRequirements(JsonElement result, string sandboxMode = "workspace-write")
     {
         if (Property(result, "requirements") is not { } requirements)
             return "Managed requirements were not reported.";
@@ -196,8 +216,8 @@ public sealed partial class CodexRoute
             return "Managed policy redefines the openai provider.";
         if (Property(requirements, "chatgptBaseUrl") is { ValueKind: not JsonValueKind.Null })
             return "Managed policy sets a ChatGPT base URL that this policy has not verified.";
-        if (!Permits(requirements, "allowedSandboxModes", "workspace-write"))
-            return "Managed policy does not permit the workspace-write sandbox.";
+        if (!Permits(requirements, "allowedSandboxModes", sandboxMode))
+            return $"Managed policy does not permit the {sandboxMode} sandbox.";
         return Permits(requirements, "allowedApprovalPolicies", "on-request")
             ? null : "Managed policy does not permit the on-request approval policy.";
     }

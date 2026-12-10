@@ -14,8 +14,110 @@ internal static class CodexStdioFixture
         catch (EndOfStreamException) { return 0; } // Relay refused the route and closed the connection.
     }
 
+    // Simulated App Server for the one-turn diagnostic: it models the protocol, it is not the real server.
+    private static async Task<int> ServeDiagnosticAsync(string scenario, string root)
+    {
+        await Reply("initialize", new
+        {
+            userAgent = "codex_cli_rs/0.167.0 (Windows 10.0; x86_64)", codexHome = Environment.GetEnvironmentVariable("CODEX_HOME"),
+            platformFamily = "windows", platformOs = "windows",
+        });
+        await Expect("initialized");
+        await Reply("account/read", new { requiresOpenaiAuth = true, account = new { type = "chatgpt", planType = "plus" } });
+        await Reply("config/read", new
+        {
+            config = new Dictionary<string, object?>
+            {
+                ["model_provider"] = "openai", ["forced_login_method"] = "chatgpt", ["sandbox_mode"] = "workspace-write",
+                ["approval_policy"] = "on-request", ["sandbox_workspace_write"] = new { network_access = false },
+                ["chatgpt_base_url"] = CodexRoute.OfficialBackendBaseUrl,
+            },
+            origins = new { },
+        });
+        await Reply("configRequirements/read", new { requirements = scenario == "diag-managed" ? new { allowedSandboxModes = new[] { "workspace-write" } } : null });
+        var credits = scenario switch
+        {
+            "diag-credits" => (object)new { hasCredits = true, unlimited = false, balance = "5.00" },
+            "diag-unlimited" => new { hasCredits = false, unlimited = true, balance = "0" },
+            "diag-nocredits" => null!,
+            _ => new { hasCredits = false, unlimited = false, balance = "0" },
+        };
+        await Reply("account/rateLimits/read", new { rateLimits = new { credits } });
+        await Reply("model/list", new { data = new[]
+        {
+            new { model = scenario == "diag-model" ? "other-model" : "gpt-6.1-sol", supportedReasoningEfforts = new[] { new { reasoningEffort = "low" } } },
+        } });
+        var threadRequest = await Expect("thread/start");
+        var requested = threadRequest.GetProperty("params");
+        var overrides = requested.GetProperty("config");
+        if (requested.GetProperty("sandbox").GetString() != "read-only" || requested.GetProperty("approvalPolicy").GetString() != "on-request" ||
+            overrides.GetProperty("web_search").GetString() != "disabled" || overrides.GetProperty("features.shell_tool").ValueKind != JsonValueKind.False ||
+            overrides.GetProperty("features.apps").ValueKind != JsonValueKind.False || overrides.GetProperty("features.plugins").ValueKind != JsonValueKind.False)
+            throw new InvalidOperationException("Unexpected thread/start parameters.");
+        object sandbox = scenario switch
+        {
+            "diag-sandbox" => new { type = "workspaceWrite" },
+            "diag-network" => new { type = "readOnly", networkAccess = true },
+            "diag-nonet" => new { type = "readOnly" },
+            _ => new { type = "readOnly", networkAccess = false },
+        };
+        await Write(new
+        {
+            id = threadRequest.GetProperty("id"),
+            result = new
+            {
+                model = "gpt-6.1-sol", approvalPolicy = scenario == "diag-approvalpolicy" ? "never" : "on-request", sandbox,
+                thread = new { id = "thread", modelProvider = scenario == "diag-provider" ? "corp" : "openai" },
+            },
+        });
+        var start = await Expect("turn/start");
+        File.WriteAllText(Path.Combine(root, "turn-start.received"), "");
+        var turn = start.GetProperty("params");
+        if (turn.GetProperty("sandboxPolicy").GetProperty("type").GetString() != "readOnly" ||
+            turn.GetProperty("sandboxPolicy").GetProperty("networkAccess").GetBoolean() || turn.GetProperty("effort").GetString() != "low")
+            throw new InvalidOperationException("Unexpected turn parameters.");
+        await Write(new { id = start.GetProperty("id"), result = new { turn = new { id = "turn" } } });
+
+        if (scenario is "diag-tool" or "diag-approval")
+        {
+            if (scenario == "diag-tool")
+                await Write(new { method = "item/started", @params = new { threadId = "thread", turnId = "turn", item = new { type = "commandExecution", id = "i1" } } });
+            else
+                await Write(new { id = 90, method = "item/commandExecution/requestApproval", @params = new { threadId = "thread", turnId = "turn", itemId = "i1", command = "x" } });
+            var declined = scenario == "diag-tool";
+            var interrupted = false;
+            while (!(declined && interrupted))
+            {
+                using var frame = JsonDocument.Parse(await Console.In.ReadLineAsync() ?? throw new EndOfStreamException());
+                var root2 = frame.RootElement;
+                if (root2.TryGetProperty("method", out var m) && m.GetString() == "turn/interrupt")
+                {
+                    await Write(new { id = root2.GetProperty("id"), result = new { } });
+                    interrupted = true;
+                }
+                else if (root2.TryGetProperty("result", out var r) && r.GetProperty("decision").GetString() == "decline" && root2.GetProperty("id").GetInt32() == 90)
+                    declined = true;
+                else
+                    throw new InvalidOperationException("Unexpected frame after a tool signal.");
+            }
+
+            await Finish("interrupted");
+            return 0;
+        }
+
+        await Write(new { method = "item/started", @params = new { threadId = "thread", turnId = "turn", item = new { type = "agentMessage", id = "m1" } } });
+        var reply = scenario == "diag-wrong" ? "RELAY_CODEX_SMOKE_OK. Done." : "RELAY_CODEX_SMOKE_OK";
+        foreach (var piece in scenario == "diag-split" ? [reply[..8], reply[8..]] : new[] { reply })
+            await Write(new { method = "item/agentMessage/delta", @params = new { threadId = "thread", turnId = "turn", delta = piece } });
+        await Write(new { method = "item/completed", @params = new { threadId = "thread", turnId = "turn", item = new { type = "agentMessage", id = "m1" } } });
+        await Finish("completed");
+        return 0;
+    }
+
     private static async Task<int> ServeAsync(string scenario, string root)
     {
+        if (scenario.StartsWith("diag-", StringComparison.Ordinal))
+            return await ServeDiagnosticAsync(scenario, root);
         // The route facts below describe this process: its own CODEX_HOME and its own inherited credentials.
         var home = Environment.GetEnvironmentVariable("CODEX_HOME");
         var leaked = CredentialVariables.Any(name => Environment.GetEnvironmentVariable(name) is { Length: > 0 });

@@ -170,5 +170,25 @@ public static class LaunchGate
             ? new(AgentKind.Claude, false, executable, arguments, "default", "default", new ProviderFacts(null, null, null, null, null), false, environment, true)
             : null;
 
+    public const string CodexDiagnosticModel = "gpt-6.1-sol";
+    public const string CodexDiagnosticEffort = "low";
+    private static readonly string[] CodexDiagnosticArguments = ["app-server", "--listen", "stdio://"];
+
+    /// <summary>
+    /// One local Codex text turn. Binds codex.exe, the exact App Server arguments, the dedicated profile's sanitized environment
+    /// and the one model and effort. It claims no billing route: the adapter checks every other fact on the connection that would
+    /// send turn/start, and this permit never opens regular live execution.
+    /// </summary>
+    public static LaunchPermit? AuthorizeCodexDiagnostic(string executable, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment) =>
+        string.Equals(Path.GetFileName(executable), "codex.exe", StringComparison.OrdinalIgnoreCase) &&
+        ExecutableResolver.Validate(executable).Path == executable && arguments.SequenceEqual(CodexDiagnosticArguments) &&
+        environment.TryGetValue("CODEX_HOME", out var home) && Path.IsPathFullyQualified(home) &&
+        !environment.Keys.Any(name => !name.Equals("CODEX_HOME", StringComparison.OrdinalIgnoreCase) &&
+            (name.StartsWith("OPENAI_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase) ||
+             name.StartsWith("ANTHROPIC_", StringComparison.OrdinalIgnoreCase) || name.Contains("PROXY", StringComparison.OrdinalIgnoreCase)))
+            ? new(AgentKind.Codex, false, executable, arguments, CodexDiagnosticModel, CodexDiagnosticEffort,
+                new ProviderFacts("openai", "chatgpt", null, "read-only", "on-request"), false, environment, true)
+            : null;
+
     private static GateResult Block(string reason) => new(null, reason);
 }
