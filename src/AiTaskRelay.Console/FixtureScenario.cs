@@ -5,14 +5,16 @@ namespace AiTaskRelay.Harness;
 
 public sealed class FixtureScenario : IDisposable
 {
-    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("ai-task-relay-");
+    private readonly DirectoryInfo _root;
 
     public GitWorktree Source { get; }
     public GitWorktree Worktree { get; }
+    public string DirectoryPath => _root.FullName;
     public string HistoryPath => Path.Combine(_root.FullName, "relay-history", "task.json");
 
     public FixtureScenario()
     {
+        _root = Directory.CreateTempSubdirectory("ai-task-relay-");
         Source = new GitWorktree(Directory.CreateDirectory(Path.Combine(_root.FullName, "source")).FullName);
         Worktree = new GitWorktree(Path.Combine(_root.FullName, "task"));
         try
@@ -35,13 +37,23 @@ public sealed class FixtureScenario : IDisposable
         }
     }
 
+    private FixtureScenario(DirectoryInfo root)
+    {
+        _root = root;
+        ValidateRoot();
+        Source = new GitWorktree(Path.Combine(root.FullName, "source"));
+        Worktree = new GitWorktree(Path.Combine(root.FullName, "task"));
+        var sourceHead = Source.Run("rev-parse", "HEAD").TrimEnd('\r', '\n');
+        if (sourceHead != "b2d5011fffa7936cdb3467ffcbbe03f88412d2e5" ||
+            Worktree.Run("rev-parse", "HEAD").TrimEnd('\r', '\n') != sourceHead)
+            throw new IOException("The saved demo fixture no longer matches its baseline.");
+    }
+
+    public static FixtureScenario Reopen(string directory) => new(new DirectoryInfo(directory));
+
     public void Dispose()
     {
-        var tempRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
-        if (Path.GetDirectoryName(_root.FullName) != tempRoot ||
-            !_root.Name.StartsWith("ai-task-relay-", StringComparison.Ordinal) ||
-            (_root.Attributes & FileAttributes.ReparsePoint) != 0)
-            throw new IOException("Refusing to remove a path outside the disposable fixture location.");
+        ValidateRoot();
 
         // Git writes loose objects read-only on Windows.
         var files = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
@@ -51,6 +63,15 @@ public sealed class FixtureScenario : IDisposable
                 file.IsReadOnly = false;
         }
         _root.Delete(recursive: true);
+    }
+
+    private void ValidateRoot()
+    {
+        var tempRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+        if (!_root.Exists || Path.GetDirectoryName(_root.FullName) != tempRoot ||
+            !_root.Name.StartsWith("ai-task-relay-", StringComparison.Ordinal) ||
+            (_root.Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Expected a disposable Relay fixture in the system temporary directory.");
     }
 
     private void Import(string id, string compressed)

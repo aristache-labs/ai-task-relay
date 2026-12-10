@@ -21,7 +21,9 @@ public sealed class DesktopDemoTests
     [AvaloniaFact]
     public async Task TypesAndScrollsDuringStreamingThenStopsAndHandsOffBothWays()
     {
-        var window = new DemoWindow();
+        using var fixture = new AiTaskRelay.Harness.FixtureScenario();
+        var noSaveDirectory = Path.GetDirectoryName(fixture.HistoryPath)!;
+        var window = new DemoWindow(noSave: true, historyDirectory: noSaveDirectory);
         window.SeedHistory(5000);
         window.Show();
         try
@@ -65,6 +67,7 @@ public sealed class DesktopDemoTests
             Assert.Equal("Keep my draft while streaming", composer.Text);
             await Until(() => switchAgent.IsEnabled);
             Assert.Contains("Unverified", check.Text);
+            Assert.False(Directory.Exists(noSaveDirectory));
             Click(switchAgent);
             await Until(() => preview.IsVisible && Get<Button>(window, "CancelPreviewButton").IsEnabled);
             Assert.Contains("Unverified", Get<SelectableTextBlock>(window, "PreviewText").Text);

@@ -1,0 +1,30 @@
+# ai-task-relay
+
+## 1.0.0
+
+### Major Changes
+
+## Added
+- Avalonia desktop demo for Windows 11 x64, with a shared conversation, project sidebar, active-agent indicator, message composer, Stop control, and collapsible Changes & Checks panel.
+- Manual handoff between simulated Codex and Claude agents, with an exact-context preview and explicit Confirm or Cancel actions.
+- Git worktree continuity, preserving staged, unstaged, and untracked changes across handoffs while keeping the original checkout and index intact.
+- Windows Job Object containment, with suspended process launch, child and grandchild tracking, hard shutdown, and independent writer-exit verification.
+- Handoff protection that blocks the receiving agent while a writer remains active or shutdown cannot be confirmed.
+- Offline Codex App Server adapter, covering initialization, streaming, approval and denial, interruption, disconnects, and quota-error classification through a fake stdio server.
+- Offline Claude Code adapter, covering streaming, approval and denial, interruption, disconnects, and the distinction between exhausted subscription usage and transient rate limits.
+- Approval invalidation after disconnect, including protection against late replies and races between approval responses and transport closure.
+- Encrypted local-history implementation, reusing AES-GCM checkpoints with Windows DPAPI CurrentUser key protection, encrypted recovery copies, and a confirmed Delete Relay history action.
+- Per-task No-save mode, keeping Relay conversation history in memory.
+- Recovery state handling that marks unfinished runs Interrupted and unfinished checks Unverified.
+- Changesets release tooling, with automatic changelog generation and synchronization of package, lockfile, and .NET application versions.
+- Project documentation covering setup, demo usage, architecture, privacy, testing, and release preparation.
+## Performance and verification
+- Added a 5,000-message stress mode with virtualized conversation rendering.
+- Verified typing, scrolling, resizing, and Stop during simulated streaming on Windows.
+- Measured 50.7 ms p95 typing latency and 71.2 ms p95 visible Stop acknowledgement, meeting the 100 ms p95 UI target.
+- Measured 2.69 seconds p95 from Stop to process-tree exit, including the demo’s intentional 2.5-second writer-shutdown delay.
+- Expanded the offline suite to 33 passing tests covering orchestration, Git preservation, process containment, provider protocol fixtures, recovery, and desktop interactions.
+
+### Patch Changes
+
+- Add Changesets release metadata and project setup documentation.

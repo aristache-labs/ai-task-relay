@@ -47,9 +47,19 @@
     </Border>
     <Border Grid.Row="1" Background="#111518" BorderBrush="#293238" BorderThickness="0,0,1,0">
       <DockPanel Margin="13,18">
-        <StackPanel DockPanel.Dock="Bottom" Spacing="5" Margin="4,0">
-          <TextBlock Classes="muted" Text="●  In-memory history" />
+        <StackPanel DockPanel.Dock="Bottom" Spacing="7" Margin="4,0">
+          <TextBlock x:Name="HistoryStatus" Classes="muted" TextWrapping="Wrap" />
           <TextBlock Classes="muted" FontSize="11" Text="Local fixture · simulated agents" />
+          <Button x:Name="NoSaveButton" Content="New no-save task" Click="NewNoSave" />
+          <Button x:Name="NewSavedButton" Content="Open saved demo" Click="OpenSaved" IsVisible="False" />
+          <Button x:Name="DeleteHistoryButton" Content="Delete Relay history…" Click="AskDeleteHistory" />
+          <Border x:Name="DeleteConfirmation" Classes="card" IsVisible="False">
+            <StackPanel Spacing="7">
+              <TextBlock Text="Delete the saved conversation and its recovery copies? Your worktree files stay in place." TextWrapping="Wrap" />
+              <Button x:Name="ConfirmDeleteButton" Content="Delete history" Click="DeleteHistory" />
+              <Button Content="Cancel" Click="CancelDeleteHistory" />
+            </StackPanel>
+          </Border>
         </StackPanel>
         <StackPanel Spacing="13">
           <TextBlock Classes="label" Text="PROJECTS" Margin="4,0" />
@@ -105,6 +115,7 @@
           <StackPanel Spacing="5">
             <TextBlock x:Name="ActivityLabel" Classes="label" />
             <TextBlock x:Name="ActivityText" TextWrapping="Wrap" Classes="muted" MinHeight="19"/>
+            <Button x:Name="RecheckButton" Content="Recheck writer" IsVisible="False" Click="RecheckWriter" />
           </StackPanel>
         </Border>
         <Border x:Name="ApprovalCard" Grid.Row="2" Classes="card" IsVisible="False">

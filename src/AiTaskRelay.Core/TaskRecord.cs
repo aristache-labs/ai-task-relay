@@ -18,6 +18,7 @@ public enum CheckStatus
 }
 
 public sealed record TaskCheck(string Name, CheckStatus Status);
+public sealed record TaskMessage(string Author, string Text, bool IsUser = false);
 
 public sealed record TaskRecord(string Request)
 {
@@ -29,6 +30,8 @@ public sealed record TaskRecord(string Request)
     public ImmutableArray<string> Decisions { get; init; } = [];
     public string RemainingWork { get; init; } = "";
     public ImmutableArray<TaskCheck> Checks { get; init; } = [];
+    public ImmutableArray<TaskMessage> Messages { get; init; } = [];
+    public string? FixtureDirectory { get; init; }
 
     internal TaskRecord InterruptChecks() => this with
     {

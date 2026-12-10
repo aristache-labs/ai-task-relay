@@ -66,6 +66,19 @@ public sealed class TaskCoordinator
         }
     }
 
+    public void AppendMessage(TaskMessage message, bool includeAsCorrection = false)
+    {
+        lock (_gate)
+        {
+            Save(_task with
+            {
+                Messages = _task.Messages.Add(message),
+                Corrections = includeAsCorrection ? _task.Corrections.Add(message.Text) : _task.Corrections,
+            });
+            _pending = null;
+        }
+    }
+
     public void ObserveTurnEnd(Guid runId, RunOutcome outcome)
     {
         lock (_gate)

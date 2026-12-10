@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
     <ProjectReference Include="../AiTaskRelay.Core/AiTaskRelay.Core.csproj" />
   </ItemGroup>
 </Project>

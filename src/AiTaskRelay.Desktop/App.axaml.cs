@@ -12,8 +12,9 @@ public sealed partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var window = new DemoWindow();
-            if (desktop.Args?.Contains("--stress") == true)
+            var stress = desktop.Args?.Contains("--stress") == true;
+            var window = new DemoWindow(noSave: stress || desktop.Args?.Contains("--no-save") == true);
+            if (stress)
                 window.SeedHistory(5000);
             desktop.MainWindow = window;
         }

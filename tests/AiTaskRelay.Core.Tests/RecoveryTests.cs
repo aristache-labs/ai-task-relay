@@ -1,12 +1,124 @@
 using System.Security.Cryptography;
 using AiTaskRelay.Core;
 using AiTaskRelay.Harness;
+using AiTaskRelay.Platform.Windows;
 using Xunit;
 
 namespace AiTaskRelay.Core.Tests;
 
 public sealed class RecoveryTests
 {
+    [Fact]
+    public async Task ReopenedEncryptedTaskWaitsForTheExistingWindowsWriter()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        using var fixture = new FixtureScenario();
+        Directory.CreateDirectory(Path.GetDirectoryName(fixture.HistoryPath)!);
+        using var outgoing = new WindowsWriterLease(fixture.Worktree.Path);
+        var run = Guid.NewGuid();
+        Assert.True(outgoing.TryAcquire(run));
+        outgoing.Launch(run, ContainmentFixture.Dotnet, ContainmentFixture.Arguments("parent", fixture.DirectoryPath), fixture.DirectoryPath);
+        var store = new EncryptedTaskStore(fixture.HistoryPath, new CurrentUserKeyProtector(), keepRecovery: true);
+        store.Save(new TaskRecord("Keep the demo changes")
+        {
+            Agent = AgentKind.Codex,
+            RunId = run,
+            Stage = TaskStage.Running,
+            Checks = [new("Fixture check", CheckStatus.Running)],
+        });
+
+        using var reopenedWriter = new WindowsWriterLease(fixture.Worktree.Path);
+        var reopened = new TaskCoordinator(fixture.Worktree, reopenedWriter, store, new TaskRecord("unused"));
+        var receiver = new FakeAgentAdapter(AgentKind.Claude);
+        Assert.Equal(TaskStage.Interrupted, reopened.Task.Stage);
+        Assert.Equal(CheckStatus.Unverified, Assert.Single(reopened.Task.Checks).Status);
+        Assert.True(reopenedWriter.IsHeld);
+        Assert.Null(reopened.Preview(receiver.Kind));
+        Assert.False(reopened.Start(receiver));
+        Assert.Empty(receiver.Runs);
+
+        outgoing.Terminate(run);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (!outgoing.ObserveExit(run))
+            await Task.Delay(25, timeout.Token);
+        var preview = Assert.IsType<HandoffPreview>(reopened.Preview(receiver.Kind));
+        Assert.Empty(receiver.Runs);
+        Assert.True(reopened.Confirm(preview.Id, receiver));
+        Assert.Equal(preview.Text, Assert.Single(receiver.Runs).Input);
+        reopenedWriter.ReleaseWithoutStarting(reopened.Task.RunId!.Value);
+    }
+
+    [Fact]
+    public void DpapiRecoveryRejectsPartialWritesAndDeletionShadowsRecoveryCopies()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        using var fixture = new FixtureScenario();
+        var path = fixture.HistoryPath;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var store = new EncryptedTaskStore(path, new CurrentUserKeyProtector(), keepRecovery: true);
+        var lastValid = new TaskRecord("private fixture request")
+        {
+            Messages = [new("You", "First private message", true)],
+            FixtureDirectory = fixture.DirectoryPath,
+            Stage = TaskStage.Running,
+            Checks = [new("Fixture check", CheckStatus.Running)],
+        };
+        store.Save(lastValid);
+        var interruptedDraft = lastValid with { Messages = lastValid.Messages.Add(new("You", "Second private message", true)) };
+        store.Save(interruptedDraft);
+        Assert.All(new[] { path, path + ".previous" }, file =>
+        {
+            Assert.DoesNotContain("private", File.ReadAllText(file));
+            Assert.DoesNotContain(fixture.DirectoryPath, File.ReadAllText(file));
+        });
+
+        var partial = path + ".partial.tmp";
+        File.WriteAllText(partial, "{\"Nonce\":");
+        Assert.Equal(2, store.Load()!.Messages.Length);
+        File.WriteAllText(path, "{\"Nonce\":");
+
+        var reopenedStore = new EncryptedTaskStore(path, new CurrentUserKeyProtector(), keepRecovery: true);
+        var reopened = new TaskCoordinator(fixture.Worktree, new SimulatedWriterLease(), reopenedStore, new TaskRecord("unused"));
+        Assert.Equal("First private message", Assert.Single(reopened.Task.Messages).Text);
+        Assert.Equal(TaskStage.Interrupted, reopened.Task.Stage);
+        Assert.Equal(CheckStatus.Unverified, Assert.Single(reopened.Task.Checks).Status);
+        var previous = File.ReadAllBytes(path + ".previous");
+        reopenedStore.Delete();
+        Assert.False(File.Exists(path));
+        Assert.False(File.Exists(path + ".previous"));
+        Assert.False(File.Exists(partial));
+        Assert.True(File.Exists(Path.Combine(fixture.Worktree.Path, "tracked.txt")));
+
+        // A recovery copy left behind by an interrupted deletion must stay invisible.
+        File.WriteAllBytes(path + ".previous", previous);
+        Assert.Null(reopenedStore.Load());
+        reopenedStore.Save(new TaskRecord("Explicit new task"));
+        Assert.Equal("Explicit new task", reopenedStore.Load()!.Request);
+        Assert.False(File.Exists(path + ".previous"));
+    }
+
+    [Fact]
+    public void FailedDpapiCheckpointRecoveryDoesNotReplaceFilesOrStartFresh()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        using var fixture = new FixtureScenario();
+        var path = fixture.HistoryPath;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "corrupt current");
+        File.WriteAllText(path + ".previous", "corrupt backup");
+        var store = new EncryptedTaskStore(path, new CurrentUserKeyProtector(), keepRecovery: true);
+
+        Assert.Throws<System.Text.Json.JsonException>(() =>
+            new TaskCoordinator(fixture.Worktree, new SimulatedWriterLease(), store, new TaskRecord("do not start this")));
+        Assert.Equal("corrupt current", File.ReadAllText(path));
+        Assert.Equal("corrupt backup", File.ReadAllText(path + ".previous"));
+    }
     [Fact]
     public void EncryptedReopenMarksInterruptedChecksAndWaitsForWriterExit()
     {

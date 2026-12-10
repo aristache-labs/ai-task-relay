@@ -1,0 +1,15 @@
+{
+  "devDependencies": {
+    "@changesets/cli": "^3.1.0"
+  },
+  "name": "ai-task-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Windows-first desktop demo for manual coding-agent handoffs",
+  "scripts": {
+    "changeset": "changeset",
+    "changeset:status": "changeset status",
+    "changeset:version": "changeset version && node scripts/sync-dotnet-version.mjs",
+    "version:sync": "node scripts/sync-dotnet-version.mjs"
+  }
+}

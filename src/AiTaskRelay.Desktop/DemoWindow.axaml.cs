@@ -22,6 +22,10 @@ public sealed partial class DemoWindow : Window
     private readonly ObservableCollection<ChatLine> _chat = [];
     private readonly DispatcherTimer _stream = new() { Interval = TimeSpan.FromMilliseconds(110) };
     private DemoSession? _session;
+    private DemoHistory? _history;
+    private readonly string _historyDirectory;
+    private bool _noSave;
+    private bool _writerHeld;
     private TaskRecord? _record;
     private HandoffPreview? _preview;
     private IReadOnlyList<string> _changes = [];
@@ -32,14 +36,18 @@ public sealed partial class DemoWindow : Window
     private int _batches;
     private string? _error;
 
-    public DemoWindow()
+    public DemoWindow() : this(noSave: false) { }
+
+    public DemoWindow(bool noSave, string? historyDirectory = null)
     {
+        _noSave = noSave;
+        _historyDirectory = historyDirectory ?? DemoHistory.DefaultDirectory;
         InitializeComponent();
         ChatList.ItemsSource = _chat;
         ActivityLabel.Text = "STARTING DEMO";
         ActivityText.Text = "Preparing the disposable Git worktree…";
         _stream.Tick += (_, _) => RenderStream();
-        Opened += (_, _) => RunAction(InitializeDemo);
+        Opened += (_, _) => RunAction(() => InitializeDemo(createAfterDeletion: false));
         Closing += CloseAfterCleanup;
     }
 
@@ -50,13 +58,100 @@ public sealed partial class DemoWindow : Window
                 $"Fixture history {index + 1:N0}. Keep the staged edit and review the current check.", false));
     }
 
-    private async Task InitializeDemo()
+    private async Task InitializeDemo(bool createAfterDeletion)
     {
-        _session = await Task.Run(() => new DemoSession());
+        HistoryStatus.Text = _noSave ? "●  No-save · in memory" : "●  Encrypted local history";
+        var (session, restored) = await Task.Run(() =>
+        {
+            if (_noSave)
+                return (new DemoSession(new MemoryTaskStore(), null), false);
+            _history ??= new DemoHistory(_historyDirectory);
+            var store = _history.Store;
+            if (store.IsDeleted && !createAfterDeletion)
+                return ((DemoSession?)null, false);
+            var checkpoint = store.Load();
+            return (new DemoSession(store, checkpoint), checkpoint is not null);
+        });
+        _session = session;
+        if (session is null)
+        {
+            ActivityLabel.Text = "HISTORY DELETED";
+            ActivityText.Text = "Start a new demo to create a fresh conversation.";
+            return;
+        }
         await Refresh();
-        Add("You", DemoSession.Request, true);
-        Add("Codex · simulated", "I opened the linked task worktree. The staged edit, working copy edits, and untracked notes are ready. I’ll start the fixture check.");
-        StartStream();
+        foreach (var message in _record!.Messages)
+            ShowMessage(message);
+        if (restored)
+            ShowRecoveryState();
+        else
+            StartStream();
+    }
+
+    private void ShowRecoveryState()
+    {
+        ActivityLabel.Text = _writerHeld ? "HANDOFF BLOCKED" : "HISTORY RESTORED";
+        ActivityText.Text = _writerHeld
+            ? "Windows still reports a writer reservation. Handoff stays blocked until ownership is reconciled."
+            : "No agent restarted. Windows confirmed the worktree is available for a manual handoff.";
+        RecheckButton.IsVisible = _writerHeld;
+    }
+
+    private void RecheckWriter(object? sender, RoutedEventArgs args) => RunAction(async () =>
+    {
+        await Refresh();
+        ShowRecoveryState();
+    });
+
+    private void NewNoSave(object? sender, RoutedEventArgs args) => ChangeHistoryMode(noSave: true);
+    private void OpenSaved(object? sender, RoutedEventArgs args) => ChangeHistoryMode(noSave: false);
+
+    private void ChangeHistoryMode(bool noSave) => RunAction(async () =>
+    {
+        await EndSession();
+        _noSave = noSave;
+        await InitializeDemo(createAfterDeletion: !noSave);
+    });
+
+    private void AskDeleteHistory(object? sender, RoutedEventArgs args) => DeleteConfirmation.IsVisible = true;
+    private void CancelDeleteHistory(object? sender, RoutedEventArgs args) => DeleteConfirmation.IsVisible = false;
+    private void DeleteHistory(object? sender, RoutedEventArgs args) => RunAction(async () =>
+    {
+        if (!DeleteConfirmation.IsVisible || _history is null)
+            return;
+        var history = _history;
+        await EndSession(keepHistoryLock: true);
+        await Task.Run(history.Store.Delete);
+        ActivityLabel.Text = "HISTORY DELETED";
+        ActivityText.Text = "Conversation and recovery copies removed. Worktree files were kept.";
+    });
+
+    private async Task EndSession(bool keepHistoryLock = false)
+    {
+        _stream.Stop();
+        _streaming = false;
+        ApprovalCard.IsVisible = false;
+        RecheckButton.IsVisible = false;
+        DeleteConfirmation.IsVisible = false;
+        ClearPreview();
+        await Task.Run(() =>
+        {
+            try { _session?.Dispose(); }
+            finally
+            {
+                if (!keepHistoryLock)
+                    _history?.Dispose();
+            }
+        });
+        _session = null;
+        if (!keepHistoryLock)
+            _history = null;
+        _record = null;
+        _error = null;
+        _chat.Clear();
+        Composer.Text = "";
+        CheckRows.Text = FileRows.Text = ChangeSummary.Text = "";
+        ActiveAgent.Text = RailAgent.Text = "No active run";
     }
 
     private void StartStream()
@@ -101,7 +196,7 @@ public sealed partial class DemoWindow : Window
                 return session.WriterHeld;
             });
             await Refresh();
-            Add("Relay", disconnected
+            await Add("Relay", disconnected
                 ? "The simulated connection closed. The pending approval is no longer available. The fixture check is Unverified."
                 : "Stop interrupted the fixture check. Its result is Unverified.");
             if (wasHeld)
@@ -148,8 +243,8 @@ public sealed partial class DemoWindow : Window
             return;
         }
         await Refresh();
-        Add("Relay", $"{previous} → {preview.Receiver} · confirmed handoff");
-        Add($"{preview.Receiver} · simulated",
+        await Add("Relay", $"{previous} → {preview.Receiver} · confirmed handoff");
+        await Add($"{preview.Receiver} · simulated",
             "I received the reviewed context. The same worktree still has the staged, unstaged, and untracked changes. I’ll continue the check here.");
         StartStream();
     });
@@ -179,8 +274,7 @@ public sealed partial class DemoWindow : Window
             return;
         RunAction(async () =>
         {
-            await Task.Run(() => _session!.Remember(text));
-            Add("You", text, true);
+            await Add("You", text, true);
             Composer.Text = "";
             Composer.Focus();
         });
@@ -195,7 +289,7 @@ public sealed partial class DemoWindow : Window
         if (!ApprovalCard.IsVisible || !_streaming)
             return;
         ApprovalCard.IsVisible = false;
-        Add("Relay", message);
+        RunAction(() => Add("Relay", message));
     }
 
     private void ClearPreview()
@@ -206,7 +300,7 @@ public sealed partial class DemoWindow : Window
 
     private async Task Refresh()
     {
-        (_record, _changes) = await Task.Run(() => (_session!.Record, _session.Changes));
+        (_record, _changes, _writerHeld) = await Task.Run(() => (_session!.Record, _session.Changes, _session.WriterHeld));
         ActiveAgent.Text = $"●  {_record.Agent} active";
         RailAgent.Text = $"{_record.Agent} · simulated";
         CheckRows.Text = string.Join(Environment.NewLine, _record.Checks.TakeLast(4).Select(check => $"{check.Name}  ·  {check.Status}"));
@@ -214,9 +308,16 @@ public sealed partial class DemoWindow : Window
         ChangeSummary.Text = "MM  Staged and unstaged changes\n??   Untracked file";
     }
 
-    private void Add(string author, string message, bool user = false)
+    private async Task Add(string author, string message, bool user = false)
     {
-        var line = new ChatLine(author, message, user);
+        var entry = new TaskMessage(author, message, user);
+        await Task.Run(() => _session!.AddMessage(entry));
+        ShowMessage(entry);
+    }
+
+    private void ShowMessage(TaskMessage entry)
+    {
+        var line = new ChatLine(entry.Author, entry.Text, entry.IsUser);
         _chat.Add(line);
         ChatList.ScrollIntoView(line);
     }
@@ -250,9 +351,20 @@ public sealed partial class DemoWindow : Window
         SendButton.IsEnabled = enabled && _preview is null;
         StopButton.IsEnabled = enabled && _streaming;
         DisconnectButton.IsEnabled = enabled && _streaming;
-        SwitchButton.IsEnabled = enabled && _record?.Stage == TaskStage.ReadyForHandoff && _preview is null;
+        SwitchButton.IsEnabled = enabled && !_writerHeld &&
+            _record?.Stage is TaskStage.ReadyForHandoff or TaskStage.Interrupted && _preview is null;
         ConfirmButton.IsEnabled = enabled && _preview is not null;
         CancelPreviewButton.IsEnabled = enabled && _preview is not null;
+        RecheckButton.IsEnabled = enabled;
+        var settingsEnabled = !busy && !_closing;
+        NoSaveButton.IsVisible = !_noSave;
+        NoSaveButton.IsEnabled = settingsEnabled;
+        NewSavedButton.IsVisible = _noSave || _session is null;
+        NewSavedButton.Content = _noSave ? "Open saved demo" : "New saved task";
+        NewSavedButton.IsEnabled = settingsEnabled;
+        DeleteHistoryButton.IsVisible = !_noSave;
+        DeleteHistoryButton.IsEnabled = settingsEnabled && _history is not null;
+        ConfirmDeleteButton.IsEnabled = DeleteHistoryButton.IsEnabled;
     }
 
     private async void CloseAfterCleanup(object? sender, WindowClosingEventArgs args)
@@ -269,8 +381,11 @@ public sealed partial class DemoWindow : Window
         {
             await _action;
             _stream.Stop();
-            if (_session is { } session)
-                await Task.Run(session.Dispose);
+            await EndSession();
+        }
+        catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // Cleanup errors leave the fixture intact. Closing the job handle still stops owned processes.
         }
         finally
         {
