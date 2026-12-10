@@ -9,7 +9,7 @@ public enum TaskStage
 
 public enum RunOutcome
 {
-    Completed, Interrupted, ConfirmedQuota, TransientFailure, MissingCli, ProviderFailure,
+    Completed, Interrupted, ConfirmedQuota, TransientFailure, MissingCli, ProviderFailure, Blocked,
 }
 
 public enum CheckStatus
@@ -25,6 +25,7 @@ public sealed record TaskRecord(string Request)
     public TaskStage Stage { get; init; }
     public AgentKind? Agent { get; init; }
     public Guid? RunId { get; init; }
+    public string? Executable { get; init; }
     public RunOutcome? Outcome { get; init; }
     public ImmutableArray<string> Corrections { get; init; } = [];
     public ImmutableArray<string> Decisions { get; init; } = [];

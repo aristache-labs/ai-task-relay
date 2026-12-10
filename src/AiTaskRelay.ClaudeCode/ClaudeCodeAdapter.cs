@@ -5,7 +5,7 @@ using AiTaskRelay.Platform.Windows;
 
 namespace AiTaskRelay.ClaudeCode;
 
-public sealed record ClaudeCodeLaunch(string Executable, IReadOnlyList<string> Arguments, string Model);
+public sealed record ClaudeCodeLaunch(string Executable, IReadOnlyList<string> Arguments, string Model, string Effort, LaunchPermit Permit);
 
 public sealed class ClaudeCodeAdapter(
     WindowsWriterLease lease, ClaudeCodeLaunch launch,
@@ -19,11 +19,16 @@ public sealed class ClaudeCodeAdapter(
     private int _interruptSent;
     public AgentKind Kind => AgentKind.Claude;
     public Task? Completion { get; private set; }
+    public string? Executable => launch.Permit.Executable;
 
     public AgentStart Start(AgentRun run)
     {
         if (Completion is not null)
             throw new InvalidOperationException("Use one Claude Code adapter per run.");
+        // The prompt is sent before the init event, so a real session's facts cannot be verified first: block until proven live.
+        if (!launch.Permit.Fixture || ClaudeLaunchArguments.HasForbidden(launch.Arguments) ||
+            !launch.Permit.TryConsume(AgentKind.Claude, launch.Executable, launch.Arguments, launch.Model, launch.Effort))
+            return AgentStart.Blocked;
         if (!File.Exists(launch.Executable))
             return AgentStart.MissingCli;
         var pipes = lease.LaunchStdio(run.Id, launch.Executable, launch.Arguments, run.WorktreePath);

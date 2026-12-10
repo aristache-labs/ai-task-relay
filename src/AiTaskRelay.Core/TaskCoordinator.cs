@@ -170,7 +170,7 @@ public sealed class TaskCoordinator
 
         try
         {
-            Save(_task with { Stage = TaskStage.Running, Agent = adapter.Kind, RunId = runId, Outcome = null });
+            Save(_task with { Stage = TaskStage.Running, Agent = adapter.Kind, RunId = runId, Executable = adapter.Executable, Outcome = null });
         }
         catch
         {
@@ -178,10 +178,15 @@ public sealed class TaskCoordinator
             throw;
         }
 
-        if (adapter.Start(new AgentRun(runId, _worktree.Path, input)) == AgentStart.MissingCli)
+        var started = adapter.Start(new AgentRun(runId, _worktree.Path, input));
+        if (started != AgentStart.Started)
         {
             _writer.ReleaseWithoutStarting(runId);
-            Save(_task with { Stage = TaskStage.Failed, Outcome = RunOutcome.MissingCli });
+            Save(_task with
+            {
+                Stage = TaskStage.Failed,
+                Outcome = started == AgentStart.Blocked ? RunOutcome.Blocked : RunOutcome.MissingCli,
+            });
         }
 
         return true;

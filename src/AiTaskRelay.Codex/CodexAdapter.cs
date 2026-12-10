@@ -5,11 +5,10 @@ using AiTaskRelay.Platform.Windows;
 
 namespace AiTaskRelay.Codex;
 
-public sealed record CodexLaunch(string Executable, IReadOnlyList<string> Arguments, string Model, string Effort);
+public sealed record CodexLaunch(string Executable, IReadOnlyList<string> Arguments, string Model, string Effort, LaunchPermit Permit);
 
 public sealed class CodexAdapter(
     WindowsWriterLease lease, CodexLaunch launch,
-    Func<string, bool> confirmSubscription,
     Func<string, JsonElement, Task<bool>> approve,
     Action<string> messageDelta,
     Action<Guid, RunOutcome> turnEnded) : IAgentAdapter
@@ -20,11 +19,14 @@ public sealed class CodexAdapter(
     private readonly object _turnGate = new();
     public AgentKind Kind => AgentKind.Codex;
     public Task? Completion { get; private set; }
+    public string? Executable => launch.Permit.Executable;
 
     public AgentStart Start(AgentRun run)
     {
         if (Completion is not null)
             throw new InvalidOperationException("Use one Codex adapter instance per run.");
+        if (!launch.Permit.TryConsume(AgentKind.Codex, launch.Executable, launch.Arguments, launch.Model, launch.Effort))
+            return AgentStart.Blocked;
         if (!File.Exists(launch.Executable))
             return AgentStart.MissingCli;
         var pipes = lease.LaunchStdio(run.Id, launch.Executable, launch.Arguments, run.WorktreePath);
@@ -60,8 +62,7 @@ public sealed class CodexAdapter(
                 var account = await Response(output, 2);
                 if (!account.GetProperty("requiresOpenaiAuth").GetBoolean() ||
                     account.GetProperty("account") is not { ValueKind: JsonValueKind.Object } identity ||
-                    identity.GetProperty("type").GetString() != "chatgpt" ||
-                    Text(identity, "planType") is not { Length: > 0 } plan || !confirmSubscription(plan))
+                    Text(identity, "type") is not { Length: > 0 } authType || authType != launch.Permit.Required.Auth)
                     return;
 
                 await Request(3, "model/list", new { modelProvider = "openai", limit = 100 });
@@ -77,9 +78,11 @@ public sealed class CodexAdapter(
                     approvalPolicy = "on-request", sandbox = "workspace-write", ephemeral = true,
                 });
                 var thread = await Response(output, 4);
-                if (Text(thread.GetProperty("thread"), "modelProvider") != "openai" ||
-                    Text(thread, "model") != launch.Model || Text(thread, "approvalPolicy") != "on-request" ||
-                    Text(thread.GetProperty("sandbox"), "type") != "workspaceWrite")
+                // Billing route is not reported by the provider, so a real permit blocks here until a source is proven.
+                var observed = new ProviderFacts(Text(thread.GetProperty("thread"), "modelProvider"), authType, null,
+                    Text(thread.GetProperty("sandbox"), "type") == "workspaceWrite" ? "workspace-write" : null,
+                    Text(thread, "approvalPolicy"));
+                if (Text(thread, "model") != launch.Model || !launch.Permit.Accepts(observed))
                     return;
                 var threadId = thread.GetProperty("thread").GetProperty("id").GetString()!;
                 await Request(5, "turn/start", new

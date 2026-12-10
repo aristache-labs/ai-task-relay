@@ -18,7 +18,7 @@ public sealed class CodexPreflightTests
         var deltas = new List<string>();
         var approvalRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var operatorDecision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var codex = new CodexAdapter(lease, Launch(fixture, "interactive"), plan => plan == "plus",
+        var codex = new CodexAdapter(lease, Launch(fixture, "interactive"),
             (method, _) =>
             {
                 approvals.Add(method);
@@ -76,7 +76,7 @@ public sealed class CodexPreflightTests
         using var fixture = new FixtureScenario();
         using var lease = new WindowsWriterLease(fixture.Worktree.Path);
         var coordinator = new TaskCoordinator(fixture.Worktree, lease, new MemoryTaskStore(), new TaskRecord("Edit the fixture."));
-        var codex = new CodexAdapter(lease, Launch(fixture, scenario), _ => true, (_, _) => Task.FromResult(false), _ => { }, coordinator.ObserveTurnEnd);
+        var codex = new CodexAdapter(lease, Launch(fixture, scenario), (_, _) => Task.FromResult(false), _ => { }, coordinator.ObserveTurnEnd);
         Assert.True(coordinator.Start(codex));
         await codex.Completion!.WaitAsync(TimeSpan.FromSeconds(15));
         Assert.Equal(expected, coordinator.Task.Outcome);
@@ -87,8 +87,12 @@ public sealed class CodexPreflightTests
         Assert.True(coordinator.ObserveWriterExit());
     }
 
-    private static CodexLaunch Launch(FixtureScenario fixture, string scenario) => new(ContainmentFixture.Dotnet,
-        [typeof(ContainmentFixture).Assembly.Location, "codex-fake", scenario, fixture.Worktree.Path], "gpt-6.1-sol", "low");
+    private static CodexLaunch Launch(FixtureScenario fixture, string scenario)
+    {
+        string[] arguments = [typeof(ContainmentFixture).Assembly.Location, "codex-fake", scenario, fixture.Worktree.Path];
+        return new(ContainmentFixture.Dotnet, arguments, "gpt-6.1-sol", "low",
+            TestPermits.Permit(AgentKind.Codex, "gpt-6.1-sol", arguments: arguments));
+    }
 
     private static async Task Until(Func<bool> condition)
     {

@@ -159,8 +159,12 @@ public sealed class ClaudeOfflineTests
     private static TaskCoordinator CreateCoordinator(FixtureScenario fixture, WindowsWriterLease lease) =>
         new(fixture.Worktree, lease, new MemoryTaskStore(), new TaskRecord("Continue the fixture."));
 
-    private static ClaudeCodeLaunch Launch(string scenario) => new(ContainmentFixture.Dotnet,
-        [typeof(ContainmentFixture).Assembly.Location, "claude-fake", scenario], "fixture-model");
+    private static ClaudeCodeLaunch Launch(string scenario)
+    {
+        string[] arguments = [typeof(ContainmentFixture).Assembly.Location, "claude-fake", scenario];
+        return new(ContainmentFixture.Dotnet, arguments, "fixture-model", "low",
+            TestPermits.Permit(AgentKind.Claude, "fixture-model", arguments: arguments));
+    }
 
     private static async Task VerifyExit(TaskCoordinator relay, WindowsWriterLease lease)
     {
