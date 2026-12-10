@@ -1,5 +1,11 @@
 # ai-task-relay
 
+## 1.2.5
+
+- fix: stop selecting chat rows and name them Author: message (00bc9e2)
+- ci: add dev branch to CI and changeset base (9af0abb)
+
+
 ## 1.2.4
 
 - fix: make chat message text selectable for copy (d117519)
