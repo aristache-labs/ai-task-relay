@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/AiTaskRelay.Core/AiTaskRelay.Core.csproj" />
+  <Project Path="src/AiTaskRelay.Console/AiTaskRelay.Console.csproj" />
+  <Project Path="src/AiTaskRelay.Platform.Windows/AiTaskRelay.Platform.Windows.csproj" />
+  <Project Path="src/AiTaskRelay.Codex/AiTaskRelay.Codex.csproj" />
+  <Project Path="tests/AiTaskRelay.Core.Tests/AiTaskRelay.Core.Tests.csproj" />
+</Solution>

@@ -1,0 +1,218 @@
+using System.Text;
+using System.Text.Json;
+using AiTaskRelay.Core;
+using AiTaskRelay.Platform.Windows;
+
+namespace AiTaskRelay.Codex;
+
+public sealed record CodexLaunch(string Executable, IReadOnlyList<string> Arguments, string Model, string Effort);
+
+public sealed class CodexAdapter(
+    WindowsWriterLease lease, CodexLaunch launch,
+    Func<string, bool> confirmSubscription,
+    Func<string, JsonElement, Task<bool>> approve,
+    Action<string> messageDelta,
+    Action<Guid, RunOutcome> turnEnded) : IAgentAdapter
+{
+    private readonly SemaphoreSlim _send = new(1, 1);
+    private StreamWriter? _input;
+    private (string Thread, string Turn)? _turn;
+    private readonly object _turnGate = new();
+    public AgentKind Kind => AgentKind.Codex;
+    public Task? Completion { get; private set; }
+
+    public AgentStart Start(AgentRun run)
+    {
+        if (Completion is not null)
+            throw new InvalidOperationException("Use one Codex adapter instance per run.");
+        if (!File.Exists(launch.Executable))
+            return AgentStart.MissingCli;
+        var pipes = lease.LaunchStdio(run.Id, launch.Executable, launch.Arguments, run.WorktreePath);
+        Completion = Task.Run(() => RunAsync(run, pipes));
+        return AgentStart.Started;
+    }
+
+    public async Task<bool> InterruptAsync()
+    {
+        (string Thread, string Turn)? current;
+        lock (_turnGate)
+            current = _turn;
+        if (current is not { } turn)
+            return false;
+        await Send(new { id = 6, method = "turn/interrupt", @params = new { threadId = turn.Thread, turnId = turn.Turn } });
+        return true;
+    }
+
+    private async Task RunAsync(AgentRun run, WriterStdio pipes)
+    {
+        var outcome = RunOutcome.ProviderFailure;
+        using (pipes)
+        using (var output = new StreamReader(pipes.Output))
+        {
+            _input = new StreamWriter(pipes.Input, new UTF8Encoding(false)) { AutoFlush = true };
+            var drain = pipes.Error.CopyToAsync(Stream.Null);
+            try
+            {
+                await Request(1, "initialize", new { clientInfo = new { name = "ai_task_relay", version = "0.1.0" } });
+                await Response(output, 1);
+                await Send(new { method = "initialized" });
+                await Request(2, "account/read", new { refreshToken = false });
+                var account = await Response(output, 2);
+                if (!account.GetProperty("requiresOpenaiAuth").GetBoolean() ||
+                    account.GetProperty("account") is not { ValueKind: JsonValueKind.Object } identity ||
+                    identity.GetProperty("type").GetString() != "chatgpt" ||
+                    Text(identity, "planType") is not { Length: > 0 } plan || !confirmSubscription(plan))
+                    return;
+
+                await Request(3, "model/list", new { modelProvider = "openai", limit = 100 });
+                var catalog = await Response(output, 3);
+                if (!catalog.GetProperty("data").EnumerateArray().Any(model =>
+                        Text(model, "model") == launch.Model && model.GetProperty("supportedReasoningEfforts")
+                            .EnumerateArray().Any(effort => Text(effort, "reasoningEffort") == launch.Effort)))
+                    return;
+
+                await Request(4, "thread/start", new
+                {
+                    cwd = run.WorktreePath, model = launch.Model, modelProvider = "openai",
+                    approvalPolicy = "on-request", sandbox = "workspace-write", ephemeral = true,
+                });
+                var thread = await Response(output, 4);
+                if (Text(thread.GetProperty("thread"), "modelProvider") != "openai" ||
+                    Text(thread, "model") != launch.Model || Text(thread, "approvalPolicy") != "on-request" ||
+                    Text(thread.GetProperty("sandbox"), "type") != "workspaceWrite")
+                    return;
+                var threadId = thread.GetProperty("thread").GetProperty("id").GetString()!;
+                await Request(5, "turn/start", new
+                {
+                    threadId, input = new[] { new { type = "text", text = run.Input } },
+                    model = launch.Model, effort = launch.Effort, cwd = run.WorktreePath,
+                    approvalPolicy = "on-request",
+                    sandboxPolicy = new { type = "workspaceWrite", writableRoots = new[] { run.WorktreePath }, networkAccess = false },
+                });
+                var earlyFrames = new Queue<JsonElement>();
+                var turn = await Response(output, 5, earlyFrames);
+                var turnId = turn.GetProperty("turn").GetProperty("id").GetString()!;
+                lock (_turnGate)
+                    _turn = (threadId, turnId);
+
+                var failure = RunOutcome.ProviderFailure;
+                while (true)
+                {
+                    var frame = earlyFrames.Count == 0 ? await Read(output) : earlyFrames.Dequeue();
+                    var method = Text(frame, "method");
+                    if (method is null)
+                        continue;
+                    var parameters = frame.GetProperty("params");
+                    if (frame.TryGetProperty("id", out var requestId))
+                    {
+                        if (method is "item/commandExecution/requestApproval" or "item/fileChange/requestApproval")
+                        {
+                            var accepted = Text(parameters, "threadId") == threadId && Text(parameters, "turnId") == turnId
+                                && (!parameters.TryGetProperty("networkApprovalContext", out var network) || network.ValueKind == JsonValueKind.Null)
+                                && (!parameters.TryGetProperty("availableDecisions", out var decisions) ||
+                                    decisions.ValueKind == JsonValueKind.Null ||
+                                    decisions.EnumerateArray().Any(decision => decision.ValueKind == JsonValueKind.String && decision.GetString() == "accept"))
+                                && await approve(method, parameters);
+                            await Send(new { id = requestId, result = new { decision = accepted ? "accept" : "decline" } });
+                        }
+                        else
+                            await Send(new { id = requestId, error = new { code = -32601, message = "Unsupported server request" } });
+                        continue;
+                    }
+                    if (Text(parameters, "threadId") != threadId)
+                        continue;
+                    if (method == "item/agentMessage/delta" && Text(parameters, "turnId") == turnId)
+                        messageDelta(parameters.GetProperty("delta").GetString()!);
+                    if (method == "error" && Text(parameters, "turnId") == turnId)
+                        failure = Classify(parameters.GetProperty("error"), parameters.TryGetProperty("willRetry", out var retry) && retry.ValueKind == JsonValueKind.True);
+                    if (method != "turn/completed" || Text(parameters.GetProperty("turn"), "id") != turnId)
+                        continue;
+                    var finished = parameters.GetProperty("turn");
+                    if (finished.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
+                    {
+                        var classified = Classify(error, false);
+                        if (classified != RunOutcome.ProviderFailure)
+                            failure = classified;
+                    }
+                    outcome = Text(finished, "status") switch
+                    {
+                        "completed" => RunOutcome.Completed,
+                        "interrupted" => RunOutcome.Interrupted,
+                        "failed" => failure,
+                        _ => RunOutcome.ProviderFailure,
+                    };
+                    return;
+                }
+            }
+            catch (IOException)
+            {
+                outcome = RunOutcome.TransientFailure;
+            }
+            catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                outcome = RunOutcome.ProviderFailure;
+            }
+            finally
+            {
+                lock (_turnGate)
+                    _turn = null;
+                // End stdio independently of the Job Object's writer-exit check.
+                await _send.WaitAsync();
+                try { try { _input.Dispose(); } catch (IOException) { } }
+                finally { _input = null; _send.Release(); }
+                pipes.Dispose();
+                turnEnded(run.Id, outcome);
+                try { await drain; } catch (IOException) { } catch (ObjectDisposedException) { }
+            }
+        }
+    }
+
+    private static RunOutcome Classify(JsonElement error, bool willRetry)
+    {
+        if (!error.TryGetProperty("codexErrorInfo", out var info))
+            return RunOutcome.ProviderFailure;
+        if (!willRetry && info.ValueKind == JsonValueKind.String && info.GetString() == "usageLimitExceeded")
+            return RunOutcome.ConfirmedQuota;
+        if (willRetry || (info.ValueKind == JsonValueKind.Object && info.TryGetProperty("httpConnectionFailed", out var connection)
+            && connection.TryGetProperty("httpStatusCode", out var status) && status.TryGetInt32(out var code) && (code == 429 || code >= 500)))
+            return RunOutcome.TransientFailure;
+        return RunOutcome.ProviderFailure;
+    }
+
+    private Task Request(int id, string method, object parameters) => Send(new { id, method, @params = parameters });
+
+    private async Task Send(object frame)
+    {
+        await _send.WaitAsync();
+        try { await (_input ?? throw new IOException("App Server stdio closed.")).WriteLineAsync(JsonSerializer.Serialize(frame)); }
+        finally { _send.Release(); }
+    }
+
+    private static async Task<JsonElement> Response(StreamReader output, int id, Queue<JsonElement>? earlyFrames = null)
+    {
+        while (true)
+        {
+            var frame = await Read(output);
+            if (frame.TryGetProperty("id", out var observed) && observed.ValueKind == JsonValueKind.Number &&
+                observed.GetInt32() == id && !frame.TryGetProperty("method", out _))
+                return frame.TryGetProperty("result", out var result) ? result : throw new InvalidOperationException("App Server rejected the request.");
+            if (earlyFrames is not null && frame.TryGetProperty("method", out _))
+            {
+                if (earlyFrames.Count == 128)
+                    throw new InvalidOperationException("Too many frames arrived before the turn response.");
+                earlyFrames.Enqueue(frame);
+            }
+            else if (frame.TryGetProperty("id", out _) && frame.TryGetProperty("method", out _))
+                throw new InvalidOperationException("Server request arrived before the active turn was established.");
+        }
+    }
+
+    private static async Task<JsonElement> Read(StreamReader output)
+    {
+        using var document = JsonDocument.Parse(await output.ReadLineAsync() ?? throw new EndOfStreamException());
+        return document.RootElement.Clone();
+    }
+
+    private static string? Text(JsonElement element, string property) =>
+        element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+}

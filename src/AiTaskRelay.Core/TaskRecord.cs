@@ -1,0 +1,39 @@
+using System.Collections.Immutable;
+
+namespace AiTaskRelay.Core;
+
+public enum TaskStage
+{
+    Ready, Running, WaitingForApproval, Stopping, ReadyForHandoff, Completed, Failed, Interrupted,
+}
+
+public enum RunOutcome
+{
+    Completed, Interrupted, ConfirmedQuota, TransientFailure, MissingCli, ProviderFailure,
+}
+
+public enum CheckStatus
+{
+    Running, Passed, Failed, Unverified,
+}
+
+public sealed record TaskCheck(string Name, CheckStatus Status);
+
+public sealed record TaskRecord(string Request)
+{
+    public TaskStage Stage { get; init; }
+    public AgentKind? Agent { get; init; }
+    public Guid? RunId { get; init; }
+    public RunOutcome? Outcome { get; init; }
+    public ImmutableArray<string> Corrections { get; init; } = [];
+    public ImmutableArray<string> Decisions { get; init; } = [];
+    public string RemainingWork { get; init; } = "";
+    public ImmutableArray<TaskCheck> Checks { get; init; } = [];
+
+    internal TaskRecord InterruptChecks() => this with
+    {
+        Checks = [.. Checks.Select(check => check.Status == CheckStatus.Running
+            ? check with { Status = CheckStatus.Unverified }
+            : check)],
+    };
+}

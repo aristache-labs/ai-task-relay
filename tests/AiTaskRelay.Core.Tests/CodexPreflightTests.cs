@@ -1,0 +1,99 @@
+using AiTaskRelay.Codex;
+using AiTaskRelay.Harness;
+using AiTaskRelay.Platform.Windows;
+using Xunit;
+
+namespace AiTaskRelay.Core.Tests;
+
+public sealed class CodexPreflightTests
+{
+    [Fact]
+    public async Task TerminalInterruptAndUncertainExitKeepRealWriterLease()
+    {
+        using var fixture = new FixtureScenario();
+        using var lease = new WindowsWriterLease(fixture.Worktree.Path);
+        var coordinator = new TaskCoordinator(fixture.Worktree, lease, new MemoryTaskStore(), new TaskRecord("Edit the fixture."));
+        var delta = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var approvals = new List<string>();
+        var deltas = new List<string>();
+        var approvalRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operatorDecision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var codex = new CodexAdapter(lease, Launch(fixture, "interactive"), plan => plan == "plus",
+            (method, _) =>
+            {
+                approvals.Add(method);
+                if (method != "item/commandExecution/requestApproval")
+                    return Task.FromResult(false);
+                approvalRequested.SetResult();
+                return operatorDecision.Task;
+            },
+            value => { deltas.Add(value); if (value == "fixture running") delta.SetResult(value); }, coordinator.ObserveTurnEnd);
+        Assert.True(coordinator.Start(codex));
+        var run = coordinator.Task.RunId!.Value;
+        await approvalRequested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.False(File.Exists(Path.Combine(fixture.Worktree.Path, "child.pid")));
+        Assert.False(delta.Task.IsCompleted);
+        operatorDecision.SetResult(true);
+        Assert.Equal("fixture running", await delta.Task.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.Equal(new[] { "before response", "fixture running" }, deltas);
+        Assert.True(await codex.InterruptAsync());
+        await Until(() => coordinator.Task.Stage == TaskStage.Stopping);
+        Assert.Equal(RunOutcome.Interrupted, coordinator.Task.Outcome);
+        Assert.Equal(2, approvals.Count);
+
+        var receiver = new FakeAgentAdapter(AgentKind.Claude);
+        Assert.False(lease.ObserveExit(run));
+        Assert.False(coordinator.ObserveWriterExit());
+        Assert.Null(coordinator.Preview(receiver.Kind));
+        Assert.False(coordinator.Start(receiver));
+        Assert.Empty(receiver.Runs);
+
+        var path = Path.Combine(fixture.Worktree.Path, "tracked.txt");
+        File.WriteAllText(Path.Combine(fixture.Worktree.Path, "child.write"), "");
+        await Until(() => File.ReadAllText(path).Contains("child still writing", StringComparison.Ordinal));
+        Assert.Null(coordinator.Preview(receiver.Kind));
+        var preserved = File.ReadAllText(path);
+        lease.Terminate(run);
+        await Until(() => lease.ObserveExit(run));
+        await codex.Completion!.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.True(coordinator.ObserveWriterExit());
+        var preview = Assert.IsType<HandoffPreview>(coordinator.Preview(receiver.Kind));
+        Assert.True(coordinator.Confirm(preview.Id, receiver));
+        Assert.Equal(preview.Text, Assert.Single(receiver.Runs).Input);
+        Assert.Equal(preserved, File.ReadAllText(path));
+        Assert.Empty(fixture.Source.Run("status", "--porcelain"));
+        lease.ReleaseWithoutStarting(coordinator.Task.RunId!.Value);
+    }
+
+    [Theory]
+    [InlineData("quota", RunOutcome.ConfirmedQuota)]
+    [InlineData("transient", RunOutcome.TransientFailure)]
+    [InlineData("disconnect", RunOutcome.TransientFailure)]
+    [InlineData("metered", RunOutcome.ProviderFailure)]
+    [InlineData("permissions", RunOutcome.ProviderFailure)]
+    public async Task ClassifiesOfflineOutcomesAndBlocksUnapprovedBilling(string scenario, RunOutcome expected)
+    {
+        using var fixture = new FixtureScenario();
+        using var lease = new WindowsWriterLease(fixture.Worktree.Path);
+        var coordinator = new TaskCoordinator(fixture.Worktree, lease, new MemoryTaskStore(), new TaskRecord("Edit the fixture."));
+        var codex = new CodexAdapter(lease, Launch(fixture, scenario), _ => true, (_, _) => Task.FromResult(false), _ => { }, coordinator.ObserveTurnEnd);
+        Assert.True(coordinator.Start(codex));
+        await codex.Completion!.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(expected, coordinator.Task.Outcome);
+        Assert.Equal(TaskStage.Stopping, coordinator.Task.Stage);
+        Assert.Null(coordinator.Preview(AgentKind.Claude));
+        var run = coordinator.Task.RunId!.Value;
+        await Until(() => lease.ObserveExit(run));
+        Assert.True(coordinator.ObserveWriterExit());
+    }
+
+    private static CodexLaunch Launch(FixtureScenario fixture, string scenario) => new(ContainmentFixture.Dotnet,
+        [typeof(ContainmentFixture).Assembly.Location, "codex-fake", scenario, fixture.Worktree.Path], "gpt-6.1-sol", "low");
+
+    private static async Task Until(Func<bool> condition)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (!condition())
+            await Task.Delay(25, timeout.Token);
+    }
+}
