@@ -35,8 +35,20 @@ public sealed partial class DemoWindow : Window
     private bool _streaming;
     private int _batches;
     private string? _error;
+    private string? _startupError;
 
     public DemoWindow() : this(noSave: false) { }
+
+    // Startup error: nothing is created or loaded, and no control can reach the default history.
+    public DemoWindow(string startupError) : this(noSave: false)
+    {
+        _startupError = startupError;
+        _error = startupError;
+        ActivityLabel.Text = "STARTUP ERROR";
+        ActivityText.Text = startupError;
+        HistoryStatus.Text = "●  Not started";
+        SetControls(busy: false);
+    }
 
     public DemoWindow(bool noSave, string? historyDirectory = null)
     {
@@ -47,7 +59,11 @@ public sealed partial class DemoWindow : Window
         ActivityLabel.Text = "STARTING DEMO";
         ActivityText.Text = "Preparing the disposable Git worktree…";
         _stream.Tick += (_, _) => RenderStream();
-        Opened += (_, _) => RunAction(() => InitializeDemo(createAfterDeletion: false));
+        Opened += (_, _) =>
+        {
+            if (_startupError is null)
+                RunAction(() => InitializeDemo(createAfterDeletion: false));
+        };
         Closing += CloseAfterCleanup;
     }
 
@@ -358,7 +374,7 @@ public sealed partial class DemoWindow : Window
         ConfirmButton.IsEnabled = enabled && _preview is not null;
         CancelPreviewButton.IsEnabled = enabled && _preview is not null;
         RecheckButton.IsEnabled = enabled;
-        var settingsEnabled = !busy && !_closing;
+        var settingsEnabled = !busy && !_closing && _startupError is null;
         NoSaveButton.IsVisible = !_noSave;
         NoSaveButton.IsEnabled = settingsEnabled;
         NewSavedButton.IsVisible = _noSave || _session is null;
