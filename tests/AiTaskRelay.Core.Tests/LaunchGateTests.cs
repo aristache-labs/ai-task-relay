@@ -143,7 +143,7 @@ public sealed class LaunchGateTests : IDisposable
         Assert.Equal(AgentStart.Blocked, Claude(good with { Arguments = args, Model = "other-model" }).Start(run));
         Assert.Equal(AgentStart.Blocked, Claude(good with { Arguments = args, Effort = "high" }).Start(run));
         Assert.Equal(AgentStart.Blocked, Claude(good with { Arguments = args, Executable = Path.Combine(_dir, "x.exe") }).Start(run));
-        var codex = new CodexAdapter(lease, new(ContainmentFixture.Dotnet, [], "fixture-model", "low", permit),
+        var codex = new CodexAdapter(lease, CodexFixtureLaunch.Create(fixture, "success") with { Permit = permit },
             (_, _) => Task.FromResult(false), _ => { }, (_, _) => { });
         Assert.Equal(AgentStart.Blocked, codex.Start(run));
         Assert.Null(codex.Completion);
@@ -225,9 +225,7 @@ public sealed class LaunchGateTests : IDisposable
         using var fixture = new FixtureScenario();
         using var lease = new WindowsWriterLease(fixture.Worktree.Path);
         var relay = new TaskCoordinator(fixture.Worktree, lease, new MemoryTaskStore(), new TaskRecord("Go."));
-        string[] arguments = [typeof(ContainmentFixture).Assembly.Location, "codex-fake", scenario, fixture.Worktree.Path];
-        var mismatched = TestPermits.Permit(AgentKind.Codex, "gpt-6.1-sol", arguments: arguments);
-        var codex = new CodexAdapter(lease, new(ContainmentFixture.Dotnet, arguments, "gpt-6.1-sol", "low", mismatched),
+        var codex = new CodexAdapter(lease, CodexFixtureLaunch.Create(fixture, scenario),
             (_, _) => Task.FromResult(true), _ => Assert.Fail("A turn ran."), relay.ObserveTurnEnd);
         Assert.True(relay.Start(codex));
         await codex.Completion!.WaitAsync(TimeSpan.FromSeconds(15));

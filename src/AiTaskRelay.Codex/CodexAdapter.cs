@@ -5,7 +5,8 @@ using AiTaskRelay.Platform.Windows;
 
 namespace AiTaskRelay.Codex;
 
-public sealed record CodexLaunch(string Executable, IReadOnlyList<string> Arguments, string Model, string Effort, LaunchPermit Permit);
+public sealed record CodexLaunch(
+    string Executable, IReadOnlyList<string> Arguments, string Model, string Effort, LaunchPermit Permit, CodexRoute Route);
 
 public sealed class CodexAdapter(
     WindowsWriterLease lease, CodexLaunch launch,
@@ -20,16 +21,20 @@ public sealed class CodexAdapter(
     public AgentKind Kind => AgentKind.Codex;
     public Task? Completion { get; private set; }
     public string? Executable => launch.Permit.Executable;
+    /// <summary>Why the connection was refused before turn/start, if it was. Contains no provider values.</summary>
+    public string? Refusal { get; private set; }
 
     public AgentStart Start(AgentRun run)
     {
         if (Completion is not null)
             throw new InvalidOperationException("Use one Codex adapter instance per run.");
-        if (!launch.Permit.TryConsume(AgentKind.Codex, launch.Executable, launch.Arguments, launch.Model, launch.Effort))
+        // The permit binds the environment, which carries CODEX_HOME, so it also binds the profile.
+        if (!launch.Permit.TryConsume(AgentKind.Codex, launch.Executable, launch.Arguments, launch.Route.Environment,
+                launch.Model, launch.Effort))
             return AgentStart.Blocked;
         if (!File.Exists(launch.Executable))
             return AgentStart.MissingCli;
-        var pipes = lease.LaunchStdio(run.Id, launch.Executable, launch.Arguments, run.WorktreePath);
+        var pipes = lease.LaunchStdio(run.Id, launch.Executable, launch.Arguments, run.WorktreePath, launch.Route.Environment);
         Completion = Task.Run(() => RunAsync(run, pipes));
         return AgentStart.Started;
     }
@@ -56,13 +61,21 @@ public sealed class CodexAdapter(
             try
             {
                 await Request(1, "initialize", new { clientInfo = new { name = "ai_task_relay", version = "0.1.0" } });
-                await Response(output, 1);
+                if (Refuse(launch.Route.CheckInitialize(await Response(output, 1))))
+                    return;
                 await Send(new { method = "initialized" });
+                // Every route fact below comes from this process and this connection, before any thread or turn.
                 await Request(2, "account/read", new { refreshToken = false });
-                var account = await Response(output, 2);
-                if (!account.GetProperty("requiresOpenaiAuth").GetBoolean() ||
-                    account.GetProperty("account") is not { ValueKind: JsonValueKind.Object } identity ||
-                    Text(identity, "type") is not { Length: > 0 } authType || authType != launch.Permit.Required.Auth)
+                if (Refuse(CodexRoute.CheckAccount(await Response(output, 2))))
+                    return;
+                const string authType = CodexRoute.ChatGptAuth;
+                if (Refuse(launch.Permit.Required.Auth == authType ? null : "The permit does not require the ChatGPT route."))
+                    return;
+                await Request(7, "config/read", new { includeLayers = false, cwd = run.WorktreePath });
+                if (Refuse(CodexRoute.CheckConfig(await Response(output, 7))))
+                    return;
+                await Request(8, "configRequirements/read", new { });
+                if (Refuse(CodexRoute.CheckRequirements(await Response(output, 8))))
                     return;
 
                 await Request(3, "model/list", new { modelProvider = "openai", limit = 100 });
@@ -82,7 +95,11 @@ public sealed class CodexAdapter(
                 var observed = new ProviderFacts(Text(thread.GetProperty("thread"), "modelProvider"), authType, null,
                     Text(thread.GetProperty("sandbox"), "type") == "workspaceWrite" ? "workspace-write" : null,
                     Text(thread, "approvalPolicy"));
-                if (Text(thread, "model") != launch.Model || !launch.Permit.Accepts(observed))
+                if (Refuse(Text(thread, "model") != launch.Model ? "The thread reported another model."
+                        : launch.Permit.Accepts(observed) ? null
+                        : launch.Permit.Accepts(observed with { Billing = launch.Permit.Required.Billing })
+                            ? "The billing route is not verified; the ChatGPT route alone does not establish it."
+                            : "The thread's provider, sandbox or approval policy does not match."))
                     return;
                 var threadId = thread.GetProperty("thread").GetProperty("id").GetString()!;
                 await Request(5, "turn/start", new
@@ -168,6 +185,12 @@ public sealed class CodexAdapter(
                 try { await drain; } catch (IOException) { } catch (ObjectDisposedException) { }
             }
         }
+    }
+
+    private bool Refuse(string? reason)
+    {
+        Refusal = reason;
+        return reason is not null;
     }
 
     private static RunOutcome Classify(JsonElement error, bool willRetry)

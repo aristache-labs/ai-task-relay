@@ -71,14 +71,16 @@ public sealed class WindowsWriterLease(string canonicalWorktreePath) : IWriterLe
     }
 
     public int Launch(Guid runId, string executable, IReadOnlyList<string> arguments, string workingDirectory)
-        => Launch(runId, executable, arguments, workingDirectory, null);
+        => Launch(runId, executable, arguments, workingDirectory, null, null);
 
-    public WriterStdio LaunchStdio(Guid runId, string executable, IReadOnlyList<string> arguments, string workingDirectory)
+    /// <param name="environment">The child's complete environment; null inherits Relay's.</param>
+    public WriterStdio LaunchStdio(Guid runId, string executable, IReadOnlyList<string> arguments, string workingDirectory,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         var pipes = new WriterStdio();
         try
         {
-            Launch(runId, executable, arguments, workingDirectory, pipes);
+            Launch(runId, executable, arguments, workingDirectory, pipes, environment);
             pipes.CloseClientCopies();
             return pipes;
         }
@@ -89,7 +91,8 @@ public sealed class WindowsWriterLease(string canonicalWorktreePath) : IWriterLe
         }
     }
 
-    private int Launch(Guid runId, string executable, IReadOnlyList<string> arguments, string workingDirectory, WriterStdio? pipes)
+    private int Launch(Guid runId, string executable, IReadOnlyList<string> arguments, string workingDirectory, WriterStdio? pipes,
+        IReadOnlyDictionary<string, string>? environment)
     {
         lock (_gate)
         {
@@ -102,9 +105,20 @@ public sealed class WindowsWriterLease(string canonicalWorktreePath) : IWriterLe
             var command = new StringBuilder(string.Join(" ", arguments.Prepend(executable).Select(Quote)));
             using var attributes = new LaunchAttributes(job, pipes);
             var startup = attributes.Startup;
-            if (!CreateProcessW(executable, command, IntPtr.Zero, IntPtr.Zero, pipes is not null,
-                    4 | 0x08000000 | 0x00080000, IntPtr.Zero, workingDirectory, ref startup, out var process))
-                throw new Win32Exception();
+            var block = environment is null ? IntPtr.Zero : Marshal.StringToHGlobalUni(EnvironmentBlock(environment));
+            ProcessInfo process;
+            try
+            {
+                // CREATE_UNICODE_ENVIRONMENT (0x400) when Relay supplies the whole block.
+                if (!CreateProcessW(executable, command, IntPtr.Zero, IntPtr.Zero, pipes is not null,
+                        4 | 0x08000000 | 0x00080000 | (environment is null ? 0u : 0x400u), block, workingDirectory, ref startup, out process))
+                    throw new Win32Exception();
+            }
+            finally
+            {
+                if (block != IntPtr.Zero)
+                    Marshal.FreeHGlobal(block);
+            }
 
             using var child = new SafeFileHandle(process.Process, ownsHandle: true);
             using var thread = new SafeFileHandle(process.Thread, ownsHandle: true);
@@ -125,6 +139,19 @@ public sealed class WindowsWriterLease(string canonicalWorktreePath) : IWriterLe
                 throw;
             }
         }
+    }
+
+    internal static string EnvironmentBlock(IReadOnlyDictionary<string, string> environment)
+    {
+        var block = new StringBuilder();
+        foreach (var (name, value) in environment.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            if (name.Length == 0 || name.Contains('=') || name.Contains('\0') || value.Contains('\0'))
+                throw new ArgumentException("Invalid environment entry.", nameof(environment));
+            block.Append(name).Append('=').Append(value).Append('\0');
+        }
+
+        return block.Append('\0').ToString();
     }
 
     public bool ObserveExit(Guid runId)

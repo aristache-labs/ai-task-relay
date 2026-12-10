@@ -87,12 +87,7 @@ public sealed class CodexPreflightTests
         Assert.True(coordinator.ObserveWriterExit());
     }
 
-    private static CodexLaunch Launch(FixtureScenario fixture, string scenario)
-    {
-        string[] arguments = [typeof(ContainmentFixture).Assembly.Location, "codex-fake", scenario, fixture.Worktree.Path];
-        return new(ContainmentFixture.Dotnet, arguments, "gpt-6.1-sol", "low",
-            TestPermits.Permit(AgentKind.Codex, "gpt-6.1-sol", arguments: arguments));
-    }
+    private static CodexLaunch Launch(FixtureScenario fixture, string scenario) => CodexFixtureLaunch.Create(fixture, scenario);
 
     private static async Task Until(Func<bool> condition)
     {

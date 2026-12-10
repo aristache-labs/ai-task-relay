@@ -51,7 +51,7 @@ public sealed record LaunchSettings(IReadOnlyDictionary<string, IReadOnlySet<str
 
 public sealed record LaunchRequest(
     AgentKind Agent, bool Resume, string? Executable, string? Model, string? Effort, ProviderFacts? Verified,
-    IReadOnlyList<string>? Arguments = null);
+    IReadOnlyList<string>? Arguments = null, IReadOnlyDictionary<string, string>? Environment = null);
 
 /// <summary>Proof that <see cref="LaunchGate"/> allowed exactly one launch. Only the gate can create one.</summary>
 public sealed class LaunchPermit
@@ -59,14 +59,19 @@ public sealed class LaunchPermit
     private int _used;
 
     internal LaunchPermit(AgentKind agent, bool resume, string executable, IReadOnlyList<string> arguments, string model,
-        string effort, ProviderFacts required, bool fixture) =>
+        string effort, ProviderFacts required, bool fixture, IReadOnlyDictionary<string, string>? environment)
+    {
         (Agent, Resume, Executable, Arguments, Model, Effort, Required, Fixture) =
             (agent, resume, executable, [.. arguments], model, effort, required, fixture);
+        Environment = environment is null ? null : new Dictionary<string, string>(environment, StringComparer.OrdinalIgnoreCase);
+    }
 
     public AgentKind Agent { get; }
     public bool Resume { get; }
     public string Executable { get; }
     public IReadOnlyList<string> Arguments { get; }
+    /// <summary>The child's complete environment (which carries the profile), or null when the launch inherits it.</summary>
+    public IReadOnlyDictionary<string, string>? Environment { get; }
     public string Model { get; }
     public string Effort { get; }
     public ProviderFacts Required { get; }
@@ -75,8 +80,17 @@ public sealed class LaunchPermit
 
     /// <summary>Single use. Fails for another agent, executable, argument list (which carries the fixture DLL), model or effort, and for resume (not implemented).</summary>
     public bool TryConsume(AgentKind agent, string executable, IReadOnlyList<string> arguments, string model, string effort) =>
-        !Resume && Agent == agent && Executable == executable && Arguments.SequenceEqual(arguments) && Model == model && Effort == effort &&
+        TryConsume(agent, executable, arguments, null, model, effort);
+
+    /// <summary>As above, also bound to the exact child environment.</summary>
+    public bool TryConsume(AgentKind agent, string executable, IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string>? environment, string model, string effort) =>
+        !Resume && Agent == agent && Executable == executable && Arguments.SequenceEqual(arguments) && SameEnvironment(environment) && Model == model && Effort == effort &&
         Interlocked.Exchange(ref _used, 1) == 0;
+
+    private bool SameEnvironment(IReadOnlyDictionary<string, string>? environment) =>
+        Environment is null ? environment is null : environment is not null && environment.Count == Environment.Count &&
+            environment.All(pair => Environment.TryGetValue(pair.Key, out var value) && value == pair.Value);
 
     /// <summary>Every fact the provider reported must equal the required one. A fixture cannot observe billing.</summary>
     public bool Accepts(ProviderFacts? observed) => observed is not null &&
@@ -117,15 +131,16 @@ public static class LaunchGate
                 return Block($"The effective {name} is not the required value.");
         }
 
-        return new(new LaunchPermit(request.Agent, request.Resume, executable.Path, request.Arguments ?? [], request.Model, request.Effort, required, false), null);
+        return new(new LaunchPermit(request.Agent, request.Resume, executable.Path, request.Arguments ?? [], request.Model, request.Effort, required, false, request.Environment), null);
     }
 
     /// <summary>Offline harness only: the executable must be dotnet.exe, so no real provider can be authorized this way.</summary>
-    public static LaunchPermit? AuthorizeFixture(AgentKind agent, string executable, IReadOnlyList<string> arguments, string model, string effort, LaunchSettings settings) =>
+    public static LaunchPermit? AuthorizeFixture(AgentKind agent, string executable, IReadOnlyList<string> arguments, string model, string effort,
+        LaunchSettings settings, IReadOnlyDictionary<string, string>? environment = null) =>
         string.Equals(Path.GetFileName(executable), "dotnet.exe", StringComparison.OrdinalIgnoreCase) &&
         arguments.Count > 0 && Path.GetExtension(arguments[0]) == ".dll" && File.Exists(arguments[0]) &&
         ExecutableResolver.Validate(executable).Path == executable && settings.AllowedModels.TryGetValue(model, out var efforts) &&
-        efforts.Contains(effort) ? new(agent, false, executable, arguments, model, effort, settings.Required, true) : null;
+        efforts.Contains(effort) ? new(agent, false, executable, arguments, model, effort, settings.Required, true, environment) : null;
 
     private static GateResult Block(string reason) => new(null, reason);
 }

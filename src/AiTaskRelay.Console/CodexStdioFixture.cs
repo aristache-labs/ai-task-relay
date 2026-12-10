@@ -4,19 +4,58 @@ namespace AiTaskRelay.Harness;
 
 internal static class CodexStdioFixture
 {
+    // Provider credentials the fake would (pessimistically) let win over a stored ChatGPT login. Only names are checked.
+    private static readonly string[] CredentialVariables = ["CODEX_API_KEY", "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN"];
+
     internal static async Task<int> RunAsync(string scenario, string root)
     {
-        await Reply("initialize", new { });
+        try { return await ServeAsync(scenario, root); }
+        catch (EndOfStreamException) { return 0; } // Relay refused the route and closed the connection.
+    }
+
+    private static async Task<int> ServeAsync(string scenario, string root)
+    {
+        // The route facts below describe this process: its own CODEX_HOME and its own inherited credentials.
+        var home = Environment.GetEnvironmentVariable("CODEX_HOME");
+        var leaked = CredentialVariables.Any(name => Environment.GetEnvironmentVariable(name) is { Length: > 0 });
+        await Reply("initialize", new
+        {
+            userAgent = scenario == "route-version" ? "codex_cli_rs/0.166.0 (Windows 10.0; x86_64)" : "codex_cli_rs/0.167.0 (Windows 10.0; x86_64)",
+            codexHome = home, platformFamily = "windows", platformOs = "windows",
+        });
         await Expect("initialized");
         var account = await Expect("account/read");
         if (account.GetProperty("params").GetProperty("refreshToken").GetBoolean())
             throw new InvalidOperationException("The client requested credential refresh.");
-        await Write(new { id = account.GetProperty("id"), result = new
+        object? identity = scenario == "route-signed-out" ? null
+            : new { type = scenario == "metered" || leaked ? "apiKey" : "chatgpt", planType = "plus" };
+        await Write(new { id = account.GetProperty("id"), result = new { requiresOpenaiAuth = true, account = identity } });
+        var config = new Dictionary<string, object?>
         {
-            requiresOpenaiAuth = true, account = new { type = scenario == "metered" ? "apiKey" : "chatgpt", planType = "plus" },
-        } });
-        if (scenario == "metered")
-            return await Console.In.ReadLineAsync() is null ? 0 : 1;
+            ["model_provider"] = scenario == "route-custom-provider" ? "corp" : "openai",
+            ["forced_login_method"] = scenario == "route-not-forced" ? null : "chatgpt",
+            ["sandbox_mode"] = "workspace-write", ["approval_policy"] = "on-request",
+        };
+        if (scenario == "route-base-url")
+            config["openai_base_url"] = "https://example.invalid/v1";
+        if (scenario == "route-provider-override")
+            config["model_providers"] = new Dictionary<string, object> { ["openai"] = new { model_catalog_url = "https://chatgpt.com/x" } };
+        if (scenario == "route-missing-config")
+            await Reply("config/read", new { origins = new { } });
+        else
+            await Reply("config/read", new { config, origins = new { } });
+        object? requirements = scenario switch
+        {
+            "route-managed-api" => new { allowedLoginMethods = new[] { "api" } },
+            "route-managed-sandbox" => new { allowedSandboxModes = new[] { "read-only" } },
+            "route-managed-ok" => new
+            {
+                allowedLoginMethods = new[] { "chatgpt" }, allowedSandboxModes = new[] { "workspace-write", "read-only" },
+                allowedApprovalPolicies = new[] { "on-request" }, modelProvider = "openai",
+            },
+            _ => null,
+        };
+        await Reply("configRequirements/read", new { requirements });
         await Reply("model/list", new { data = new[]
         {
             new { model = "gpt-6.1-sol", supportedReasoningEfforts = new[] { new { reasoningEffort = "low" } } },
@@ -30,6 +69,7 @@ internal static class CodexStdioFixture
         if (scenario == "permissions")
             return await Console.In.ReadLineAsync() is null ? 0 : 1;
         var start = await Expect("turn/start");
+        File.WriteAllText(Path.Combine(root, "turn-start.received"), "");
         var parameters = start.GetProperty("params");
         if (parameters.GetProperty("input")[0].GetProperty("text").GetString() != "Edit the fixture." ||
             parameters.GetProperty("effort").GetString() != "low" ||
@@ -41,9 +81,9 @@ internal static class CodexStdioFixture
 
         if (scenario == "disconnect")
             return 0;
-        if (scenario is "quota" or "transient")
+        if (scenario is "quota" or "transient" or "route-managed-ok")
         {
-            object info = scenario == "quota" ? "usageLimitExceeded" : new { httpConnectionFailed = new { httpStatusCode = 503 } };
+            object info = scenario != "transient" ? "usageLimitExceeded" : new { httpConnectionFailed = new { httpStatusCode = 503 } };
             await Write(new { method = "error", @params = new { threadId = "thread", turnId = "turn", willRetry = false, error = new { codexErrorInfo = info } } });
             await Finish("failed");
             return 0;
