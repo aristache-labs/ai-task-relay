@@ -1,5 +1,10 @@
 # ai-task-relay
 
+## 1.1.0
+
+- feat: automate version and changelog updates on master (9adecff)
+
+
 ## 1.0.0
 
 ### Major Changes
