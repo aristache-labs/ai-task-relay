@@ -1,5 +1,11 @@
 # ai-task-relay
 
+## 1.2.3
+
+- feat: validate --history-dir and stop on a bad path (b1999c7)
+- test: signal after child write to fix Release race in disconnect test (c48d972)
+
+
 ## 1.2.2
 
 - feat: add --history-dir option to the demo app (234996f)
