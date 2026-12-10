@@ -1,5 +1,10 @@
 # ai-task-relay
 
+## 1.2.4
+
+- fix: make chat message text selectable for copy (d117519)
+
+
 ## 1.2.3
 
 - feat: validate --history-dir and stop on a bad path (b1999c7)
