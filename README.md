@@ -199,7 +199,7 @@ Manual changesets are optional and are separate from this automatic workflow.
 
 Changesets updates package.json and generates CHANGELOG.md. The version command then synchronizes package-lock.json and Directory.Build.props. All .NET projects inherit the package version. Assembly and file versions use major.minor.patch.0, and InformationalVersion retains the complete package version.
 
-Review the generated diff before releasing. If synchronization fails after Changesets updates files, correct the error and rerun npm run version:sync. The Changesets base branch is master. The release-metadata package is private.
+Review the generated diff before releasing. If synchronization fails after Changesets updates files, correct the error and rerun npm run version:sync. The Changesets base branch is dev, where day-to-day work happens. The release-metadata package is private.
 
 See the [Changesets getting-started guide](https://changesets.dev/guide/getting-started).
 
@@ -267,9 +267,14 @@ The current demo targets Windows 11 x64. Platform containment, key protection, p
 ## Contributing
 
 GitHub Actions runs the Release build and offline suite on Windows for pull
-requests and pushes to master. It checks that npm and .NET versions agree.
+requests and pushes to master or dev. It checks that npm and .NET versions agree.
 Automatic version commits use the built-in GitHub token with contents write access.
 Branch protection must permit that bot to push version metadata to master.
+
+Work happens on dev, and dev is merged into master manually when a release is
+ready. The automatic version workflow runs only on master, so version and
+changelog files change in one place and merging dev never conflicts with them.
+Merge master back into dev after a release to pick up the bumped version.
 GitHub Release creation and distribution stay manual.
 
 Report problems and suggest improvements through [Issues][issues], or submit a pull request.
