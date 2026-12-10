@@ -1,33 +1,42 @@
-name: Automatic version
+name: Release PR
+# Batches everything merged into dev since the last release into one version bump.
+# Runs weekly (or on demand) and opens/updates a PR; it never pushes to dev or master.
 on:
-  push:
-    branches: [master]
+  schedule:
+    - cron: '0 6 * * 1' # Mondays 06:00 UTC
+  workflow_dispatch:
 permissions:
   contents: write
+  pull-requests: write
 concurrency:
-  group: automatic-version-master
+  group: release-pr
   cancel-in-progress: false
 jobs:
-  version:
+  release-pr:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: master
+          ref: dev
           fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
       - run: node scripts/automatic-version.mjs
-      - name: Commit version metadata
-        shell: bash
-        run: |
-          if git diff --quiet -- package.json package-lock.json Directory.Build.props CHANGELOG.md .changeset/last-versioned-commit; then
-            exit 0
-          fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add package.json package-lock.json Directory.Build.props CHANGELOG.md .changeset/last-versioned-commit
-          git commit -m "chore(release): version $(node -p 'require("./package.json").version')"
-          git push origin HEAD:master
+      - name: Read new version
+        id: version
+        run: echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+      - uses: peter-evans/create-pull-request@v7
+        with:
+          base: dev
+          branch: release/next
+          commit-message: 'chore(release): version ${{ steps.version.outputs.version }}'
+          title: 'chore(release): version ${{ steps.version.outputs.version }}'
+          body: Automatic release. Merge into dev, then promote dev to master.
+          add-paths: |
+            package.json
+            package-lock.json
+            Directory.Build.props
+            CHANGELOG.md
+            .changeset/last-versioned-commit
