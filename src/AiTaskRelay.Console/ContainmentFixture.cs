@@ -57,6 +57,10 @@ public static class ContainmentFixture
             if (role == "child" && File.Exists(Path.Combine(directory, "child.write")))
             {
                 File.AppendAllText(Path.Combine(directory, "tracked.txt"), "child still writing\n");
+                // Signal only after the write is complete and the file is closed; the child then stays alive.
+                var wrote = Path.Combine(directory, "child.wrote");
+                File.WriteAllText(wrote + ".tmp", "");
+                File.Move(wrote + ".tmp", wrote);
                 File.Delete(Path.Combine(directory, "child.write"));
             }
             await Task.Delay(25);

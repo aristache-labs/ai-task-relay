@@ -51,12 +51,23 @@ public sealed class ClaudeOfflineTests
         Assert.Empty(receiver.Runs);
 
         File.WriteAllText(Path.Combine(root, "child.write"), "");
+        // The child signals only after its write finished and the file closed, so reading cannot race it.
+        var wrote = Path.Combine(root, "child.wrote");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        while (!File.ReadAllText(file).Contains("child still writing", StringComparison.Ordinal))
+        while (!File.Exists(wrote))
             await Task.Delay(25, timeout.Token);
+        File.Delete(wrote);
+
+        // The edit landed while the child (and the job) was still alive.
+        using var child = System.Diagnostics.Process.GetProcessById(int.Parse(File.ReadAllText(Path.Combine(root, "child.pid"))));
+        Assert.False(child.HasExited);
+        Assert.False(lease.ObserveExit(run));
         var preserved = File.ReadAllText(file);
         Assert.Contains("uncommitted Claude fixture edit", preserved);
+        Assert.Contains("child still writing", preserved);
         Assert.Null(relay.Preview(receiver.Kind));
+        Assert.False(relay.Start(receiver));
+        Assert.Empty(receiver.Runs);
 
         lease.Terminate(run);
         await VerifyExit(relay, lease);
