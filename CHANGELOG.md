@@ -1,5 +1,10 @@
 # ai-task-relay
 
+## 1.2.0
+
+- feat: enhance task management in EncryptedTaskStore and DemoHistory (51f07f2)
+
+
 ## 1.1.0
 
 - feat: automate version and changelog updates on master (9adecff)
