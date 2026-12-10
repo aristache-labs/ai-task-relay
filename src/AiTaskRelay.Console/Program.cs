@@ -10,6 +10,9 @@ if (args is ["claude-fake", var claudeScenario])
 if (args is ["codex-readiness", ..var readinessFlags] && readinessFlags.All(flag => flag == CodexReadiness.ApprovalFlag))
     return await CodexReadiness.RunAsync(readinessFlags.Length == 1);
 
+if (args is ["claude-smoke", ..var smokeFlags] && smokeFlags.All(flag => flag == ClaudeSmoke.ApprovalFlag))
+    return await ClaudeSmoke.RunAsync(smokeFlags.Length == 1);
+
 var direction = args is [var value] ? value : "";
 if (direction is not ("codex-to-claude" or "claude-to-codex"))
 {

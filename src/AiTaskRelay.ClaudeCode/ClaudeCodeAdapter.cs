@@ -12,7 +12,8 @@ public sealed class ClaudeCodeAdapter(
     Func<string, JsonElement, Task<bool>> approve,
     Action<string> messageDelta,
     Action<Guid, RunOutcome> turnEnded,
-    Action<string>? approvalCancelled = null) : IAgentAdapter
+    Action<string>? approvalCancelled = null,
+    Action<string>? frameObserved = null) : IAgentAdapter
 {
     private readonly SemaphoreSlim _send = new(1, 1);
     // Test seam: lets a test hold the transport writer to stage the decision-versus-cancellation race.
@@ -29,12 +30,15 @@ public sealed class ClaudeCodeAdapter(
         if (Completion is not null)
             throw new InvalidOperationException("Use one Claude Code adapter per run.");
         // The prompt is sent before the init event, so a real session's facts cannot be verified first: block until proven live.
-        if (!launch.Permit.Fixture || ClaudeLaunchArguments.HasForbidden(launch.Arguments) ||
-            !launch.Permit.TryConsume(AgentKind.Claude, launch.Executable, launch.Arguments, launch.Model, launch.Effort))
+        // Only the offline harness or the opt-in diagnostic permit can start; the diagnostic is bound to its exact sanitized environment.
+        var permit = launch.Permit;
+        var environment = permit.Diagnostic ? permit.Environment : null;
+        if (!(permit.Fixture || permit.Diagnostic) || ClaudeLaunchArguments.HasForbidden(launch.Arguments) ||
+            !permit.TryConsume(AgentKind.Claude, launch.Executable, launch.Arguments, environment, launch.Model, launch.Effort))
             return AgentStart.Blocked;
         if (!File.Exists(launch.Executable))
             return AgentStart.MissingCli;
-        var pipes = lease.LaunchStdio(run.Id, launch.Executable, launch.Arguments, run.WorktreePath);
+        var pipes = lease.LaunchStdio(run.Id, launch.Executable, launch.Arguments, run.WorktreePath, environment);
         Completion = Task.Run(() => RunAsync(run, pipes));
         return AgentStart.Started;
     }
@@ -91,6 +95,7 @@ public sealed class ClaudeCodeAdapter(
                     using var document = JsonDocument.Parse(line);
                     var frame = document.RootElement;
                     var type = Text(frame, "type");
+                    frameObserved?.Invoke(type + (Text(frame, "subtype") is { } kind ? "/" + kind : ""));
                     if (type == "control_response")
                     {
                         var response = frame.GetProperty("response");
@@ -113,13 +118,14 @@ public sealed class ClaudeCodeAdapter(
                     }
                     else if (type == "system" && Text(frame, "subtype") == "init")
                     {
-                        if (!initialized || session is not null || Text(frame, "model") != launch.Model ||
+                        if (!initialized || session is not null || (!launch.Permit.Diagnostic && Text(frame, "model") != launch.Model) ||
                             Text(frame, "session_id") is not { Length: > 0 } id)
                         {
                             outcome = RunOutcome.ProviderFailure;
                             break;
                         }
                         session = id;
+                        frameObserved?.Invoke("session-model=" + Text(frame, "model"));
                         _active = true;
                     }
                     else if (type == "control_request")

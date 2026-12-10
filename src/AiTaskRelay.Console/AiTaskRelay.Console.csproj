@@ -9,5 +9,6 @@
     <ProjectReference Include="../AiTaskRelay.Core/AiTaskRelay.Core.csproj" />
     <ProjectReference Include="../AiTaskRelay.Platform.Windows/AiTaskRelay.Platform.Windows.csproj" />
     <ProjectReference Include="../AiTaskRelay.Codex/AiTaskRelay.Codex.csproj" />
+    <ProjectReference Include="../AiTaskRelay.ClaudeCode/AiTaskRelay.ClaudeCode.csproj" />
   </ItemGroup>
 </Project>

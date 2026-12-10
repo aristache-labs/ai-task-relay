@@ -22,6 +22,17 @@ public static class ClaudeLaunchArguments
         return arguments;
     }
 
+    /// <summary>
+    /// The opt-in diagnostic turn: no built-in tools, no customizations (--safe-mode keeps managed policy), no MCP, no slash commands,
+    /// nothing saved, and any permission prompt is denied instead of asked. No model or effort is forced.
+    /// </summary>
+    public static IReadOnlyList<string> BuildDiagnostic() =>
+    [
+        "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+        "--safe-mode", "--tools", "", "--disable-slash-commands", "--strict-mcp-config", "--no-session-persistence",
+        "--permission-prompts", "none",
+    ];
+
     public static bool HasForbidden(IEnumerable<string> arguments) => arguments.Any(argument =>
         Forbidden.Any(flag => argument == flag || argument.StartsWith(flag + "=", StringComparison.Ordinal)));
 }

@@ -59,10 +59,10 @@ public sealed class LaunchPermit
     private int _used;
 
     internal LaunchPermit(AgentKind agent, bool resume, string executable, IReadOnlyList<string> arguments, string model,
-        string effort, ProviderFacts required, bool fixture, IReadOnlyDictionary<string, string>? environment)
+        string effort, ProviderFacts required, bool fixture, IReadOnlyDictionary<string, string>? environment, bool diagnostic = false)
     {
-        (Agent, Resume, Executable, Arguments, Model, Effort, Required, Fixture) =
-            (agent, resume, executable, [.. arguments], model, effort, required, fixture);
+        (Agent, Resume, Executable, Arguments, Model, Effort, Required, Fixture, Diagnostic) =
+            (agent, resume, executable, [.. arguments], model, effort, required, fixture, diagnostic);
         Environment = environment is null ? null : new Dictionary<string, string>(environment, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -77,6 +77,8 @@ public sealed class LaunchPermit
     public ProviderFacts Required { get; }
     /// <summary>True only for the offline harness executable; such a permit never authorizes a real provider.</summary>
     public bool Fixture { get; }
+    /// <summary>True only for the opt-in one-turn Claude diagnostic. It claims no billing route; see <see cref="LaunchGate.AuthorizeClaudeDiagnostic"/>.</summary>
+    public bool Diagnostic { get; }
 
     /// <summary>Single use. Fails for another agent, executable, argument list (which carries the fixture DLL), model or effort, and for resume (not implemented).</summary>
     public bool TryConsume(AgentKind agent, string executable, IReadOnlyList<string> arguments, string model, string effort) =>
@@ -101,6 +103,9 @@ public sealed class LaunchPermit
     private static bool Same(string? actual, string? expected) =>
         !string.IsNullOrWhiteSpace(actual) && actual != "unknown" && actual == expected;
 }
+
+public sealed record ClaudeDiagnosticEvidence(
+    string Version, bool LoggedIn, string? AuthMethod, bool CustomEndpointOrProxy, bool ApiKeyIndicated, bool ManagedPolicyConflict);
 
 public sealed record GateResult(LaunchPermit? Permit, string? Reason);
 
@@ -141,6 +146,29 @@ public static class LaunchGate
         arguments.Count > 0 && Path.GetExtension(arguments[0]) == ".dll" && File.Exists(arguments[0]) &&
         ExecutableResolver.Validate(executable).Path == executable && settings.AllowedModels.TryGetValue(model, out var efforts) &&
         efforts.Contains(effort) ? new(agent, false, executable, arguments, model, effort, settings.Required, true, environment) : null;
+
+    public const string ClaudeDiagnosticVersion = "2.1.345";
+    private static readonly string[] ForbiddenDiagnosticFlags =
+        ["--bare", "--fallback-model", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-prompt-tool"];
+
+    /// <summary>
+    /// One local diagnostic turn on the signed-in Claude.ai login. The evidence is a read-only auth status taken in the same sanitized
+    /// context; it confirms the login context, not the exact session's billing, and this permit never claims otherwise.
+    /// It authorizes only claude.exe 2.1.345 with an explicit isolation argument list and a provider-variable-free environment.
+    /// </summary>
+    public static LaunchPermit? AuthorizeClaudeDiagnostic(string executable, IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string> environment, ClaudeDiagnosticEvidence evidence) =>
+        string.Equals(Path.GetFileName(executable), "claude.exe", StringComparison.OrdinalIgnoreCase) &&
+        ExecutableResolver.Validate(executable).Path == executable &&
+        evidence is { Version: ClaudeDiagnosticVersion, LoggedIn: true, AuthMethod: "claude.ai", CustomEndpointOrProxy: false, ApiKeyIndicated: false, ManagedPolicyConflict: false } &&
+        arguments.Contains("--safe-mode") && arguments.Contains("--tools") &&
+        !arguments.Any(argument => ForbiddenDiagnosticFlags.Any(flag => argument == flag || argument.StartsWith(flag + "=", StringComparison.Ordinal))) &&
+        !arguments.Contains("bypassPermissions") &&
+        !environment.Keys.Any(name => name.StartsWith("ANTHROPIC_", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("CLAUDE_CODE_", StringComparison.OrdinalIgnoreCase) || name.Contains("PROXY", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("AWS_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("GOOGLE_", StringComparison.OrdinalIgnoreCase))
+            ? new(AgentKind.Claude, false, executable, arguments, "default", "default", new ProviderFacts(null, null, null, null, null), false, environment, true)
+            : null;
 
     private static GateResult Block(string reason) => new(null, reason);
 }
