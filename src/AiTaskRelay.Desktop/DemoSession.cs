@@ -4,7 +4,7 @@ using AiTaskRelay.Platform.Windows;
 
 namespace AiTaskRelay.Desktop;
 
-internal sealed class DemoSession : IDisposable
+internal sealed class DemoSession : IRelaySession
 {
     internal const string Request = "Update the tracked fixture, keep the staged edit, and finish the fixture check.";
     private readonly FixtureScenario _fixture;
@@ -51,11 +51,11 @@ internal sealed class DemoSession : IDisposable
         }
     }
 
-    internal TaskRecord Record => _relay.Task;
+    public TaskRecord Record => _relay.Task;
     internal AgentKind Receiver => Record.Agent == AgentKind.Codex ? AgentKind.Claude : AgentKind.Codex;
-    internal IReadOnlyList<string> Changes => _fixture.Worktree.Snapshot().Changes;
-    internal bool WriterHeld => _writer.IsHeld;
-    internal void AddMessage(TaskMessage message) => _relay.AppendMessage(message, includeAsCorrection: message.IsUser);
+    public IReadOnlyList<string> Changes => _fixture.Worktree.Snapshot().Changes;
+    public bool WriterHeld => _writer.IsHeld;
+    public void AddMessage(TaskMessage message) => _relay.AppendMessage(message, includeAsCorrection: message.IsUser);
     internal void EndTurn() => _relay.ObserveTurnEnd(Record.RunId!.Value, RunOutcome.Interrupted);
     internal void RequestShutdown() => _writer.Terminate(Record.RunId!.Value);
     internal bool ConfirmShutdown()
@@ -65,8 +65,8 @@ internal sealed class DemoSession : IDisposable
         _ownedRun = null;
         return _relay.ObserveWriterExit();
     }
-    internal HandoffPreview? Preview() => _relay.Preview(Receiver);
-    internal void Cancel(Guid id) => _relay.Cancel(id);
+    public HandoffPreview? Preview() => _relay.Preview(Receiver);
+    public void Cancel(Guid id) => _relay.Cancel(id);
     internal bool Confirm(HandoffPreview preview) => _relay.Confirm(preview.Id, Adapter(preview.Receiver));
 
     private FakeAgentAdapter Adapter(AgentKind kind) => new(kind, onStart: run =>

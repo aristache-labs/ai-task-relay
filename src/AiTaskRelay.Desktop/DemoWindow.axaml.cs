@@ -21,7 +21,15 @@ public sealed partial class DemoWindow : Window
 
     private readonly ObservableCollection<ChatLine> _chat = [];
     private readonly DispatcherTimer _stream = new() { Interval = TimeSpan.FromMilliseconds(110) };
-    private DemoSession? _session;
+    private IRelaySession? _session;
+    private ILiveBackend? _liveBackend;
+    private readonly DispatcherTimer _livePoll = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private int _liveSeen = -1;
+    private bool _polling;
+    private bool _startPending;
+    private LiveHandoffSession? Live => _session as LiveHandoffSession;
+    private DemoSession Demo => (DemoSession)_session!;
+    private const string DemoPreviewNote = "Review the exact context the receiving fake agent will get.";
     private DemoHistory? _history;
     private readonly string _historyDirectory;
     private bool _noSave;
@@ -50,6 +58,19 @@ public sealed partial class DemoWindow : Window
         SetControls(busy: false);
     }
 
+    // Opt-in live handoff test: real Codex then Claude in a disposable worktree. Nothing starts until the operator confirms in the window.
+    internal DemoWindow(ILiveBackend backend) : this(noSave: true)
+    {
+        _liveBackend = backend;
+        Title = "AI Task Relay — Live handoff test";
+        ModeBadge.Text = "Live handoff test";
+        SidebarNote.Text = "Disposable worktree · live Codex → Claude test";
+        Composer.IsEnabled = false;
+        Composer.Watermark = "Free-form messages are disabled in the live handoff test.";
+        ActivityLabel.Text = "LIVE HANDOFF TEST";
+        ActivityText.Text = "Preparing the disposable Git worktree…";
+    }
+
     public DemoWindow(bool noSave, string? historyDirectory = null)
     {
         _noSave = noSave;
@@ -59,6 +80,7 @@ public sealed partial class DemoWindow : Window
         ActivityLabel.Text = "STARTING DEMO";
         ActivityText.Text = "Preparing the disposable Git worktree…";
         _stream.Tick += (_, _) => RenderStream();
+        _livePoll.Tick += (_, _) => PollLive();
         Opened += (_, _) =>
         {
             if (_startupError is null)
@@ -74,8 +96,75 @@ public sealed partial class DemoWindow : Window
                 $"Fixture history {index + 1:N0}. Keep the staged edit and review the current check.", false));
     }
 
+    private async Task InitializeLive()
+    {
+        HistoryStatus.Text = "●  In memory · nothing saved";
+        var backend = _liveBackend!;
+        _session = await Task.Run(() => new LiveHandoffSession(backend));
+        await Refresh();
+        SyncMessages();
+        _liveSeen = -1;
+        _livePoll.Start();
+        ShowStartConfirmation();
+    }
+
+    // First confirmation: show who receives what, with the safeguards. Nothing has launched or been sent.
+    private void ShowStartConfirmation()
+    {
+        _startPending = true;
+        PreviewTitle.Text = "Start the Codex turn · live test";
+        PreviewNote.Text = "Review exactly what will be sent to Codex. Nothing runs until you confirm. Cancel sends nothing and starts no provider process.";
+        PreviewText.Text = Live!.StartDescription;
+        ConfirmButton.Content = "Start Codex turn";
+        PreviewCard.IsVisible = true;
+        ConfirmButton.Focus();
+    }
+
+    private async void PollLive()
+    {
+        if (_polling || _closing || Live is not { } live)
+            return;
+        _polling = true;
+        try
+        {
+            var snapshot = live.Snapshot;
+            if (snapshot.Version == _liveSeen)
+                return;
+            _liveSeen = snapshot.Version;
+            await Refresh();
+            SyncMessages();
+            // Label and controls change together, after the transcript, so what the operator sees is consistent.
+            ActivityLabel.Text = snapshot.Label;
+            ActivityText.Text = snapshot.Text;
+            if (_action.IsCompleted)
+                SetControls(busy: false);
+        }
+        catch (Exception error)
+        {
+            if (!_closing && _session is not null)
+            {
+                _error = error.Message;
+                ActivityLabel.Text = "DIAGNOSTIC PAUSED";
+                ActivityText.Text = error.Message;
+            }
+        }
+        finally { _polling = false; }
+    }
+
+    private void SyncMessages()
+    {
+        for (var index = _chat.Count; _record is not null && index < _record.Messages.Length; index++)
+            ShowMessage(_record.Messages[index]);
+    }
+
     private async Task InitializeDemo(bool createAfterDeletion)
     {
+        if (_liveBackend is not null)
+        {
+            await InitializeLive();
+            return;
+        }
+
         HistoryStatus.Text = _noSave ? "●  No-save · in memory" : "●  Encrypted local history";
         var (session, restored) = await Task.Run(() =>
         {
@@ -147,6 +236,11 @@ public sealed partial class DemoWindow : Window
     private async Task EndSession(bool keepHistoryLock = false)
     {
         _stream.Stop();
+        _livePoll.Stop();
+        while (_polling)
+            await Task.Delay(10);
+        _startPending = false;
+        _liveSeen = -1;
         _streaming = false;
         ApprovalCard.IsVisible = false;
         RecheckButton.IsVisible = false;
@@ -192,7 +286,13 @@ public sealed partial class DemoWindow : Window
             ActivityText.Text = $"Fixture check running · {_batches / 9}s elapsed. You can keep typing or stop this run.";
     }
 
-    private void Stop(object? sender, RoutedEventArgs args) => EndRun(disconnected: false);
+    private void Stop(object? sender, RoutedEventArgs args)
+    {
+        if (Live is { } live)
+            live.Interrupt();
+        else
+            EndRun(disconnected: false);
+    }
     private void Disconnect(object? sender, RoutedEventArgs args) => EndRun(disconnected: true);
 
     private void EndRun(bool disconnected)
@@ -207,7 +307,7 @@ public sealed partial class DemoWindow : Window
         ActivityText.Text = "Turn ended. Windows still reports an active writer; waiting for the job to empty.";
         RunAction(async () =>
         {
-            var session = _session!;
+            var session = Demo;
             var wasHeld = await Task.Run(() =>
             {
                 session.EndTurn();
@@ -242,7 +342,9 @@ public sealed partial class DemoWindow : Window
         _preview = await Task.Run(_session!.Preview);
         if (_preview is not { } preview)
             return;
-        PreviewTitle.Text = $"Continue with {preview.Receiver}";
+        PreviewTitle.Text = Live is null ? $"Continue with {preview.Receiver}" : $"Continue with {preview.Receiver} · live";
+        PreviewNote.Text = Live is null ? DemoPreviewNote
+            : $"Review the exact text that will be sent to {preview.Receiver}. Nothing is sent until you confirm. Cancel sends nothing and starts no Claude process. Any change to the payload or worktree invalidates this preview.";
         PreviewText.Text = preview.Text;
         PreviewCard.IsVisible = true;
         ConfirmButton.Focus();
@@ -250,10 +352,22 @@ public sealed partial class DemoWindow : Window
 
     private void Confirm(object? sender, RoutedEventArgs args) => RunAction(async () =>
     {
+        if (_startPending && Live is { } start)
+        {
+            ClearPreview();
+            await Task.Run(start.BeginCodex);
+            return;
+        }
         if (_preview is not { } preview)
             return;
+        if (Live is { } live)
+        {
+            ClearPreview();
+            await Task.Run(() => live.BeginHandoff(preview));
+            return;
+        }
         var previous = _record!.Agent;
-        var confirmed = await Task.Run(() => _session!.Confirm(preview));
+        var confirmed = await Task.Run(() => Demo.Confirm(preview));
         ClearPreview();
         if (!confirmed)
         {
@@ -269,6 +383,12 @@ public sealed partial class DemoWindow : Window
 
     private void CancelPreview(object? sender, RoutedEventArgs args) => RunAction(async () =>
     {
+        if (_startPending && Live is { } start)
+        {
+            ClearPreview();
+            await Task.Run(start.CancelStart);
+            return;
+        }
         if (_preview is { } preview)
             await Task.Run(() => _session!.Cancel(preview.Id));
         ClearPreview();
@@ -313,17 +433,19 @@ public sealed partial class DemoWindow : Window
     private void ClearPreview()
     {
         _preview = null;
+        _startPending = false;
         PreviewCard.IsVisible = false;
+        ConfirmButton.Content = "Confirm handoff";
     }
 
     private async Task Refresh()
     {
         (_record, _changes, _writerHeld) = await Task.Run(() => (_session!.Record, _session.Changes, _session.WriterHeld));
-        ActiveAgent.Text = $"●  {_record.Agent} active";
-        RailAgent.Text = $"{_record.Agent} · simulated";
+        ActiveAgent.Text = _record.Agent is null ? "●  No active run" : $"●  {_record.Agent} active";
+        RailAgent.Text = _record.Agent is null ? "No active run" : $"{_record.Agent} · {(Live is null ? "simulated" : "live")}";
         CheckRows.Text = string.Join(Environment.NewLine, _record.Checks.TakeLast(4).Select(check => $"{check.Name}  ·  {check.Status}"));
         FileRows.Text = string.Join(Environment.NewLine, _changes);
-        ChangeSummary.Text = "MM  Staged and unstaged changes\n??   Untracked file";
+        ChangeSummary.Text = Live is null ? "MM  Staged and unstaged changes\n??   Untracked file" : "Synthetic fixture only. Any change here stops the test.";
     }
 
     private async Task Add(string author, string message, bool user = false)
@@ -366,6 +488,21 @@ public sealed partial class DemoWindow : Window
     private void SetControls(bool busy)
     {
         var enabled = !busy && !_closing && _error is null && _session is not null;
+        if (Live is { } live)
+        {
+            // Live handoff test: Switch agent unlocks only after Windows confirmed Codex's job empty, and each provider turn needs its own confirmation.
+            SendButton.IsEnabled = false;
+            StopButton.IsEnabled = enabled && live.CanStop;
+            DisconnectButton.IsEnabled = false;
+            SwitchButton.IsEnabled = enabled && live.CanSwitch && !_writerHeld && _preview is null && !_startPending;
+            ConfirmButton.IsEnabled = enabled && (_preview is not null || _startPending);
+            CancelPreviewButton.IsEnabled = ConfirmButton.IsEnabled;
+            RecheckButton.IsEnabled = false;
+            NoSaveButton.IsVisible = NewSavedButton.IsVisible = DeleteHistoryButton.IsVisible = false;
+            NoSaveButton.IsEnabled = NewSavedButton.IsEnabled = DeleteHistoryButton.IsEnabled = ConfirmDeleteButton.IsEnabled = false;
+            return;
+        }
+
         SendButton.IsEnabled = enabled && _preview is null;
         StopButton.IsEnabled = enabled && _streaming;
         DisconnectButton.IsEnabled = enabled && _streaming;
@@ -394,6 +531,7 @@ public sealed partial class DemoWindow : Window
             return;
         _closing = true;
         _stream.Stop();
+        _livePoll.Stop();
         SetControls(busy: true);
         try
         {

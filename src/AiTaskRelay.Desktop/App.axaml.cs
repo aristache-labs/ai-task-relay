@@ -13,8 +13,9 @@ public sealed partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var options = LaunchOptions.Parse(desktop.Args ?? []);
-            var window = options.Error is { } error
-                ? new DemoWindow(error)
+            // The live test starts nothing at launch: the window waits for the operator's first confirmation.
+            var window = options.Error is { } error ? new DemoWindow(error)
+                : options.LiveHandoff ? new DemoWindow(new RealLiveBackend())
                 : new DemoWindow(options.NoSave, options.HistoryDirectory);
             if (options.Stress && options.Error is null)
                 window.SeedHistory(5000);

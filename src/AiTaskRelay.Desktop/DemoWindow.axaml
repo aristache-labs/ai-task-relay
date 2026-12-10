@@ -42,7 +42,7 @@
           <TextBlock Text="AI Task Relay" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
         </StackPanel>
         <Border DockPanel.Dock="Right" VerticalAlignment="Center" CornerRadius="5" Background="#29251B" Padding="9,5">
-          <TextBlock Text="Demo mode" Foreground="#EAC784" FontWeight="SemiBold" />
+          <TextBlock x:Name="ModeBadge" Text="Demo mode" Foreground="#EAC784" FontWeight="SemiBold" />
         </Border>
       </DockPanel>
     </Border>
@@ -50,7 +50,7 @@
       <DockPanel Margin="13,18">
         <StackPanel DockPanel.Dock="Bottom" Spacing="7" Margin="4,0">
           <TextBlock x:Name="HistoryStatus" Classes="muted" TextWrapping="Wrap" />
-          <TextBlock Classes="muted" FontSize="11" Text="Local fixture · simulated agents" />
+          <TextBlock x:Name="SidebarNote" Classes="muted" FontSize="11" Text="Local fixture · simulated agents" />
           <Button x:Name="NoSaveButton" Content="New no-save task" Click="NewNoSave" />
           <Button x:Name="NewSavedButton" Content="Open saved demo" Click="OpenSaved" IsVisible="False" />
           <Button x:Name="DeleteHistoryButton" Content="Delete Relay history…" Click="AskDeleteHistory" />
@@ -133,7 +133,7 @@
         <Border x:Name="PreviewCard" Grid.Row="3" Classes="card" IsVisible="False" BorderBrush="#40584E">
           <StackPanel Spacing="8">
             <TextBlock x:Name="PreviewTitle" FontSize="15" FontWeight="SemiBold" Foreground="#89E1C1" />
-            <TextBlock Text="Review the exact context the receiving fake agent will get." Classes="muted" />
+            <TextBlock x:Name="PreviewNote" Text="Review the exact context the receiving fake agent will get." Classes="muted" TextWrapping="Wrap" />
             <ScrollViewer MaxHeight="215" HorizontalScrollBarVisibility="Disabled">
               <SelectableTextBlock x:Name="PreviewText" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" LineHeight="17" />
             </ScrollViewer>
