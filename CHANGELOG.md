@@ -1,5 +1,11 @@
 # ai-task-relay
 
+## 1.2.2
+
+- feat: add --history-dir option to the demo app (234996f)
+- docs: add AI Task Relay v0.1 implementation plan (caeb567)
+
+
 ## 1.2.1
 
 - fix: update automatic versioning to always bump patch version (9622b86)
