@@ -50,7 +50,11 @@ public sealed class CodexPreflightTests
 
         var path = Path.Combine(fixture.Worktree.Path, "tracked.txt");
         File.WriteAllText(Path.Combine(fixture.Worktree.Path, "child.write"), "");
-        await Until(() => File.ReadAllText(path).Contains("child still writing", StringComparison.Ordinal));
+        // The child signals after its write finished and the file closed. Polling tracked.txt instead holds it open
+        // for reading and can make the child's append fail, which kills the child.
+        var wrote = Path.Combine(fixture.Worktree.Path, "child.wrote");
+        await Until(() => File.Exists(wrote));
+        Assert.Contains("child still writing", File.ReadAllText(path));
         Assert.Null(coordinator.Preview(receiver.Kind));
         var preserved = File.ReadAllText(path);
         lease.Terminate(run);

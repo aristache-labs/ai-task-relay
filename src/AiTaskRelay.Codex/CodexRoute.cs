@@ -82,11 +82,36 @@ public sealed partial class CodexRoute
             return "The model provider is not reported as text.";
         if (Text(config, "forced_login_method") != ChatGptAuth)
             return "The profile does not force ChatGPT login.";
+        // Unset or unknown values block: Relay does not assume provider defaults for sandbox, approval or command network.
+        if (Text(config, "sandbox_mode") != "workspace-write")
+            return "The effective sandbox mode is not workspace-write.";
+        if (Text(config, "approval_policy") != "on-request")
+            return "The effective approval policy is not on-request.";
+        if (Property(config, "sandbox_workspace_write") is not { } workspaceWrite ||
+            Property(workspaceWrite, "network_access") is not { ValueKind: JsonValueKind.False })
+            return "Command network access is not reported as disabled.";
         foreach (var key in new[] { "openai_base_url", "chatgpt_base_url", "profile" })
             if (Property(config, key) is { ValueKind: not JsonValueKind.Null })
                 return $"The configuration sets {key}.";
         return Property(config, "model_providers") is { } providers && Overrides(providers)
             ? "The configuration overrides the built-in openai provider." : null;
+    }
+
+    /// <summary>
+    /// account/rateLimits/read: what the server itself returned about credits, for display only. It is never a
+    /// spending guarantee, and absence is reported as absence. Auto-reload is not part of this response.
+    /// </summary>
+    public static string DescribeCredits(JsonElement result)
+    {
+        var credits = Property(result, "rateLimits") is { } snapshot ? Property(snapshot, "credits") : null;
+        if (credits is not { ValueKind: JsonValueKind.Object } value)
+            return "The server did not return a credit balance.";
+        var has = Property(value, "hasCredits") is { ValueKind: JsonValueKind.True or JsonValueKind.False } flag
+            ? flag.GetRawText() : "not returned";
+        var balance = Text(value, "balance") ?? "not returned";
+        var unlimited = Property(value, "unlimited") is { ValueKind: JsonValueKind.True or JsonValueKind.False } open
+            ? open.GetRawText() : "not returned";
+        return $"Server-reported credits: hasCredits={has}; balance={balance}; unlimited={unlimited}.";
     }
 
     /// <summary>configRequirements/read: managed policy must permit, not contradict, the route and Relay's settings.</summary>

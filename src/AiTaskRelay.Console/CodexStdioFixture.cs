@@ -34,7 +34,9 @@ internal static class CodexStdioFixture
         {
             ["model_provider"] = scenario == "route-custom-provider" ? "corp" : "openai",
             ["forced_login_method"] = scenario == "route-not-forced" ? null : "chatgpt",
-            ["sandbox_mode"] = "workspace-write", ["approval_policy"] = "on-request",
+            ["sandbox_mode"] = scenario == "route-sandbox" ? "danger-full-access" : "workspace-write",
+            ["approval_policy"] = scenario == "route-approval" ? "never" : "on-request",
+            ["sandbox_workspace_write"] = new { network_access = scenario == "route-network" },
         };
         if (scenario == "route-base-url")
             config["openai_base_url"] = "https://example.invalid/v1";

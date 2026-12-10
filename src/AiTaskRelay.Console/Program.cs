@@ -7,8 +7,8 @@ if (args is ["codex-fake", var scenario, var fixtureDirectory])
     return await CodexStdioFixture.RunAsync(scenario, fixtureDirectory);
 if (args is ["claude-fake", var claudeScenario])
     return await ClaudeStdioFixture.RunAsync(claudeScenario);
-if (args is ["codex-readiness"])
-    return await CodexReadiness.RunAsync();
+if (args is ["codex-readiness", ..var readinessFlags] && readinessFlags.All(flag => flag == CodexReadiness.ApprovalFlag))
+    return await CodexReadiness.RunAsync(readinessFlags.Length == 1);
 
 var direction = args is [var value] ? value : "";
 if (direction is not ("codex-to-claude" or "claude-to-codex"))

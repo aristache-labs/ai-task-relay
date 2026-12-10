@@ -103,9 +103,48 @@ public sealed class CodexRouteTests
     [InlineData("""{"forced_login_method":"chatgpt","model_providers":[]}""", false)]
     public void ConfigMustUseTheBuiltInProviderForcedChatGptLoginAndNoEndpointOverride(string config, bool accepted)
     {
-        Assert.Equal(accepted, CodexRoute.CheckConfig(Parse($$"""{"config":{{config}}}""")) is null);
+        // The inline JSON overrides a complete, valid base; a null value removes that key from the base.
+        var merged = System.Text.Json.Nodes.JsonNode.Parse("""{"sandbox_mode":"workspace-write","approval_policy":"on-request","sandbox_workspace_write":{"network_access":false}}""")!.AsObject();
+        foreach (var (key, value) in System.Text.Json.Nodes.JsonNode.Parse(config)!.AsObject().ToList())
+        {
+            merged.Remove(key);
+            merged[key] = value?.DeepClone();
+        }
+
+        Assert.Equal(accepted, CodexRoute.CheckConfig(Parse($$"""{"config":{{merged.ToJsonString()}}}""")) is null);
         Assert.NotNull(CodexRoute.CheckConfig(Parse("{}")));
     }
+
+    [Theory]
+    [InlineData("""{"sandbox_mode":"read-only"}""")]
+    [InlineData("""{"sandbox_mode":"danger-full-access"}""")]
+    [InlineData("""{"sandbox_mode":null}""")]
+    [InlineData("""{"approval_policy":"never"}""")]
+    [InlineData("""{"approval_policy":null}""")]
+    [InlineData("""{"sandbox_workspace_write":{"network_access":true}}""")]
+    [InlineData("""{"sandbox_workspace_write":{}}""")]
+    [InlineData("""{"sandbox_workspace_write":null}""")]
+    public void ConfigWithUnexpectedOrUnknownSandboxApprovalOrCommandNetworkBlocks(string overrides)
+    {
+        var merged = System.Text.Json.Nodes.JsonNode.Parse("""{"forced_login_method":"chatgpt","sandbox_mode":"workspace-write","approval_policy":"on-request","sandbox_workspace_write":{"network_access":false}}""")!.AsObject();
+        Assert.Null(CodexRoute.CheckConfig(Parse($$"""{"config":{{merged.ToJsonString()}}}""")));
+        foreach (var (key, value) in System.Text.Json.Nodes.JsonNode.Parse(overrides)!.AsObject().ToList())
+        {
+            merged.Remove(key);
+            merged[key] = value?.DeepClone();
+        }
+
+        Assert.NotNull(CodexRoute.CheckConfig(Parse($$"""{"config":{{merged.ToJsonString()}}}""")));
+    }
+
+    [Theory]
+    [InlineData("""{"rateLimits":{"credits":{"hasCredits":false,"unlimited":false,"balance":"0"}}}""", "hasCredits=false; balance=0")]
+    [InlineData("""{"rateLimits":{"credits":{"hasCredits":true,"balance":"12"}}}""", "hasCredits=true; balance=12; unlimited=not returned")]
+    [InlineData("""{"rateLimits":{}}""", "did not return")]
+    [InlineData("""{"rateLimits":{"credits":null}}""", "did not return")]
+    [InlineData("""{}""", "did not return")]
+    public void CreditsAreReportedOnlyWhenTheServerReturnsThemAndNeverAsAGuarantee(string json, string expected) =>
+        Assert.Contains(expected, CodexRoute.DescribeCredits(Parse(json)));
 
     [Theory]
     [InlineData("""{"requirements":null}""", true)]
@@ -147,6 +186,9 @@ public sealed class CodexRouteTests
     [InlineData("route-provider-override", "built-in openai provider")]
     [InlineData("route-not-forced", "force ChatGPT login")]
     [InlineData("route-missing-config", "not reported")]
+    [InlineData("route-sandbox", "sandbox mode")]
+    [InlineData("route-approval", "approval policy")]
+    [InlineData("route-network", "network access")]
     [InlineData("route-managed-api", "permit ChatGPT login")]
     [InlineData("route-managed-sandbox", "workspace-write")]
     [InlineData("permissions", "sandbox")]
