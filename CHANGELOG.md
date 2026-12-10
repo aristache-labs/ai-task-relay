@@ -1,5 +1,10 @@
 # ai-task-relay
 
+## 1.2.1
+
+- fix: update automatic versioning to always bump patch version (9622b86)
+
+
 ## 1.2.0
 
 - feat: enhance task management in EncryptedTaskStore and DemoHistory (51f07f2)
