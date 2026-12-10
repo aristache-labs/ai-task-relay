@@ -255,6 +255,17 @@ The current demo targets Windows 11 x64. Platform containment, key protection, p
 
 ## Contributing
 
+GitHub Actions runs the Release build and offline suite on Windows for pull
+requests and pushes to master. It checks that npm and .NET versions agree.
+The Prepare release workflow opens or updates a version PR when changesets reach
+master, generating the version updates and changelog through the existing script.
+
+Enable **Allow GitHub Actions to create and approve pull requests** in repository
+Settings → Actions → General. The workflow uses the built-in GitHub token. A PR
+created with that token may need Windows CI started manually through **Run workflow**,
+selecting the release PR branch. Review and merge the version PR when ready.
+GitHub Release creation and distribution stay manual.
+
 Report problems and suggest improvements through [Issues][issues], or submit a pull request.
 
 Run the offline suite before submitting code changes. Keep fake-provider tests deterministic and preserve the distinction between provider completion and writer exit. Add a changeset for release-worthy changes. Documentation-only updates can omit one.

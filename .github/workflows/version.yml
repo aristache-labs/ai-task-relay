@@ -1,0 +1,29 @@
+name: Prepare release
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+jobs:
+  version-pr:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - uses: changesets/action/version@v2
+        with:
+          script: npm run changeset:version
+          pr-title: Prepare release
+          commit-message: Prepare release versions and changelog
+          pr-base-branch: master

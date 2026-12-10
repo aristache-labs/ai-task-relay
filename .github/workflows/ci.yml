@@ -1,0 +1,37 @@
+name: Windows CI
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+jobs:
+  offline-tests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Check release version synchronization
+        shell: pwsh
+        run: |
+          npm run version:sync
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git diff --exit-code -- Directory.Build.props package-lock.json
+      - run: dotnet restore AiTaskRelay.slnx
+      - run: dotnet build AiTaskRelay.slnx -c Release --no-restore
+      - run: dotnet test AiTaskRelay.slnx -c Release --no-build --logger trx --results-directory TestResults
