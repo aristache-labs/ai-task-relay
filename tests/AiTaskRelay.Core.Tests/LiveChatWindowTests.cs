@@ -54,6 +54,52 @@ public sealed class LiveChatWindowTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AutoSwitchCountsDownThenHandsOffUnlessCancelled(bool cancel)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var backend = new FakeChatBackend { Outcome = RunOutcome.ConfirmedQuota };
+        var window = new DemoWindow(backend, fixture.Worktree);
+        DemoWindow.AutoSwitchSeconds = 2;
+        window.Show();
+        try
+        {
+            var send = Get<Button>(window, "SendButton");
+            await Until(() => send.IsEnabled);
+            Get<CheckBox>(window, "AutoSwitchOnQuota").IsChecked = true;
+            Get<TextBox>(window, "Composer").Text = "Check the task";
+            Click(send);
+            await Until(() => backend.Agents.Count == 1 && backend.Agents[0].Run is not null);
+            backend.Agents[0].Finish();
+            var quota = Get<Border>(window, "QuotaNotice");
+            await Until(() => quota.IsVisible);
+            Assert.Contains("switching to Claude", Get<TextBlock>(window, "QuotaTitle").Text);
+            Assert.Equal("Cancel", Get<Button>(window, "WaitForAgent").Content);
+
+            if (cancel)
+            {
+                Click(Get<Button>(window, "WaitForAgent"));
+                await Task.Delay(TimeSpan.FromSeconds(3));
+                Assert.Single(backend.Agents);
+            }
+            else
+            {
+                await Until(() => backend.Agents.Count == 2);
+                Assert.Equal(AgentKind.Claude, backend.Agents[1].Kind);
+            }
+        }
+        finally
+        {
+            DemoWindow.AutoSwitchSeconds = 10;
+            await Close(window);
+            backend.Cleanup();
+        }
+    }
+
     private static string[] Lines(Window window) =>
         Get<ListBox>(window, "ChatList").Items.Cast<DemoWindow.ChatLine>().Select(line => $"{line.Author}: {line.Text}").ToArray();
 

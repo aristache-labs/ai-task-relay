@@ -90,6 +90,7 @@ public sealed partial class DemoWindow
         // Only the app's own launch (which saves history) reads and writes the user's settings file.
         if (history is not null && ChatSettings.Load(ChatSettings.DefaultPath) is { } settings)
             RestoreSettings(settings, session);
+        session.AutoSwitch = AutoSwitchOnQuota.IsChecked == true;
         await Refresh();
         SyncMessages();
         await FillChatPicker();
@@ -375,7 +376,9 @@ public sealed partial class DemoWindow
             !snapshot.Status.EndsWith(" finished. Send a follow-up or switch agent.", StringComparison.Ordinal) &&
             !snapshot.Status.EndsWith(" stopped. Send a follow-up or switch agent.", StringComparison.Ordinal);        FailedTurnActions.IsVisible = ActivityCard.IsVisible && snapshot.Status.Contains(" ended as ", StringComparison.Ordinal);
 
-        if (QuotaNotice.IsVisible)
+        if (!QuotaNotice.IsVisible)
+            StopAutoSwitch();
+        else if (Chat is not { } chat || !ShowAutoSwitch(chat, snapshot.Active))
         {
             QuotaTitle.Text = $"{snapshot.Active} reached its usage limit";
             WaitForAgent.Content = $"Wait for {snapshot.Active}";
@@ -387,6 +390,7 @@ public sealed partial class DemoWindow
     {
         _dismissedQuotaRun = _record?.RunId;
         QuotaNotice.IsVisible = false;
+        StopAutoSwitch();
         Composer.Focus();
     }
 
@@ -415,7 +419,7 @@ public sealed partial class DemoWindow
         SettingsGeneral.Text = chat.PlainFolder
             ? $"Mode: Live · plain folder, edited in place\nFolder: {chat.WorktreePath}\nChanges are tracked in Relay's own history (outside the folder); nothing is added to it.\nHistory: kept in memory only"
             : $"Mode: Live · linked worktree\nWorktree: {chat.WorktreePath}\nHistory: kept in memory only";
-        SettingsAgents.Text = "One agent works on a task at a time. You switch manually from the composer. " +
+        SettingsAgents.Text = "One agent works on a task at a time. You switch from the composer, or automatically after a confirmed usage limit if turned on below. " +
             "The picker offers only models the provider listed, up to the maximum effort set here.";
         ChatAgentSettings.IsVisible = true;
         AgentStatusPanel.IsVisible = _chatBackend is RealLiveChatBackend;
@@ -654,6 +658,7 @@ public sealed partial class DemoWindow
         if (settings.View >= 0 && settings.View < TranscriptViews.Length)
             ViewSelector.SelectedIndex = settings.View;
         ShowTurnStats.IsChecked = settings.ShowTurnStats;
+        AutoSwitchOnQuota.IsChecked = settings.AutoSwitch;
         foreach (var (box, on) in ShareBoxes.Zip(settings.Share ?? []))
             box.IsChecked = on;
     }
@@ -664,7 +669,8 @@ public sealed partial class DemoWindow
         if (_chatHistory is null || Chat is not { } chat)
             return;
         new ChatSettings(ViewSelector.SelectedIndex, ShowTurnStats.IsChecked == true, ShareBoxes.Select(box => box.IsChecked == true).ToArray(),
-            new() { [AgentKind.Codex] = ChatSettings.Capture(chat, AgentKind.Codex), [AgentKind.Claude] = ChatSettings.Capture(chat, AgentKind.Claude) })
+            new() { [AgentKind.Codex] = ChatSettings.Capture(chat, AgentKind.Codex), [AgentKind.Claude] = ChatSettings.Capture(chat, AgentKind.Claude) },
+            AutoSwitchOnQuota.IsChecked == true)
             .Save(ChatSettings.DefaultPath);
     }
 

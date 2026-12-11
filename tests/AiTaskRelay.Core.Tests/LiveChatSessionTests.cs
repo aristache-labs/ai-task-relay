@@ -304,4 +304,41 @@ public sealed class LiveChatSessionTests
         }
         finally { Close(opened); }
     }
+
+    [Fact]
+    public async Task AutoSwitchHandsOffOncePerMessageAndOnlyOnConfirmedQuota()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            backend.Outcome = RunOutcome.TransientFailure;
+            session.AutoSwitch = true;
+            Assert.True(session.Send("work"));
+            backend.Agents[0].Finish();
+            await Until(() => !session.Snapshot.Busy);
+            Assert.False(session.CanAutoSwitch());
+
+            backend.Outcome = RunOutcome.ConfirmedQuota;
+            Assert.True(session.Send("again"));
+            backend.Agents[1].Finish();
+            await Until(() => !session.Snapshot.Busy);
+            session.AutoSwitch = false;
+            Assert.False(session.CanAutoSwitch());
+            session.AutoSwitch = true;
+            Assert.True(session.CanAutoSwitch());
+
+            Assert.True(session.AutoConfirm());
+            Assert.Equal(AgentKind.Claude, backend.Agents[2].Kind);
+            backend.Agents[2].Finish();
+            await Until(() => !session.Snapshot.Busy);
+            Assert.Contains(session.Record.Messages, message => message.Text.Contains("automatic handoff"));
+            // Both agents exhausted: no ping-pong until the operator sends again.
+            Assert.False(session.CanAutoSwitch());
+            Assert.False(session.AutoConfirm());
+        }
+        finally { Close(opened); }
+    }
 }

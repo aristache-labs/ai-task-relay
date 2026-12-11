@@ -321,11 +321,36 @@ internal sealed class LiveChatSession : IRelaySession
             }
 
             _relay.AppendMessage(new TaskMessage("You", text, true));
+            _autoSwitched = false;
             return Begin(agent, $"{_active} is working · {settings.Model} / {settings.Effort}");
         }
     }
 
     public HandoffShare Share { get; set; } = new();
+
+    /// <summary>Opt-in: after a confirmed usage limit, the window may hand off to the other agent without a review.</summary>
+    public bool AutoSwitch { get; set; }
+    private bool _autoSwitched;
+
+    /// <summary>Only a confirmed quota, never a transient or provider failure, and at most once per operator message.</summary>
+    public bool CanAutoSwitch()
+    {
+        lock (_gate)
+            return AutoSwitch && !_autoSwitched && _current is null && _relay?.Task.Outcome == RunOutcome.ConfirmedQuota &&
+                _relay.Task.Agent is { } from && Preference(Other(from)).Enabled && _selections.ContainsKey(Other(from));
+    }
+
+    /// <summary>Hands off with the saved share defaults, as if the operator confirmed a fresh preview.</summary>
+    internal bool AutoConfirm()
+    {
+        lock (_gate)
+        {
+            if (!CanAutoSwitch() || Preview() is not { } preview)
+                return false;
+            _autoSwitched = true;
+            return Confirm(preview, "automatic handoff after usage limit");
+        }
+    }
 
     /// <summary>The handoff the other agent would receive. Only after the current agent's job is empty.</summary>
     public HandoffPreview? Preview()
@@ -347,7 +372,7 @@ internal sealed class LiveChatSession : IRelaySession
     }
 
     /// <summary>Starts the receiver with exactly the reviewed text. A changed worktree or payload invalidates the preview and sends nothing.</summary>
-    internal bool Confirm(HandoffPreview preview)
+    internal bool Confirm(HandoffPreview preview, string label = "confirmed handoff")
     {
         lock (_gate)
         {
@@ -369,7 +394,7 @@ internal sealed class LiveChatSession : IRelaySession
             }
 
             _active = preview.Receiver;
-            _relay.AppendMessage(new TaskMessage("Relay", $"{from} → {preview.Receiver} · confirmed handoff · {settings.Model} / {settings.Effort}"));
+            _relay.AppendMessage(new TaskMessage("Relay", $"{from} → {preview.Receiver} · {label} · {settings.Model} / {settings.Effort}"));
             return Begin(agent, $"{preview.Receiver} is working · {settings.Model} / {settings.Effort}");
         }
     }
