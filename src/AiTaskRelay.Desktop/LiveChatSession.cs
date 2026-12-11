@@ -20,6 +20,26 @@ internal sealed class LiveChatSession : IRelaySession
     private readonly WindowsWriterLease _lease;
     private readonly Dictionary<AgentKind, IReadOnlyList<ModelOption>> _catalogs = [];
     private readonly Dictionary<AgentKind, RequestedSettings> _selections = [];
+    // In memory only: every new window starts each agent in its asking mode.
+    private readonly Dictionary<AgentKind, PermissionMode> _modes = [];
+
+    internal PermissionMode Mode(AgentKind kind)
+    {
+        lock (_gate)
+            return _modes.TryGetValue(kind, out var mode) ? mode : PermissionMode.Ask;
+    }
+
+    /// <summary>Applies from the agent's next turn; a turn already running keeps the mode it started with.</summary>
+    internal void SetMode(AgentKind kind, PermissionMode mode)
+    {
+        if (!PermissionModes.For(kind).Contains(mode))
+            throw new ArgumentException($"{kind} does not offer that mode.", nameof(mode));
+        lock (_gate)
+        {
+            _modes[kind] = mode;
+            _version++;
+        }
+    }
     private readonly Dictionary<AgentKind, AgentPreference> _preferences = [];
     private readonly Dictionary<AgentKind, string> _providerSessions = [];
     private TaskCoordinator? _relay;
@@ -319,7 +339,7 @@ internal sealed class LiveChatSession : IRelaySession
         var reply = new StringBuilder();
         _streaming = reply;
         _providerSessions.TryGetValue(kind, out var resume);
-        return _backend.CreateAgent(kind, settings, resume, new LiveChatContext(_lease,
+        return _backend.CreateAgent(kind, settings with { Mode = _modes.TryGetValue(kind, out var mode) ? mode : PermissionMode.Ask }, resume, new LiveChatContext(_lease,
             delta => { lock (_gate) { reply.Append(delta); _version++; } },
             (run, outcome) => _relay?.ObserveTurnEnd(run, outcome),
             AskAsync,

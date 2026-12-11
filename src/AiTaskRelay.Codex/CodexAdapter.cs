@@ -88,7 +88,8 @@ public sealed class CodexAdapter(
                     return;
                 diagnostic?.Invoke("provider, forced ChatGPT login, official endpoint, no overrides, approval policy and command network: observed in config/read");
                 await Request(8, "configRequirements/read", new { });
-                if (Refuse(CodexRoute.CheckRequirements(await Response(output, 8), diag ? "read-only" : "workspace-write")))
+                if (Refuse(CodexRoute.CheckRequirements(await Response(output, 8), diag ? "read-only" : launch.Permit.Required.Sandbox!,
+                        diag ? "on-request" : launch.Permit.Required.Approval!)))
                     return;
                 if (diag)
                 {
@@ -121,7 +122,7 @@ public sealed class CodexAdapter(
                     await Request(4, "thread/resume", new
                     {
                         threadId = resumeId, cwd = run.WorktreePath, model = launch.Model, modelProvider = "openai",
-                        approvalPolicy = "on-request", sandbox = "workspace-write",
+                        approvalPolicy = launch.Permit.Required.Approval, sandbox = launch.Permit.Required.Sandbox,
                     });
                 else
                 await Request(4, "thread/start", diag
@@ -133,7 +134,7 @@ public sealed class CodexAdapter(
                     : new
                     {
                         cwd = run.WorktreePath, model = launch.Model, modelProvider = "openai",
-                        approvalPolicy = "on-request", sandbox = "workspace-write", ephemeral = !chat, config = (Dictionary<string, object>?)null,
+                        approvalPolicy = launch.Permit.Required.Approval, sandbox = launch.Permit.Required.Sandbox, ephemeral = !chat, config = (Dictionary<string, object>?)null,
                     });
                 var thread = await Response(output, 4);
                 // The thread/start response reports the model. It reports an effort only as the thread's own value, which the turn's
@@ -154,7 +155,10 @@ public sealed class CodexAdapter(
                 }
                 // Billing route is not reported by the provider, so a real permit blocks here until a source is proven.
                 var observed = new ProviderFacts(Text(thread.GetProperty("thread"), "modelProvider"), authType, null,
-                    Text(thread.GetProperty("sandbox"), "type") == "workspaceWrite" ? "workspace-write" : null,
+                    Text(thread.GetProperty("sandbox"), "type") switch
+                    {
+                        "workspaceWrite" => "workspace-write", "readOnly" => "read-only", "dangerFullAccess" => "danger-full-access", _ => null,
+                    },
                     Text(thread, "approvalPolicy"));
                 if (!diag && Refuse(Text(thread, "model") != launch.Model ? "The thread reported another model."
                         : launch.Permit.Accepts(observed) ? null

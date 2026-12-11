@@ -88,8 +88,15 @@ public sealed partial class DemoWindow
         finally { _polling = false; }
     }
 
+    private string? _plainTitle;
+
     private void ShowChatApproval(ChatApproval? approval)
     {
+        var arriving = approval is not null && !ApprovalCard.IsVisible;
+        _plainTitle ??= Title;
+        Title = approval is null ? _plainTitle : $"● Approval needed: {approval.Agent} · {_plainTitle}";
+        if (arriving && BringToFrontOnApproval.IsChecked == true)
+            Activate();
         ApprovalCard.IsVisible = approval is not null;
         ApprovalDetail.IsVisible = approval is not null;
         if (approval is null)
@@ -115,6 +122,80 @@ public sealed partial class DemoWindow
         ChatModelSelector.SelectedItem = model;
         ChatEffortSelector.ItemsSource = model?.Efforts;
         ChatEffortSelector.SelectedItem = selection?.Effort;
+        var modes = PermissionModes.For(kind).Select(mode => new ModeChoice(kind, mode)).ToList();
+        ChatModeSelector.ItemsSource = modes;
+        ChatModeSelector.SelectedItem = modes.First(choice => choice.Mode == chat.Mode(kind));
+        ChatModeWarning.IsVisible = PermissionModes.Unrestricted(chat.Mode(kind));
+        _updatingChatPicker = false;
+    }
+
+    private sealed record ModeChoice(AgentKind Agent, PermissionMode Mode)
+    {
+        public override string ToString() => PermissionModes.Label(Agent, Mode);
+    }
+
+    private void ChatModeChanged(object? sender, SelectionChangedEventArgs args)
+    {
+        if (_updatingChatPicker || Chat is not { } chat || sender is not ComboBox { SelectedItem: ModeChoice choice })
+            return;
+        if (PermissionModes.Unrestricted(choice.Mode) && chat.Mode(choice.Agent) != choice.Mode)
+        {
+            // Not applied until the operator confirms; the pickers go back to the current mode meanwhile.
+            _pendingMode = choice;
+            FillModeSetting(chat, choice.Agent, sender == ChatModeSelector ? ChatModeSelector : (ComboBox)sender);
+            ShowModeConfirm(choice);
+            return;
+        }
+
+        ApplyMode(chat, choice, sender);
+    }
+
+    private ModeChoice? _pendingMode;
+
+    private void ShowModeConfirm(ModeChoice choice)
+    {
+        var codex = choice.Agent == AgentKind.Codex;
+        ModeConfirmTitle.Text = codex ? "⚠ Turn on Full access?" : "Bypass all permissions?";
+        ModeConfirmBody.Text = codex
+            ? "Codex will be able to run commands, use the internet, and create and edit files anywhere on this computer without your permission:\n" +
+              "  • Files and folders: read, create, modify or delete files anywhere on this computer\n" +
+              "  • Terminal commands: run commands, install software and change system settings\n" +
+              "  • Internet: access websites and send data"
+            : "Claude will read, edit and execute files without asking, including potentially destructive commands.";
+        ModeConfirmOk.Content = codex ? "⚠ Confirm" : "Bypass permissions";
+        ModeConfirmCard.IsVisible = true;
+        ModeConfirmCancel.Focus();
+    }
+
+    private void CancelModeConfirm(object? sender, RoutedEventArgs args)
+    {
+        _pendingMode = null;
+        ModeConfirmCard.IsVisible = false;
+    }
+
+    private void AcceptModeConfirm(object? sender, RoutedEventArgs args)
+    {
+        ModeConfirmCard.IsVisible = false;
+        if (_pendingMode is { } choice && Chat is { } chat)
+            ApplyMode(chat, choice, null);
+        _pendingMode = null;
+    }
+
+    private void ApplyMode(LiveChatSession chat, ModeChoice choice, object? sender)
+    {
+        chat.SetMode(choice.Agent, choice.Mode);
+        FillModeSetting(chat, choice.Agent, choice.Agent == AgentKind.Codex ? CodexModeSetting : ClaudeModeSetting);
+        if (_pickerFor == choice.Agent)
+            _pickerFor = null;
+        ChatModeWarning.IsVisible = PermissionModes.Unrestricted(chat.Mode(chat.Snapshot.Active));
+    }
+
+    private void FillModeSetting(LiveChatSession chat, AgentKind kind, ComboBox box)
+    {
+        _updatingChatPicker = true;
+        var modes = PermissionModes.For(kind).Select(mode => new ModeChoice(kind, mode)).ToList();
+        box.ItemsSource = modes;
+        box.SelectedItem = modes.First(choice => choice.Mode == chat.Mode(kind));
         _updatingChatPicker = false;
     }
 
@@ -194,6 +275,9 @@ public sealed partial class DemoWindow
             "The picker offers only models the provider listed, up to the maximum effort set here.";
         ChatAgentSettings.IsVisible = true;
         AgentStatusPanel.IsVisible = _chatBackend is RealLiveChatBackend;
+        BringToFrontOnApproval.IsVisible = true;
+        FillModeSetting(chat, AgentKind.Codex, CodexModeSetting);
+        FillModeSetting(chat, AgentKind.Claude, ClaudeModeSetting);
         ShowAgentStatus();
         _updatingPreferences = true;
         FillPreference(chat, AgentKind.Codex, CodexPreferredModel, CodexMaxEffort, CodexEnabled);

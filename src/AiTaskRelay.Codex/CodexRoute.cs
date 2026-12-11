@@ -203,7 +203,7 @@ public sealed partial class CodexRoute
     }
 
     /// <summary>configRequirements/read: managed policy must permit, not contradict, the route and Relay's settings.</summary>
-    public static string? CheckRequirements(JsonElement result, string sandboxMode = "workspace-write")
+    public static string? CheckRequirements(JsonElement result, string sandboxMode = "workspace-write", string approvalPolicy = "on-request")
     {
         if (Property(result, "requirements") is not { } requirements)
             return "Managed requirements were not reported.";
@@ -222,8 +222,8 @@ public sealed partial class CodexRoute
             return "Managed policy sets a ChatGPT base URL that this policy has not verified.";
         if (!Permits(requirements, "allowedSandboxModes", sandboxMode))
             return $"Managed policy does not permit the {sandboxMode} sandbox.";
-        return Permits(requirements, "allowedApprovalPolicies", "on-request")
-            ? null : "Managed policy does not permit the on-request approval policy.";
+        return Permits(requirements, "allowedApprovalPolicies", approvalPolicy)
+            ? null : $"Managed policy does not permit the {approvalPolicy} approval policy.";
     }
 
     private static bool Overrides(JsonElement providers) => providers.ValueKind switch

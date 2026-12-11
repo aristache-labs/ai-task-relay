@@ -176,6 +176,10 @@
                             SelectionChanged="ChatPickerChanged" PlaceholderText="Model" />
                   <ComboBox x:Name="ChatEffortSelector" MinWidth="95" AutomationProperties.Name="Effort for the active agent"
                             SelectionChanged="ChatPickerChanged" PlaceholderText="Effort" />
+                  <ComboBox x:Name="ChatModeSelector" MinWidth="150" AutomationProperties.Name="Permissions for the active agent"
+                            SelectionChanged="ChatModeChanged" PlaceholderText="Permissions" />
+                  <TextBlock x:Name="ChatModeWarning" Foreground="#FF8A80" FontSize="11" VerticalAlignment="Center" IsVisible="False"
+                             Text="No approvals: the agent can do anything" />
                 </StackPanel>
                 <TextBlock Classes="muted" Text="Enter to send" FontSize="11" VerticalAlignment="Center" />
               </StackPanel>
@@ -214,20 +218,25 @@
           <TabItem Header="Agents">
             <StackPanel Spacing="10" Margin="0,10">
               <TextBlock x:Name="SettingsAgents" TextWrapping="Wrap" LineHeight="20" />
-              <Grid x:Name="ChatAgentSettings" ColumnDefinitions="90,*,120,60" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8" IsVisible="False">
+              <Grid x:Name="ChatAgentSettings" ColumnDefinitions="90,*,120,200,60" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8" IsVisible="False">
                 <TextBlock Text="Provider" Classes="label" />
                 <TextBlock Grid.Column="1" Text="Preferred model" Classes="label" />
                 <TextBlock Grid.Column="2" Text="Maximum effort" Classes="label" />
-                <TextBlock Grid.Column="3" Text="On" Classes="label" />
+                <TextBlock Grid.Column="3" Text="Permissions" Classes="label" />
+                <TextBlock Grid.Column="4" Text="On" Classes="label" />
                 <TextBlock Grid.Row="1" Text="Codex" VerticalAlignment="Center" />
                 <ComboBox x:Name="CodexPreferredModel" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex preferred model" SelectionChanged="PreferenceChanged" />
                 <ComboBox x:Name="CodexMaxEffort" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex maximum effort" SelectionChanged="PreferenceChanged" />
-                <CheckBox x:Name="CodexEnabled" Grid.Row="1" Grid.Column="3" AutomationProperties.Name="Codex on" IsCheckedChanged="PreferenceChanged" />
+                <ComboBox x:Name="CodexModeSetting" Grid.Row="1" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex permissions" SelectionChanged="ChatModeChanged" />
+                <CheckBox x:Name="CodexEnabled" Grid.Row="1" Grid.Column="4" AutomationProperties.Name="Codex on" IsCheckedChanged="PreferenceChanged" />
                 <TextBlock Grid.Row="2" Text="Claude" VerticalAlignment="Center" />
                 <ComboBox x:Name="ClaudePreferredModel" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude preferred model" SelectionChanged="PreferenceChanged" />
                 <ComboBox x:Name="ClaudeMaxEffort" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude maximum effort" SelectionChanged="PreferenceChanged" />
-                <CheckBox x:Name="ClaudeEnabled" Grid.Row="2" Grid.Column="3" AutomationProperties.Name="Claude on" IsCheckedChanged="PreferenceChanged" />
+                <ComboBox x:Name="ClaudeModeSetting" Grid.Row="2" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude permissions" SelectionChanged="ChatModeChanged" />
+                <CheckBox x:Name="ClaudeEnabled" Grid.Row="2" Grid.Column="4" AutomationProperties.Name="Claude on" IsCheckedChanged="PreferenceChanged" />
               </Grid>
+              <CheckBox x:Name="BringToFrontOnApproval" IsChecked="True" IsVisible="False"
+                        Content="Bring Relay to the front when an agent asks for approval" />
               <StackPanel x:Name="AgentStatusPanel" Spacing="8" IsVisible="False">
                 <TextBlock x:Name="AgentStatusText" TextWrapping="Wrap" FontFamily="Consolas" LineHeight="18" />
                 <ComboBox x:Name="CodexExecutable" HorizontalAlignment="Stretch" IsVisible="False" AutomationProperties.Name="Codex executable" SelectionChanged="ExecutableChosen" />
@@ -261,6 +270,20 @@
           <TabItem Header="Keyboard"><TextBlock x:Name="SettingsKeyboard" TextWrapping="Wrap" LineHeight="20" Margin="0,10" FontFamily="Consolas" /></TabItem>
         </TabControl>
       </DockPanel>
+    </Border>
+    <Border x:Name="ModeConfirmCard" Grid.RowSpan="3" Grid.ColumnSpan="3" Background="#B0000000" ZIndex="20" IsVisible="False">
+      <Border Classes="card" Background="#1E2226" MaxWidth="560" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22">
+        <StackPanel Spacing="12">
+          <TextBlock x:Name="ModeConfirmTitle" FontSize="18" FontWeight="SemiBold" />
+          <TextBlock x:Name="ModeConfirmBody" TextWrapping="Wrap" LineHeight="20" />
+          <TextBlock TextWrapping="Wrap" Foreground="#B0B8BE" FontSize="12"
+                     Text="This comes with risks like loss or exposure of sensitive data and prompt injection. Only use it in isolated or disposable environments. It applies from the agent's next turn and resets when Relay closes; you can turn it off from the composer." />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button x:Name="ModeConfirmCancel" Content="Cancel" Click="CancelModeConfirm" />
+            <Button x:Name="ModeConfirmOk" Foreground="#FF8A80" Click="AcceptModeConfirm" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
     </Border>
   </Grid>
 </Window>

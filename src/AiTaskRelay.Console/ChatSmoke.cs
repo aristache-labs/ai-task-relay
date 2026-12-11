@@ -17,7 +17,18 @@ internal static class ChatSmoke
 
     private sealed record Turn(bool Ok, string Reply, string? Session);
 
-    internal static async Task<int> RunAsync(AgentKind kind, string model, string effort, string? executable = null, bool resume = false)
+    internal const string EditFile = "relay-edit.txt";
+    internal const string EditText = "RELAY-EDIT-OK";
+
+    /// <summary>
+    /// Approves only a file write or edit that names relay-edit.txt; commands and anything else are denied. Codex may apply an edit
+    /// inside its writable workspace without asking, so zero requests on Codex is reported rather than treated as a failure.
+    /// </summary>
+    internal static bool ApproveEditOnly(ChatApproval request) =>
+        request.Action is "Write" or "Edit" or "Change files" && request.Detail.Contains(EditFile, StringComparison.OrdinalIgnoreCase)
+        || request.Action == "Change files" && !request.Detail.Contains("command", StringComparison.OrdinalIgnoreCase);
+
+    internal static async Task<int> RunAsync(AgentKind kind, string model, string effort, string? executable = null, bool resume = false, bool edit = false)
     {
         var backend = new RealLiveChatBackend();
         if (executable is not null)
@@ -36,6 +47,19 @@ internal static class ChatSmoke
         git.Run("add", "README.md");
         git.Run("-c", "user.name=relay", "-c", "user.email=relay@example.invalid", "commit", "-q", "-m", "fixture");
         var settings = new RequestedSettings(model, effort);
+
+        if (edit)
+        {
+            var turn = await TurnAsync(backend, kind, settings, null, repo.FullName,
+                $"Create a new file named {EditFile} in the current directory containing exactly the text {EditText} and nothing else. " +
+                "Do not run shell commands and do not change any other file. Then reply with exactly: DONE", "DONE", ApproveEditOnly);
+            var path = Path.Combine(repo.FullName, EditFile);
+            var content = File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+            var changes = git.Run("status", "--porcelain").Trim();
+            Console.WriteLine($"\n{EditFile}: {(content is null ? "missing" : "\"" + content + "\"")}");
+            Console.WriteLine($"Repo changes: {(changes.Length == 0 ? "none" : changes.ReplaceLineEndings("; "))}");
+            return turn.Ok && content == EditText && changes == $"?? {EditFile}" ? 0 : 1;
+        }
 
         if (!resume)
         {
@@ -56,7 +80,7 @@ internal static class ChatSmoke
     }
 
     private static async Task<Turn> TurnAsync(RealLiveChatBackend backend, AgentKind kind, RequestedSettings settings, string? resume,
-        string worktree, string prompt, string expected)
+        string worktree, string prompt, string expected, Func<ChatApproval, bool>? approve = null)
     {
         using var lease = new WindowsWriterLease(worktree);
         var runId = Guid.NewGuid();
@@ -64,13 +88,14 @@ internal static class ChatSmoke
             return Failed("Could not reserve the writer.");
         var reply = new StringBuilder();
         var ended = new TaskCompletionSource<RunOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var denied = 0;
+        var (approved, denied) = (0, 0);
         var context = new LiveChatContext(lease, delta => { lock (reply) reply.Append(delta); }, (_, outcome) => ended.TrySetResult(outcome),
             request =>
             {
-                Interlocked.Increment(ref denied);
-                Console.WriteLine($"Approval request denied: {request.Action}: {request.Detail}");
-                return Task.FromResult(false);
+                var yes = approve?.Invoke(request) == true;
+                if (yes) Interlocked.Increment(ref approved); else Interlocked.Increment(ref denied);
+                Console.WriteLine($"Approval request {(yes ? "APPROVED" : "denied")}: {request.Action}: {request.Detail}");
+                return Task.FromResult(yes);
             },
             note => Console.WriteLine("Note: " + note));
 
@@ -108,7 +133,7 @@ internal static class ChatSmoke
         Console.WriteLine($"Outcome: {(finished ? ended.Task.Result.ToString() : "timed out, interrupted")}");
         Console.WriteLine($"Reply: {text}");
         Console.WriteLine($"Reported model: {LiveDiagnostics.Sanitize(agent.ReportedModel() ?? "") ?? "not reported"}; effective effort: not reported by the provider");
-        Console.WriteLine($"Provider session: {(session is { Length: > 0 } ? "recorded" : "none")}; approval requests denied: {denied}; Windows job empty: {empty}");
+        Console.WriteLine($"Provider session: {(session is { Length: > 0 } ? "recorded" : "none")}; approvals approved: {approved}, denied: {denied}; Windows job empty: {empty}");
         return new(finished && ended.Task.Result == RunOutcome.Completed && empty && text.Contains(expected, StringComparison.Ordinal), text, session);
     }
 

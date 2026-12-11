@@ -197,7 +197,7 @@ public static class LaunchGate
 
     private static readonly string[] ForbiddenChatFlags =
     [
-        "--bare", "--fallback-model", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-prompt-tool",
+        "--bare", "--fallback-model", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions",
         "--add-dir", "--settings", "--mcp-config", "--plugin-dir",
     ];
 
@@ -207,7 +207,8 @@ public static class LaunchGate
     /// permission mode with prompts answered by Relay. Codex's sandbox and approval policy are checked again on the connection.
     /// </summary>
     public static GateResult AuthorizeChat(AgentKind agent, string executable, IReadOnlyList<string> arguments,
-        IReadOnlyDictionary<string, string> environment, string model, string effort, IReadOnlyList<ModelOption> catalog, bool signedIn)
+        IReadOnlyDictionary<string, string> environment, string model, string effort, IReadOnlyList<ModelOption> catalog, bool signedIn,
+        PermissionMode mode = PermissionMode.Ask)
     {
         var expected = agent == AgentKind.Codex ? "codex.exe" : "claude.exe";
         if (!string.Equals(Path.GetFileName(executable), expected, StringComparison.OrdinalIgnoreCase) || ExecutableResolver.Validate(executable).Path != executable)
@@ -224,11 +225,19 @@ public static class LaunchGate
             return Block("The child environment carries a provider key, endpoint or proxy variable.");
         if (agent == AgentKind.Codex && (!arguments.SequenceEqual(CodexDiagnosticArguments) || !environment.TryGetValue("CODEX_HOME", out var home) || !Path.IsPathFullyQualified(home)))
             return Block("Codex must run App Server over stdio on the Relay profile.");
-        if (agent == AgentKind.Claude && (!ContainsPair(arguments, "--permission-mode", "manual") || !ContainsPair(arguments, "--permission-prompts", "host") ||
-                arguments.Contains("bypassPermissions") ||
+        // Bypass is only ever the chosen mode itself; the separate skip-permission flags stay forbidden.
+        if (agent == AgentKind.Claude && (!ContainsPair(arguments, "--permission-mode", PermissionModes.ClaudeFlag(mode)) ||
+                !ContainsPair(arguments, "--permission-prompts", "host") || !ContainsPair(arguments, "--setting-sources", "") ||
+                // Prompts come back to Relay on this connection; no other prompt tool may answer them.
+                arguments.Count(argument => argument.StartsWith("--permission-prompt-tool", StringComparison.Ordinal)) != 1 ||
+                !ContainsPair(arguments, "--permission-prompt-tool", "stdio") ||
+                (mode != PermissionMode.FullAccess && arguments.Contains("bypassPermissions")) ||
                 arguments.Any(argument => ForbiddenChatFlags.Any(flag => argument == flag || argument.StartsWith(flag + "=", StringComparison.Ordinal)))))
-            return Block("Claude must run in manual permission mode with Relay answering every prompt.");
-        var required = agent == AgentKind.Codex ? new ProviderFacts("openai", "chatgpt", null, "workspace-write", "on-request") : new ProviderFacts(null, null, null, null, null);
+            return Block("Claude must run in the chosen permission mode, without the user's own settings, with Relay answering every prompt.");
+        if (!PermissionModes.For(agent).Contains(mode))
+            return Block($"{agent} does not offer that permission mode.");
+        var (sandbox, approval) = PermissionModes.Codex(mode);
+        var required = agent == AgentKind.Codex ? new ProviderFacts("openai", "chatgpt", null, sandbox, approval) : new ProviderFacts(null, null, null, null, null);
         return new(new LaunchPermit(agent, false, executable, arguments, model, effort, required, false, environment, chat: true), null);
     }
 

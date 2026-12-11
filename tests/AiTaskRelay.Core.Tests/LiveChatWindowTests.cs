@@ -86,6 +86,47 @@ public sealed class LiveChatWindowTests
     }
 
     [AvaloniaFact]
+    public async Task FullAccessNeedsConfirmationAndTheNextTurnUsesTheChosenMode()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var backend = new FakeChatBackend();
+        var window = new DemoWindow(backend, fixture.Worktree);
+        window.Show();
+        try
+        {
+            var modes = Get<ComboBox>(window, "ChatModeSelector");
+            await Until(() => modes.SelectedItem is not null);
+            Assert.Equal("Ask for approval", modes.SelectedItem!.ToString());
+            Choice(modes, "Full access");
+            Assert.True(Get<Border>(window, "ModeConfirmCard").IsVisible);
+            Assert.Equal("Ask for approval", modes.SelectedItem!.ToString());
+            Click(Get<Button>(window, "ModeConfirmCancel"));
+            Assert.False(Get<Border>(window, "ModeConfirmCard").IsVisible);
+            Assert.Equal("Ask for approval", modes.SelectedItem!.ToString());
+
+            Choice(modes, "Full access");
+            Click(Get<Button>(window, "ModeConfirmOk"));
+            await Until(() => modes.SelectedItem?.ToString() == "Full access");
+            Assert.True(Get<TextBlock>(window, "ChatModeWarning").IsVisible);
+
+            Get<TextBox>(window, "Composer").Text = "go";
+            Click(Get<Button>(window, "SendButton"));
+            await Until(() => backend.Agents.Count == 1);
+            Assert.Equal(PermissionMode.FullAccess, backend.Agents[0].Settings.Mode);
+            backend.Agents[0].Finish();
+
+            Choice(modes, "Approve for me · edits in the worktree");
+            Assert.False(Get<Border>(window, "ModeConfirmCard").IsVisible);
+        }
+        finally { await Close(window); }
+
+        static void Choice(ComboBox box, string label) =>
+            box.SelectedItem = ((System.Collections.IEnumerable)box.ItemsSource!).Cast<object>().Single(item => item.ToString() == label);
+    }
+
+    [AvaloniaFact]
     public async Task SettingsAgentsLimitsTheComposerPicker()
     {
         if (!OperatingSystem.IsWindows())

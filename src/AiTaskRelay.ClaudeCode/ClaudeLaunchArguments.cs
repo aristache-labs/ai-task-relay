@@ -37,12 +37,13 @@ public static class ClaudeLaunchArguments
     /// A Live chat turn: the chosen model, the effort unless the model has no effort control, manual permission mode with every prompt
     /// sent to Relay, and the provider session to resume, if any. No customization or MCP flags are added.
     /// </summary>
-    public static IReadOnlyList<string> BuildChat(string model, string effort, string? resumeSessionId)
+    public static IReadOnlyList<string> BuildChat(string model, string effort, string? resumeSessionId, Core.PermissionMode mode = Core.PermissionMode.Ask)
     {
         List<string> arguments =
         [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-            "--model", model, "--permission-mode", "manual", "--permission-prompts", "host",
+            // No user, project or local settings: their allow rules and hooks would answer prompts before Relay sees them.
+            "--model", model, "--permission-mode", Core.PermissionModes.ClaudeFlag(mode), "--permission-prompts", "host", "--permission-prompt-tool", "stdio", "--setting-sources", "",
         ];
         if (effort != Core.ModelOption.NoEffortControl)
             arguments.AddRange(["--effort", effort]);

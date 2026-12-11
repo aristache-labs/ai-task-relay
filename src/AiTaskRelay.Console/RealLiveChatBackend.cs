@@ -64,7 +64,7 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
     {
         var route = _codexRoute ?? throw new InvalidOperationException("The Codex profile route is not ready. Refresh Codex in Settings → Agents.");
         var arguments = RealLiveBackend.CodexArguments;
-        var permit = LaunchGate.AuthorizeChat(AgentKind.Codex, status.Executable!, arguments, route.Environment, settings.Model, settings.Effort, status.Models, signedIn: true);
+        var permit = LaunchGate.AuthorizeChat(AgentKind.Codex, status.Executable!, arguments, route.Environment, settings.Model, settings.Effort, status.Models, signedIn: true, settings.Mode);
         if (permit.Permit is not { } granted)
             throw new InvalidOperationException(permit.Reason);
         CodexAdapter? adapter = null;
@@ -83,9 +83,9 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
 
     private static LiveChatAgent Claude(AgentStatus status, RequestedSettings settings, string? resume, LiveChatContext context)
     {
-        var arguments = ClaudeLaunchArguments.BuildChat(settings.Model, settings.Effort, resume);
+        var arguments = ClaudeLaunchArguments.BuildChat(settings.Model, settings.Effort, resume, settings.Mode);
         var environment = ClaudeSmoke.SanitizedEnvironment();
-        var permit = LaunchGate.AuthorizeChat(AgentKind.Claude, status.Executable!, arguments, environment, settings.Model, settings.Effort, status.Models, signedIn: true);
+        var permit = LaunchGate.AuthorizeChat(AgentKind.Claude, status.Executable!, arguments, environment, settings.Model, settings.Effort, status.Models, signedIn: true, settings.Mode);
         if (permit.Permit is not { } granted)
             throw new InvalidOperationException(permit.Reason);
         string? reported = null;
