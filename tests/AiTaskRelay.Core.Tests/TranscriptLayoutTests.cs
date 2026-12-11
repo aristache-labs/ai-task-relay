@@ -11,6 +11,19 @@ namespace AiTaskRelay.Core.Tests;
 
 public sealed class TranscriptLayoutTests
 {
+    [Fact]
+    public void OversizedWindowFitsTheDestinationWorkArea()
+    {
+        var target = new PixelRect(-1024, 30, 1024, 730);
+        Assert.Equal(target, DemoWindow.FitWindowToWorkArea(new PixelRect(-1120, -20, 1440, 900), target));
+
+        var wide = new PixelRect(-720, 140, 1200, 500);
+        Assert.Equal(new PixelRect(-1024, 140, 1024, 500), DemoWindow.FitWindowToWorkArea(wide, target));
+
+        var alreadyFits = new PixelRect(-760, 120, 790, 620);
+        Assert.Equal(alreadyFits, DemoWindow.FitWindowToWorkArea(alreadyFits, target));
+    }
+
     [AvaloniaFact]
     public async Task CompactWorkspaceKeepsItsComposerWidthWhenTheDrawerOpens()
     {

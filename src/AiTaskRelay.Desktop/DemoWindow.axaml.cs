@@ -50,6 +50,8 @@ public sealed partial class DemoWindow : Window
     private string? _error;
     private string? _startupError;
     private bool? _sidebarOverride;
+    private readonly Size _minimumWindowSize;
+    private PixelRect? _moveStartWorkArea;
 
     public DemoWindow() : this(noSave: false) { }
 
@@ -82,6 +84,8 @@ public sealed partial class DemoWindow : Window
         _noSave = noSave;
         _historyDirectory = historyDirectory ?? DemoHistory.DefaultDirectory;
         InitializeComponent();
+        _minimumWindowSize = new Size(MinWidth, MinHeight);
+        Win32Properties.AddWndProcHookCallback(this, ObserveWindowMove);
         ChatList.ItemsSource = _chat;
         AddHandler(KeyDownEvent, WorkspaceKeyDown, RoutingStrategies.Tunnel);
         ActivityLabel.Text = "STARTING DEMO";
@@ -96,13 +100,56 @@ public sealed partial class DemoWindow : Window
         Closing += CloseAfterCleanup;
     }
 
-    private void TitleBarPressed(object? sender, PointerPressedEventArgs args)
+    private IntPtr ObserveWindowMove(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (args.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
+        const uint enterSizeMove = 0x0231;
+        const uint exitSizeMove = 0x0232;
+
+        if (message == enterSizeMove)
+            _moveStartWorkArea = Screens.ScreenFromWindow(this)?.WorkingArea;
+        else if (message == exitSizeMove && _moveStartWorkArea is { } source)
+        {
+            _moveStartWorkArea = null;
+            Dispatcher.UIThread.Post(() => FitAfterMonitorMove(source), DispatcherPriority.Background);
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private void FitAfterMonitorMove(PixelRect source)
+    {
+        if (_closing || WindowState != WindowState.Normal ||
+            Screens.ScreenFromWindow(this)?.WorkingArea is not { } target || target == source)
             return;
 
-        args.Handled = true;
-        BeginMoveDrag(args);
+        var scale = RenderScaling;
+        var frameSize = FrameSize ?? ClientSize;
+        var frame = new PixelRect(Position, PixelSize.FromSize(frameSize, scale));
+        var fitted = FitWindowToWorkArea(frame, target);
+        var borderWidth = Math.Max(0, frameSize.Width - ClientSize.Width);
+        var borderHeight = Math.Max(0, frameSize.Height - ClientSize.Height);
+        var availableWidth = Math.Max(1, target.Width / scale - borderWidth);
+        var availableHeight = Math.Max(1, target.Height / scale - borderHeight);
+
+        MinWidth = Math.Min(_minimumWindowSize.Width, availableWidth);
+        MinHeight = Math.Min(_minimumWindowSize.Height, availableHeight);
+        if (frame.Width > fitted.Width)
+            Width = availableWidth;
+        if (frame.Height > fitted.Height)
+            Height = availableHeight;
+        if (frame.Position != fitted.Position)
+            Position = fitted.Position;
+    }
+
+    internal static PixelRect FitWindowToWorkArea(PixelRect frame, PixelRect workArea)
+    {
+        if (frame.Width <= workArea.Width && frame.Height <= workArea.Height)
+            return frame;
+
+        var width = Math.Min(frame.Width, workArea.Width);
+        var height = Math.Min(frame.Height, workArea.Height);
+        return new PixelRect(Math.Clamp(frame.X, workArea.X, workArea.Right - width),
+            Math.Clamp(frame.Y, workArea.Y, workArea.Bottom - height), width, height);
     }
 
     private void ResizeWorkspace(object? sender, SizeChangedEventArgs args)
