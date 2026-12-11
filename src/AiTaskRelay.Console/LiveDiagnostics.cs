@@ -5,7 +5,7 @@ using AiTaskRelay.Core;
 namespace AiTaskRelay.Desktop;
 
 /// <summary>What Relay asked the provider for, taken from the actual launch arguments or protocol request. Never a default the provider picked.</summary>
-internal sealed record RequestedSettings(string Model, string Effort)
+internal sealed record RequestedSettings(string Model, string Effort, PermissionMode Mode = PermissionMode.Ask)
 {
     internal const string ProviderDefault = "Provider default";
     internal bool ModelExplicit => Model != ProviderDefault;

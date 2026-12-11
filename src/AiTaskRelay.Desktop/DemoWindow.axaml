@@ -51,6 +51,7 @@
         <StackPanel DockPanel.Dock="Bottom" Spacing="7" Margin="4,0">
           <TextBlock x:Name="HistoryStatus" Classes="muted" TextWrapping="Wrap" />
           <TextBlock x:Name="SidebarNote" Classes="muted" FontSize="11" Text="Local fixture · simulated agents" />
+          <Button x:Name="SettingsButton" Content="Settings" Click="OpenSettings" />
           <Button x:Name="NoSaveButton" Content="New no-save task" Click="NewNoSave" />
           <Button x:Name="NewSavedButton" Content="Open saved demo" Click="OpenSaved" IsVisible="False" />
           <Button x:Name="DeleteHistoryButton" Content="Delete Relay history…" Click="AskDeleteHistory" />
@@ -122,10 +123,11 @@
         </Border>
         <Border x:Name="ApprovalCard" Grid.Row="2" Classes="card" IsVisible="False">
           <StackPanel Spacing="8">
-            <TextBlock Text="Simulated approval · continue the fixture check" FontWeight="SemiBold" />
+            <TextBlock x:Name="ApprovalTitle" Text="Simulated approval · continue the fixture check" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock x:Name="ApprovalDetail" Classes="muted" FontFamily="Consolas" TextWrapping="Wrap" IsVisible="False" />
             <StackPanel Orientation="Horizontal" Spacing="7">
-              <Button Content="Approve" Click="Approve" />
-              <Button Content="Deny" Click="Deny" />
+              <Button x:Name="ApproveButton" Content="Approve" Click="Approve" />
+              <Button x:Name="DenyButton" Content="Deny" Click="Deny" />
               <Button x:Name="DisconnectButton" Content="Simulate disconnect" Click="Disconnect" />
             </StackPanel>
           </StackPanel>
@@ -134,12 +136,25 @@
           <StackPanel Spacing="8">
             <TextBlock x:Name="PreviewTitle" FontSize="15" FontWeight="SemiBold" Foreground="#89E1C1" />
             <TextBlock x:Name="PreviewNote" Text="Review the exact context the receiving fake agent will get." Classes="muted" TextWrapping="Wrap" />
+            <Grid x:Name="DemoSelectionPanel" ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="False">
+              <StackPanel Spacing="4">
+                <TextBlock x:Name="PreviewModelLabel" Text="Simulated model" Classes="muted" />
+                <ComboBox x:Name="DemoModelSelector" HorizontalAlignment="Stretch" AutomationProperties.Name="Simulated receiving agent model"
+                          SelectionChanged="DemoSelectionChanged" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="4">
+                <TextBlock Text="Effort" Classes="muted" />
+                <ComboBox x:Name="DemoEffortSelector" HorizontalAlignment="Stretch" AutomationProperties.Name="Simulated receiving agent effort"
+                          SelectionChanged="DemoSelectionChanged" />
+              </StackPanel>
+            </Grid>
             <TextBlock x:Name="PreviewRequested" IsVisible="False" Foreground="#EAC784" FontWeight="SemiBold" TextWrapping="Wrap" />
             <ScrollViewer MaxHeight="215" HorizontalScrollBarVisibility="Disabled">
               <SelectableTextBlock x:Name="PreviewText" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" LineHeight="17" />
             </ScrollViewer>
             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
               <Button x:Name="CancelPreviewButton" Content="Cancel" Click="CancelPreview" />
+              <Button x:Name="ReviewDemoSelectionButton" Content="Review updated handoff" Classes="primary" Click="Switch" IsVisible="False" />
               <Button x:Name="ConfirmButton" Classes="primary" Content="Confirm handoff" Click="Confirm" />
             </StackPanel>
           </StackPanel>
@@ -154,7 +169,20 @@
                 <Button x:Name="SwitchButton" Content="Switch agent" Click="Switch" IsEnabled="False"/>
                 <Button x:Name="SendButton" Content="Send" Classes="primary" Click="Send" IsEnabled="False"/>
               </StackPanel>
-              <TextBlock Classes="muted" Text="Enter to send" FontSize="11" VerticalAlignment="Center" />
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <StackPanel x:Name="ChatPicker" Orientation="Horizontal" Spacing="7" IsVisible="False">
+                  <TextBlock x:Name="ChatAgentLabel" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <ComboBox x:Name="ChatModelSelector" MinWidth="170" AutomationProperties.Name="Model for the active agent"
+                            SelectionChanged="ChatPickerChanged" PlaceholderText="Model" />
+                  <ComboBox x:Name="ChatEffortSelector" MinWidth="95" AutomationProperties.Name="Effort for the active agent"
+                            SelectionChanged="ChatPickerChanged" PlaceholderText="Effort" />
+                  <ComboBox x:Name="ChatModeSelector" MinWidth="150" AutomationProperties.Name="Permissions for the active agent"
+                            SelectionChanged="ChatModeChanged" PlaceholderText="Permissions" />
+                  <TextBlock x:Name="ChatModeWarning" Foreground="#FF8A80" FontSize="11" VerticalAlignment="Center" IsVisible="False"
+                             Text="No approvals: the agent can do anything" />
+                </StackPanel>
+                <TextBlock Classes="muted" Text="Enter to send" FontSize="11" VerticalAlignment="Center" />
+              </StackPanel>
             </DockPanel>
           </StackPanel>
         </Border>
@@ -178,5 +206,84 @@
         </ScrollViewer>
       </Border>
     </Grid>
+    <Border x:Name="SettingsCard" Grid.Row="1" Grid.Column="1" Classes="card" Margin="24" IsVisible="False"
+            Background="#15191C" ZIndex="10" KeyDown="SettingsKeyDown">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+          <Button x:Name="CloseSettingsButton" DockPanel.Dock="Right" Content="Close" Click="CloseSettings" />
+          <TextBlock Text="Settings" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </DockPanel>
+        <TabControl x:Name="SettingsTabs">
+          <TabItem Header="General"><TextBlock x:Name="SettingsGeneral" TextWrapping="Wrap" LineHeight="20" Margin="0,10" /></TabItem>
+          <TabItem Header="Agents">
+            <StackPanel Spacing="10" Margin="0,10">
+              <TextBlock x:Name="SettingsAgents" TextWrapping="Wrap" LineHeight="20" />
+              <Grid x:Name="ChatAgentSettings" ColumnDefinitions="90,*,120,200,60" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8" IsVisible="False">
+                <TextBlock Text="Provider" Classes="label" />
+                <TextBlock Grid.Column="1" Text="Preferred model" Classes="label" />
+                <TextBlock Grid.Column="2" Text="Maximum effort" Classes="label" />
+                <TextBlock Grid.Column="3" Text="Permissions" Classes="label" />
+                <TextBlock Grid.Column="4" Text="On" Classes="label" />
+                <TextBlock Grid.Row="1" Text="Codex" VerticalAlignment="Center" />
+                <ComboBox x:Name="CodexPreferredModel" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex preferred model" SelectionChanged="PreferenceChanged" />
+                <ComboBox x:Name="CodexMaxEffort" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex maximum effort" SelectionChanged="PreferenceChanged" />
+                <ComboBox x:Name="CodexModeSetting" Grid.Row="1" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex permissions" SelectionChanged="ChatModeChanged" />
+                <CheckBox x:Name="CodexEnabled" Grid.Row="1" Grid.Column="4" AutomationProperties.Name="Codex on" IsCheckedChanged="PreferenceChanged" />
+                <TextBlock Grid.Row="2" Text="Claude" VerticalAlignment="Center" />
+                <ComboBox x:Name="ClaudePreferredModel" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude preferred model" SelectionChanged="PreferenceChanged" />
+                <ComboBox x:Name="ClaudeMaxEffort" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude maximum effort" SelectionChanged="PreferenceChanged" />
+                <ComboBox x:Name="ClaudeModeSetting" Grid.Row="2" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude permissions" SelectionChanged="ChatModeChanged" />
+                <CheckBox x:Name="ClaudeEnabled" Grid.Row="2" Grid.Column="4" AutomationProperties.Name="Claude on" IsCheckedChanged="PreferenceChanged" />
+              </Grid>
+              <CheckBox x:Name="BringToFrontOnApproval" IsChecked="True" IsVisible="False"
+                        Content="Bring Relay to the front when an agent asks for approval" />
+              <StackPanel x:Name="AgentStatusPanel" Spacing="8" IsVisible="False">
+                <TextBlock x:Name="AgentStatusText" TextWrapping="Wrap" FontFamily="Consolas" LineHeight="18" />
+                <ComboBox x:Name="CodexExecutable" HorizontalAlignment="Stretch" IsVisible="False" AutomationProperties.Name="Codex executable" SelectionChanged="ExecutableChosen" />
+                <ComboBox x:Name="ClaudeExecutable" HorizontalAlignment="Stretch" IsVisible="False" AutomationProperties.Name="Claude executable" SelectionChanged="ExecutableChosen" />
+                <WrapPanel ItemSpacing="8" LineSpacing="8">
+                  <Button x:Name="RefreshCodexButton" Content="Refresh Codex" Click="RefreshCodex" />
+                  <Button x:Name="RefreshClaudeButton" Content="Refresh Claude" Click="RefreshClaude" />
+                  <Button x:Name="CodexSignInButton" Content="Sign in to Codex" Click="SignInCodex" />
+                  <Button x:Name="CodexDeviceSignInButton" Content="Codex device code" Click="SignInCodexDevice" />
+                  <Button x:Name="CancelSignInButton" Content="Cancel sign-in" Click="CancelSignIn" IsVisible="False" />
+                  <Button x:Name="ClaudeSignInButton" Content="Sign in to Claude (terminal)" Click="SignInClaude" />
+                </WrapPanel>
+                <TextBlock x:Name="SignInText" TextWrapping="Wrap" />
+              </StackPanel>
+            </StackPanel>
+          </TabItem>
+          <TabItem Header="Privacy"><TextBlock x:Name="SettingsPrivacy" TextWrapping="Wrap" LineHeight="20" Margin="0,10" /></TabItem>
+          <TabItem Header="Setup">
+            <ScrollViewer>
+              <StackPanel Spacing="10" Margin="0,10">
+                <DockPanel>
+                  <Button x:Name="SetupCheckButton" DockPanel.Dock="Right" Content="Check again" Click="RunSetupCheck" />
+                  <TextBlock TextWrapping="Wrap" VerticalAlignment="Center"
+                             Text="Relay checks what Live chat needs. Checking only reads; each install, sign-in or sandbox change runs only when you click its button." />
+                </DockPanel>
+                <StackPanel x:Name="SetupList" Spacing="8" />
+                <TextBlock x:Name="SetupNote" TextWrapping="Wrap" />
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+          <TabItem Header="Keyboard"><TextBlock x:Name="SettingsKeyboard" TextWrapping="Wrap" LineHeight="20" Margin="0,10" FontFamily="Consolas" /></TabItem>
+        </TabControl>
+      </DockPanel>
+    </Border>
+    <Border x:Name="ModeConfirmCard" Grid.RowSpan="3" Grid.ColumnSpan="3" Background="#B0000000" ZIndex="20" IsVisible="False">
+      <Border Classes="card" Background="#1E2226" MaxWidth="560" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22">
+        <StackPanel Spacing="12">
+          <TextBlock x:Name="ModeConfirmTitle" FontSize="18" FontWeight="SemiBold" />
+          <TextBlock x:Name="ModeConfirmBody" TextWrapping="Wrap" LineHeight="20" />
+          <TextBlock TextWrapping="Wrap" Foreground="#B0B8BE" FontSize="12"
+                     Text="This comes with risks like loss or exposure of sensitive data and prompt injection. Only use it in isolated or disposable environments. It applies from the agent's next turn and resets when Relay closes; you can turn it off from the composer." />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button x:Name="ModeConfirmCancel" Content="Cancel" Click="CancelModeConfirm" />
+            <Button x:Name="ModeConfirmOk" Foreground="#FF8A80" Click="AcceptModeConfirm" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
   </Grid>
 </Window>

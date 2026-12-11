@@ -1,3 +1,4 @@
+using AiTaskRelay.Core;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
@@ -15,6 +16,7 @@ public sealed partial class App : Application
             var options = LaunchOptions.Parse(desktop.Args ?? []);
             // The live test starts nothing at launch: the window waits for the operator's first confirmation.
             var window = options.Error is { } error ? new DemoWindow(error)
+                : options.LiveChatRepository is { } repository ? LiveChat(repository)
                 : options.LiveHandoff ? new DemoWindow(new RealLiveBackend())
                 : new DemoWindow(options.NoSave, options.HistoryDirectory);
             if (options.Stress && options.Error is null)
@@ -22,5 +24,19 @@ public sealed partial class App : Application
             desktop.MainWindow = window;
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>Opens Live chat on a new linked worktree. No provider runs until the operator sends a message.</summary>
+    private static DemoWindow LiveChat(string repository)
+    {
+        try
+        {
+            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiTaskRelay", "worktrees");
+            return new DemoWindow(new RealLiveChatBackend(), GitWorktree.CreateLinked(repository, root));
+        }
+        catch (IOException error)
+        {
+            return new DemoWindow($"Live chat could not create a worktree: {error.Message}");
+        }
     }
 }

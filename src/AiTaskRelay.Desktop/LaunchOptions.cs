@@ -1,12 +1,25 @@
 namespace AiTaskRelay.Desktop;
 
-public sealed record LaunchOptions(bool NoSave, bool Stress, string? HistoryDirectory, string? Error, bool LiveHandoff = false)
+public sealed record LaunchOptions(bool NoSave, bool Stress, string? HistoryDirectory, string? Error, bool LiveHandoff = false, string? LiveChatRepository = null)
 {
     private const string HistoryFlag = "--history-dir";
     internal const string LiveHandoffFlag = "--live-handoff-test";
+    internal const string LiveChatFlag = "--live-chat";
 
     public static LaunchOptions Parse(IReadOnlyList<string> args)
     {
+        var chatAt = args.ToList().IndexOf(LiveChatFlag);
+        if (chatAt >= 0)
+        {
+            // Live chat keeps history in memory and stands alone; a repository folder is required.
+            var repository = chatAt + 1 < args.Count ? args[chatAt + 1] : null;
+            if (args.Count != 2 || string.IsNullOrWhiteSpace(repository) || repository.StartsWith("--", StringComparison.Ordinal))
+                return new(true, false, null, $"{LiveChatFlag} needs only a Git repository folder, for example {LiveChatFlag} C:\\code\\my-repo.");
+            return Directory.Exists(repository)
+                ? new(true, false, null, null, LiveChatRepository: Path.GetFullPath(repository))
+                : new(true, false, null, $"{LiveChatFlag}: folder not found: {repository}");
+        }
+
         var stress = args.Contains("--stress");
         var live = args.Contains(LiveHandoffFlag);
         var noSave = stress || live || args.Contains("--no-save");

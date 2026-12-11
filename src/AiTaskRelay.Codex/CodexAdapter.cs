@@ -5,8 +5,9 @@ using AiTaskRelay.Platform.Windows;
 
 namespace AiTaskRelay.Codex;
 
+/// <param name="ResumeThreadId">A Live chat thread from an earlier turn on the same profile; null starts a new thread.</param>
 public sealed record CodexLaunch(
-    string Executable, IReadOnlyList<string> Arguments, string Model, string Effort, LaunchPermit Permit, CodexRoute Route);
+    string Executable, IReadOnlyList<string> Arguments, string Model, string Effort, LaunchPermit Permit, CodexRoute Route, string? ResumeThreadId = null);
 
 public sealed class CodexAdapter(
     WindowsWriterLease lease, CodexLaunch launch,
@@ -30,6 +31,8 @@ public sealed class CodexAdapter(
     public bool ToolInvocationObserved { get; private set; }
     /// <summary>The model this connection's thread/start response reported. Evidence from the server, never the echoed request.</summary>
     public string? ReportedModel { get; private set; }
+    /// <summary>The thread this connection used; a later chat turn resumes it.</summary>
+    public string? ThreadId { get; private set; }
     private static readonly string[] TextOnlyItems = ["userMessage", "agentMessage", "reasoning"];
 
     public AgentStart Start(AgentRun run)
@@ -46,6 +49,12 @@ public sealed class CodexAdapter(
         Completion = Task.Run(() => RunAsync(run, pipes));
         return AgentStart.Started;
     }
+
+    /// <summary>
+    /// Chat only: called with each completed fileChange item, before Relay reads further. Returning false (the change was reverted)
+    /// interrupts the turn, so Codex cannot build on a change the operator rejected.
+    /// </summary>
+    public Func<JsonElement, Task<bool>>? ReviewChange { get; init; }
 
     public async Task<bool> InterruptAsync()
     {
@@ -85,7 +94,8 @@ public sealed class CodexAdapter(
                     return;
                 diagnostic?.Invoke("provider, forced ChatGPT login, official endpoint, no overrides, approval policy and command network: observed in config/read");
                 await Request(8, "configRequirements/read", new { });
-                if (Refuse(CodexRoute.CheckRequirements(await Response(output, 8), diag ? "read-only" : "workspace-write")))
+                if (Refuse(CodexRoute.CheckRequirements(await Response(output, 8), diag ? "read-only" : launch.Permit.Required.Sandbox!,
+                        diag ? "on-request" : launch.Permit.Required.Approval!)))
                     return;
                 if (diag)
                 {
@@ -96,11 +106,16 @@ public sealed class CodexAdapter(
                     diagnostic?.Invoke(CodexRoute.DescribeCredits(limits));
                 }
 
-                await Request(3, "model/list", new { modelProvider = "openai", limit = 100 });
-                var catalog = await Response(output, 3);
-                if (!catalog.GetProperty("data").EnumerateArray().Any(model =>
-                        Text(model, "model") == launch.Model && model.GetProperty("supportedReasoningEfforts")
-                            .EnumerateArray().Any(effort => Text(effort, "reasoningEffort") == launch.Effort)))
+                // Every page, hidden rows excluded: the same parser the picker uses. Page requests use ids 3, 30, 31, …
+                var pageId = 3;
+                var catalog = await CodexCatalog.ListAsync(async cursor =>
+                {
+                    var id = pageId;
+                    pageId = pageId == 3 ? 30 : pageId + 1;
+                    await Request(id, "model/list", cursor is null ? new { modelProvider = "openai", limit = 100 } : (object)new { modelProvider = "openai", limit = 100, cursor });
+                    return await Response(output, id);
+                });
+                if (!catalog.Any(model => model.Lists(launch.Model, launch.Effort)))
                 {
                     Refuse("The requested model and effort are not in the server's model list.");
                     return;
@@ -108,6 +123,14 @@ public sealed class CodexAdapter(
 
                 if (diag)
                     diagnostic?.Invoke("the requested model and effort are listed by the server");
+                var chat = launch.Permit.Chat;
+                if (chat && launch.ResumeThreadId is { } resumeId)
+                    await Request(4, "thread/resume", new
+                    {
+                        threadId = resumeId, cwd = run.WorktreePath, model = launch.Model, modelProvider = "openai",
+                        approvalPolicy = launch.Permit.Required.Approval, sandbox = launch.Permit.Required.Sandbox, approvalsReviewer = "user",
+                    });
+                else
                 await Request(4, "thread/start", diag
                     ? new
                     {
@@ -117,7 +140,8 @@ public sealed class CodexAdapter(
                     : new
                     {
                         cwd = run.WorktreePath, model = launch.Model, modelProvider = "openai",
-                        approvalPolicy = "on-request", sandbox = "workspace-write", ephemeral = true, config = (Dictionary<string, object>?)null,
+                        approvalPolicy = launch.Permit.Required.Approval, sandbox = launch.Permit.Required.Sandbox, ephemeral = !chat,
+                        approvalsReviewer = chat ? "user" : null, config = (Dictionary<string, object>?)null,
                     });
                 var thread = await Response(output, 4);
                 // The thread/start response reports the model. It reports an effort only as the thread's own value, which the turn's
@@ -138,15 +162,28 @@ public sealed class CodexAdapter(
                 }
                 // Billing route is not reported by the provider, so a real permit blocks here until a source is proven.
                 var observed = new ProviderFacts(Text(thread.GetProperty("thread"), "modelProvider"), authType, null,
-                    Text(thread.GetProperty("sandbox"), "type") == "workspaceWrite" ? "workspace-write" : null,
+                    Text(thread.GetProperty("sandbox"), "type") switch
+                    {
+                        "workspaceWrite" => "workspace-write", "readOnly" => "read-only", "dangerFullAccess" => "danger-full-access", _ => null,
+                    },
                     Text(thread, "approvalPolicy"));
                 if (!diag && Refuse(Text(thread, "model") != launch.Model ? "The thread reported another model."
                         : launch.Permit.Accepts(observed) ? null
                         : launch.Permit.Accepts(observed with { Billing = launch.Permit.Required.Billing })
                             ? "The billing route is not verified; the ChatGPT route alone does not establish it."
-                            : "The thread's provider, sandbox or approval policy does not match."))
+                            : $"The thread's provider, sandbox or approval policy does not match (reported provider={observed.Provider ?? "none"}, " +
+                              $"sandbox={Text(thread.GetProperty("sandbox"), "type") ?? "none"}, approval={(thread.TryGetProperty("approvalPolicy", out var policy) ? policy.ValueKind == JsonValueKind.String ? policy.GetString() : policy.ValueKind.ToString() : "none")})."))
+                    return;
+                // Approvals must reach the operator, never Codex's automatic reviewer.
+                if (chat && Refuse(Text(thread, "approvalsReviewer") == "user" ? null : "The thread routes approvals to an automatic reviewer, not to you."))
                     return;
                 var threadId = thread.GetProperty("thread").GetProperty("id").GetString()!;
+                if (chat && launch.ResumeThreadId is { } expectedThread && threadId != expectedThread)
+                {
+                    Refuse("Codex resumed a different thread than the one requested.");
+                    return;
+                }
+                ThreadId = threadId;
                 TurnStartSent = diag;
                 await Request(5, "turn/start", new
                 {
@@ -198,6 +235,10 @@ public sealed class CodexAdapter(
                         if (!TextOnlyItems.Contains(itemKind))
                             await ToolObserved(itemKind, threadId, turnId);
                     }
+                    if (ReviewChange is { } review && launch.Permit.Chat && method == "item/completed" && Text(parameters, "turnId") == turnId &&
+                        parameters.TryGetProperty("item", out var changed) && Text(changed, "type") == "fileChange" && Text(changed, "status") == "completed" &&
+                        !await review(changed.Clone()))
+                        await InterruptAsync();
                     if (method == "item/agentMessage/delta" && Text(parameters, "turnId") == turnId)
                         messageDelta(parameters.GetProperty("delta").GetString()!);
                     if (method == "error" && Text(parameters, "turnId") == turnId)

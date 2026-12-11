@@ -73,7 +73,54 @@ public sealed class GitWorktree(string path)
         }
     }
 
-    public string Run(params string[] arguments)
+    /// <summary>
+    /// A linked worktree of <paramref name="repository"/> on a new relay/&lt;id&gt; branch from HEAD, under <paramref name="root"/>.
+    /// The repository's own checkout, branch and index are not touched.
+    /// </summary>
+    public static GitWorktree CreateLinked(string repository, string root)
+    {
+        var top = new GitWorktree(repository).Run("rev-parse", "--show-toplevel").Trim();
+        var id = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6];
+        var target = System.IO.Path.Combine(System.IO.Path.GetFullPath(root), id);
+        Directory.CreateDirectory(System.IO.Path.GetFullPath(root));
+        new GitWorktree(top).Run("worktree", "add", "-b", "relay/" + id, target, "HEAD");
+        return new GitWorktree(target);
+    }
+
+    /// <summary>
+    /// A tree object of the whole working tree as it is now, untracked files included and ignored ones not, written through a
+    /// throwaway index so the real index is never touched.
+    /// </summary>
+    public string SnapshotTree()
+    {
+        var index = System.IO.Path.GetTempFileName();
+        try
+        {
+            File.Delete(index);
+            RunWithIndex(index, "add", "-A");
+            return RunWithIndex(index, "write-tree").Trim();
+        }
+        finally { File.Delete(index); }
+    }
+
+    /// <summary>Puts one path back as it was in <paramref name="tree"/>: restored if it existed there, deleted if it did not.</summary>
+    public void RestorePath(string tree, string relativePath)
+    {
+        var full = System.IO.Path.GetFullPath(System.IO.Path.Combine(Path, relativePath));
+        if (!full.StartsWith(Path.TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The path is outside the worktree.", nameof(relativePath));
+        var gitPath = System.IO.Path.GetRelativePath(Path, full).Replace('\\', '/');
+        if (Run("ls-tree", tree, "--", gitPath).Trim().Length > 0)
+            Run("restore", "--source", tree, "--worktree", "--", gitPath);
+        else if (File.Exists(full))
+            File.Delete(full);
+    }
+
+    private string RunWithIndex(string index, params string[] arguments) => Run(arguments, index);
+
+    public string Run(params string[] arguments) => Run(arguments, null);
+
+    private string Run(string[] arguments, string? index)
     {
         var startInfo = new ProcessStartInfo("git")
         {
@@ -87,6 +134,8 @@ public sealed class GitWorktree(string path)
         foreach (var key in startInfo.Environment.Keys.Where(key => key.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray())
             startInfo.Environment.Remove(key);
         startInfo.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+        if (index is not null)
+            startInfo.Environment["GIT_INDEX_FILE"] = index;
         startInfo.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
         startInfo.Environment["GIT_CONFIG_GLOBAL"] = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
         foreach (var argument in arguments)

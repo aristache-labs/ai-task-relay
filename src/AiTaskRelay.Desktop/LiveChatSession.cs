@@ -1,0 +1,461 @@
+using System.Text;
+using AiTaskRelay.Core;
+using AiTaskRelay.Platform.Windows;
+
+namespace AiTaskRelay.Desktop;
+
+/// <summary>What the window shows for Live chat. Streaming is the active turn's text so far; Approval is the request awaiting the operator.</summary>
+internal sealed record ChatSnapshot(int Version, AgentKind Active, bool Busy, string Streaming, ChatApproval? Approval, string Status);
+
+/// <summary>
+/// Live chat with real providers in a linked worktree. One agent writes at a time: each turn runs in its own Windows Job Object, and the
+/// next turn starts only after Windows confirms that job empty. Follow-ups with the same agent resume its provider session; moving to the
+/// other agent always goes through a reviewed, confirmed handoff. Every edit or command the agent asks for waits for the operator.
+/// </summary>
+internal sealed class LiveChatSession : IRelaySession
+{
+    private readonly object _gate = new();
+    private readonly ILiveChatBackend _backend;
+    private readonly GitWorktree _worktree;
+    private readonly WindowsWriterLease _lease;
+    private readonly Dictionary<AgentKind, IReadOnlyList<ModelOption>> _catalogs = [];
+    private readonly Dictionary<AgentKind, RequestedSettings> _selections = [];
+    // In memory only: every new window starts each agent in its asking mode.
+    private readonly Dictionary<AgentKind, PermissionMode> _modes = [];
+
+    internal PermissionMode Mode(AgentKind kind)
+    {
+        lock (_gate)
+            return _modes.TryGetValue(kind, out var mode) ? mode : PermissionMode.Ask;
+    }
+
+    /// <summary>Applies from the agent's next turn; a turn already running keeps the mode it started with.</summary>
+    internal void SetMode(AgentKind kind, PermissionMode mode)
+    {
+        if (!PermissionModes.For(kind).Contains(mode))
+            throw new ArgumentException($"{kind} does not offer that mode.", nameof(mode));
+        lock (_gate)
+        {
+            _modes[kind] = mode;
+            _version++;
+        }
+    }
+    private readonly Dictionary<AgentKind, AgentPreference> _preferences = [];
+    private readonly Dictionary<AgentKind, string> _providerSessions = [];
+    private TaskCoordinator? _relay;
+    private TaskRecord _empty = new("");
+    private AgentKind _active;
+    private LiveChatAgent? _current;
+    private StringBuilder? _streaming;
+    private (ChatApproval Request, TaskCompletionSource<bool> Decision)? _approval;
+    private string _status = "Nothing has been sent. Choose a model and effort, then send the first message.";
+    private int _version;
+    private bool _disposed;
+
+    internal LiveChatSession(ILiveChatBackend backend, GitWorktree worktree, AgentKind first)
+    {
+        _backend = backend;
+        _worktree = worktree;
+        _active = first;
+        _lease = new WindowsWriterLease(worktree.Path);
+    }
+
+    public TaskRecord Record
+    {
+        get { lock (_gate) return _relay?.Task ?? _empty; }
+    }
+
+    public IReadOnlyList<string> Changes => _worktree.Snapshot().Changes;
+    public bool WriterHeld => _lease.IsHeld;
+    internal string WorktreePath => _worktree.Path;
+
+    public void AddMessage(TaskMessage message)
+    {
+        lock (_gate)
+        {
+            if (_relay is null)
+                _empty = _empty with { Messages = _empty.Messages.Add(message) };
+            else
+                _relay.AppendMessage(message);
+            _version++;
+        }
+    }
+
+    internal ChatSnapshot Snapshot
+    {
+        get
+        {
+            lock (_gate)
+                return new(_version, _active, _current is not null, _streaming?.ToString() ?? "", _approval?.Request, _status);
+        }
+    }
+
+    /// <summary>Asks the provider for its models once per session. Nothing is offered that the provider did not list.</summary>
+    internal async Task<IReadOnlyList<ModelOption>> ModelsAsync(AgentKind kind)
+    {
+        lock (_gate)
+            if (_catalogs.TryGetValue(kind, out var cached))
+                return Preference(kind).Filter(cached);
+        var catalog = await _backend.ModelsAsync(kind);
+        lock (_gate)
+        {
+            _catalogs[kind] = catalog;
+            if (!_selections.ContainsKey(kind) && Preference(kind).Initial(catalog) is { } initial)
+                _selections[kind] = initial;
+            _version++;
+            return Preference(kind).Filter(catalog);
+        }
+    }
+
+    /// <summary>The cached provider list limited by Settings; empty until <see cref="ModelsAsync"/> has read it. Never contacts the provider.</summary>
+    internal IReadOnlyList<ModelOption> Offered(AgentKind kind)
+    {
+        lock (_gate)
+            return _catalogs.TryGetValue(kind, out var catalog) ? Preference(kind).Filter(catalog) : [];
+    }
+
+    /// <summary>The cached provider list without the Settings limits, for Settings itself.</summary>
+    internal IReadOnlyList<ModelOption> Listed(AgentKind kind)
+    {
+        lock (_gate)
+            return _catalogs.TryGetValue(kind, out var catalog) ? catalog : [];
+    }
+
+    /// <summary>
+    /// Reads the provider's list again. A selection that is still listed and allowed is kept; one that vanished is cleared so the operator
+    /// chooses again, and Send stays blocked until they do. A failed refresh forgets the old list rather than launching from it.
+    /// </summary>
+    internal async Task<IReadOnlyList<ModelOption>> RefreshModelsAsync(AgentKind kind)
+    {
+        lock (_gate)
+        {
+            _catalogs.Remove(kind);
+            _version++;
+        }
+
+        IReadOnlyList<ModelOption> catalog;
+        try { catalog = await _backend.ModelsAsync(kind); }
+        catch
+        {
+            lock (_gate)
+            {
+                _selections.Remove(kind);
+                _version++;
+            }
+
+            throw;
+        }
+
+        lock (_gate)
+        {
+            _catalogs[kind] = catalog;
+            var allowed = Preference(kind).Filter(catalog);
+            if (_selections.TryGetValue(kind, out var current) && !allowed.Any(model => model.Lists(current.Model, current.Effort)))
+                _selections.Remove(kind);
+            _version++;
+            return allowed;
+        }
+    }
+
+    /// <summary>True when the pair is still listed by the provider and allowed by Settings.</summary>
+    private bool Valid(AgentKind kind, RequestedSettings settings) =>
+        _catalogs.TryGetValue(kind, out var catalog) && Preference(kind).Filter(catalog).Any(model => model.Lists(settings.Model, settings.Effort));
+
+    internal RequestedSettings? Selection(AgentKind kind)
+    {
+        lock (_gate)
+            return _selections.TryGetValue(kind, out var settings) ? settings : null;
+    }
+
+    /// <summary>The next turn of this agent requests exactly this pair. Only a pair the provider listed and the preferences allow is accepted.</summary>
+    internal void Select(AgentKind kind, RequestedSettings settings)
+    {
+        lock (_gate)
+        {
+            if (!_catalogs.TryGetValue(kind, out var catalog) ||
+                !Preference(kind).Filter(catalog).Any(model => model.Id == settings.Model && model.Efforts.Contains(settings.Effort)))
+                throw new ArgumentException("Choose a model and effort the provider listed and your Agents settings allow.", nameof(settings));
+            _selections[kind] = settings;
+            _version++;
+        }
+    }
+
+    internal AgentPreference Preference(AgentKind kind)
+    {
+        lock (_gate)
+            return _preferences.TryGetValue(kind, out var preference) ? preference : AgentPreference.Unrestricted;
+    }
+
+    /// <summary>A newly chosen preferred model becomes the selection; otherwise a selection the new limits no longer allow falls back to it.</summary>
+    internal void SetPreference(AgentKind kind, AgentPreference preference)
+    {
+        lock (_gate)
+        {
+            var preferredChanged = Preference(kind).PreferredModel != preference.PreferredModel;
+            _preferences[kind] = preference;
+            if (_catalogs.TryGetValue(kind, out var catalog))
+            {
+                var allowed = preference.Filter(catalog);
+                if (preferredChanged || !_selections.TryGetValue(kind, out var current) ||
+                    !allowed.Any(model => model.Id == current.Model && model.Efforts.Contains(current.Effort)))
+                {
+                    if (preference.Initial(catalog) is { } initial)
+                        _selections[kind] = initial;
+                    else
+                        _selections.Remove(kind);
+                }
+            }
+
+            _version++;
+        }
+    }
+
+    /// <summary>Sends to the active agent: the first message starts the task, later ones resume that agent's session. False when it cannot start now.</summary>
+    internal bool Send(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        LiveChatAgent agent;
+        lock (_gate)
+        {
+            if (_disposed || _current is not null || _lease.IsHeld || !Preference(_active).Enabled ||
+                !_selections.TryGetValue(_active, out var settings) || !Valid(_active, settings) ||
+                (_relay is not null && _relay.Task.Agent != _active))
+                return false;
+            if (TryCreate(_active, settings) is not { } created)
+                return false;
+            agent = created;
+            bool started;
+            if (_relay is null)
+            {
+                _relay = new TaskCoordinator(_worktree, _lease, new MemoryTaskStore(), new TaskRecord(text) { Messages = _empty.Messages });
+                started = _relay.Start(agent.Adapter);
+            }
+            else
+                started = _relay.Continue(agent.Adapter, text);
+            if (!started)
+            {
+                if (_relay.Task.Agent is null)
+                    _relay = null;
+                _streaming = null;
+                return false;
+            }
+
+            _relay.AppendMessage(new TaskMessage("You", text, true));
+            return Begin(agent, $"{_active} is working · {settings.Model} / {settings.Effort}");
+        }
+    }
+
+    /// <summary>The handoff the other agent would receive. Only after the current agent's job is empty.</summary>
+    public HandoffPreview? Preview()
+    {
+        lock (_gate)
+        {
+            if (_relay?.Task.Agent is not { } from || _current is not null)
+                return null;
+            var receiver = Other(from);
+            return Preference(receiver).Enabled && _selections.ContainsKey(receiver) ? _relay.Preview(receiver) : null;
+        }
+    }
+
+    public void Cancel(Guid id)
+    {
+        lock (_gate)
+            _relay?.Cancel(id);
+    }
+
+    /// <summary>Starts the receiver with exactly the reviewed text. A changed worktree or payload invalidates the preview and sends nothing.</summary>
+    internal bool Confirm(HandoffPreview preview)
+    {
+        lock (_gate)
+        {
+            if (_relay is null || _current is not null || !_selections.TryGetValue(preview.Receiver, out var settings) || !Valid(preview.Receiver, settings))
+            {
+                _relay?.Cancel(preview.Id);
+                return false;
+            }
+            var from = _relay.Task.Agent;
+            if (TryCreate(preview.Receiver, settings) is not { } agent)
+            {
+                _relay.Cancel(preview.Id);
+                return false;
+            }
+            if (!_relay.Confirm(preview.Id, agent.Adapter))
+            {
+                _streaming = null;
+                return false;
+            }
+
+            _active = preview.Receiver;
+            _relay.AppendMessage(new TaskMessage("Relay", $"{from} → {preview.Receiver} · confirmed handoff · {settings.Model} / {settings.Effort}"));
+            return Begin(agent, $"{preview.Receiver} is working · {settings.Model} / {settings.Effort}");
+        }
+    }
+
+    /// <summary>The operator's answer to the pending edit or command. A stale answer changes nothing.</summary>
+    internal void Decide(bool approved)
+    {
+        TaskCompletionSource<bool>? decision;
+        lock (_gate)
+        {
+            decision = _approval?.Decision;
+            _approval = null;
+            _version++;
+        }
+
+        decision?.TrySetResult(approved);
+    }
+
+    internal void Interrupt()
+    {
+        LiveChatAgent? agent;
+        lock (_gate)
+            agent = _current;
+        if (agent is null)
+            return;
+        Decide(false);
+        _ = Task.Run(async () =>
+        {
+            try { await agent.Interrupt(); }
+            catch (Exception error) when (error is IOException or InvalidOperationException or ObjectDisposedException) { }
+        });
+    }
+
+    /// <summary>The backend refuses a launch it cannot authorize (not signed in, pair not listed, gate closed); the reason goes in the chat.</summary>
+    private LiveChatAgent? TryCreate(AgentKind kind, RequestedSettings settings)
+    {
+        try { return Create(kind, settings); }
+        catch (InvalidOperationException error)
+        {
+            _streaming = null;
+            _status = $"{kind} did not start: {error.Message}";
+            _version++;
+            return null;
+        }
+    }
+
+    private LiveChatAgent Create(AgentKind kind, RequestedSettings settings)
+    {
+        var reply = new StringBuilder();
+        _streaming = reply;
+        _providerSessions.TryGetValue(kind, out var resume);
+        return _backend.CreateAgent(kind, settings with { Mode = _modes.TryGetValue(kind, out var mode) ? mode : PermissionMode.Ask }, resume, new LiveChatContext(_lease,
+            delta => { lock (_gate) { reply.Append(delta); _version++; } },
+            (run, outcome) => _relay?.ObserveTurnEnd(run, outcome),
+            AskAsync,
+            note => AddMessage(new TaskMessage("Relay", note)), _worktree.Path));
+    }
+
+    private bool Begin(LiveChatAgent agent, string status)
+    {
+        var task = _relay!.Task;
+        if (task.Stage == TaskStage.Failed)
+        {
+            _relay.AppendMessage(new TaskMessage("Relay", $"{task.Agent} did not start ({task.Outcome}). Nothing was sent."));
+            _status = $"{task.Agent} did not start ({task.Outcome}).";
+            _streaming = null;
+            _version++;
+            return false;
+        }
+
+        _current = agent;
+        _status = status;
+        _version++;
+        var runId = task.RunId!.Value;
+        _ = Task.Run(() => WatchAsync(agent, task.Agent!.Value, runId));
+        return true;
+    }
+
+    private Task<bool> AskAsync(ChatApproval request)
+    {
+        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            // One request at a time; a second one while the first is open is declined rather than queued unseen.
+            if (_approval is not null || _disposed)
+                return Task.FromResult(false);
+            _approval = (request, decision);
+            _version++;
+        }
+
+        return decision.Task;
+    }
+
+    private async Task WatchAsync(LiveChatAgent agent, AgentKind kind, Guid runId)
+    {
+        try
+        {
+            if (agent.Completion() is { } completion)
+                await completion;
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException) { }
+
+        Decide(false);
+        var empty = await WaitEmpty(runId, _backend.SettleTimeout);
+        if (!empty)
+        {
+            try { _lease.Terminate(runId); } catch (System.ComponentModel.Win32Exception) { }
+            empty = await WaitEmpty(runId, TimeSpan.FromSeconds(10));
+        }
+
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            var text = _streaming?.ToString() ?? "";
+            if (text.Length > 0)
+                _relay!.AppendMessage(new TaskMessage(kind.ToString(), text));
+            if (agent.ProviderSession() is { Length: > 0 } session)
+                _providerSessions[kind] = session;
+            _relay!.ObserveWriterExit();
+            var outcome = _relay.Task.Outcome;
+            _status = !empty ? $"Windows could not confirm the {kind} job empty. Sending stays blocked until it is."
+                : outcome switch
+                {
+                    RunOutcome.Completed => $"{kind} finished. Send a follow-up or switch agent.",
+                    RunOutcome.ConfirmedQuota => $"{kind} reached its usage limit. Your changes are saved in the worktree. Wait, or switch agent.",
+                    RunOutcome.Interrupted => $"{kind} stopped. Send a follow-up or switch agent.",
+                    _ => $"{kind} ended as {outcome}. Send a follow-up or switch agent.",
+                };
+            if (outcome == RunOutcome.ConfirmedQuota)
+                _relay.AppendMessage(new TaskMessage("Relay", $"{kind} reached its usage limit. Nothing was lost; switch agent to continue with {Other(kind)}."));
+            if (agent.ReportedModel() is { } reported && LiveDiagnostics.Sanitize(reported) is { } shown)
+                _relay.AppendMessage(new TaskMessage("Relay", $"{kind} reported model {shown} for this turn."));
+            _current = null;
+            _streaming = null;
+            _version++;
+        }
+    }
+
+    private async Task<bool> WaitEmpty(Guid runId, TimeSpan limit)
+    {
+        var deadline = DateTime.UtcNow + limit;
+        while (!_lease.ObserveExit(runId))
+        {
+            if (_disposed || DateTime.UtcNow >= deadline)
+                return false;
+            await Task.Delay(50);
+        }
+
+        return true;
+    }
+
+    private static AgentKind Other(AgentKind kind) => kind == AgentKind.Codex ? AgentKind.Claude : AgentKind.Codex;
+
+    public void Dispose()
+    {
+        lock (_gate)
+            _disposed = true;
+        Decide(false);
+        try
+        {
+            if (Record.RunId is { } id && _lease.IsHeld)
+            {
+                try { _lease.Terminate(id); } catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+                for (var attempt = 0; attempt < 100 && !_lease.ObserveExit(id); attempt++)
+                    Thread.Sleep(20);
+            }
+        }
+        finally { _lease.Dispose(); }
+    }
+}
