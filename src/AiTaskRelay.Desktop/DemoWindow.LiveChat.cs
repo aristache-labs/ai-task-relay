@@ -67,6 +67,7 @@ public sealed partial class DemoWindow
         _ = OpenSetupIfNeeded();
         HistoryStatus.Text = "●  In memory · nothing saved";
         var (backend, worktree, first) = (_chatBackend!, _chatWorktree!, _chatFirst);
+        LinkActions.BaseFolder = worktree.Path;
         WorkspaceLabel.Text = worktree.PrivateGitDirectory is null ? "linked worktree" : "folder · edited in place";
         var session = await Task.Run(() => new LiveChatSession(backend, worktree, first));
         _session = session;

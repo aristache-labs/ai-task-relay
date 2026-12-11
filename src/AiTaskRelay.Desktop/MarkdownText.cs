@@ -8,7 +8,7 @@ namespace AiTaskRelay.Desktop;
 
 /// <summary>
 /// Shows agent replies with the little markdown they use: **bold**, `code`, # headings and | tables |. Everything else stays plain text.
-/// [label](target) links are clickable (see <see cref="Open"/>).
+/// [label](target) links are clickable (see <see cref="LinkActions"/>).
 /// shortcut: tables are aligned monospace text (a long row wraps), and there is no nested emphasis; switch to a markdown control if replies need it.
 /// </summary>
 public static partial class MarkdownText
@@ -72,9 +72,16 @@ public static partial class MarkdownText
     private static List<string> Cells(string row) =>
         row.Trim().Trim('|').Split('|').Select(cell => cell.Replace("**", "").Replace("`", "").Trim()).ToList();
 
+    private static readonly IBrush LinkBrush = new SolidColorBrush(Color.Parse("#7FB4F5"));
+
+    // Where each link sits in a block's text, for hit-testing clicks; a link is a plain underlined run so it keeps the line's font.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SelectableTextBlock, List<(int Start, int End, string Target)>> Links = new();
+
     private static void Render(SelectableTextBlock block, string? text)
     {
         var parts = Parse(text ?? "");
+        var links = Links.GetValue(block, Attach);
+        links.Clear();
         if (parts.All(part => !part.Bold && !part.Code && !part.Table && part.Link is null))
         {
             // Plain text keeps the simple Text path, which selection and copy use.
@@ -86,16 +93,51 @@ public static partial class MarkdownText
         block.Text = null;
         block.Inlines ??= [];
         block.Inlines.Clear();
-        foreach (var run in Runs(parts))
+        var offset = 0;
+        foreach (var (run, part) in Runs(parts).Zip(parts))
         {
-            // A link is a small control inside the text: give it the message's own font so it sits level with its words.
-            if (run is InlineUIContainer { Child: TextBlock link })
-            {
-                link.Bind(TextBlock.FontSizeProperty, block.GetObservable(TextBlock.FontSizeProperty));
-                link.Bind(TextBlock.FontFamilyProperty, block.GetObservable(TextBlock.FontFamilyProperty));
-            }
+            if (part.Link is { } target)
+                links.Add((offset, offset + part.Text.Length, target));
+            offset += part.Text.Length;
             block.Inlines.Add(run);
         }
+    }
+
+    private static List<(int, int, string)> Attach(SelectableTextBlock block)
+    {
+        // Handled too: the block takes the press for text selection.
+        block.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, (_, args) =>
+        {
+            if (args.InitialPressMouseButton == Avalonia.Input.MouseButton.Left && LinkAt(block, args.GetPosition(block)) is { } target &&
+                string.IsNullOrEmpty(block.SelectedText))
+                LinkActions.Open(target);
+        }, Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        block.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, (_, args) =>
+        {
+            if (args.GetCurrentPoint(block).Properties.IsRightButtonPressed && LinkAt(block, args.GetPosition(block)) is { } target)
+            {
+                args.Handled = true;
+                LinkActions.Menu(target, block).Open(block);
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        block.PointerMoved += (_, args) =>
+        {
+            var target = LinkAt(block, args.GetPosition(block));
+            block.Cursor = target is null ? null : new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+            ToolTip.SetTip(block, target);
+        };
+        return [];
+    }
+
+    private static string? LinkAt(SelectableTextBlock block, Point point)
+    {
+        if (!Links.TryGetValue(block, out var links) || links.Count == 0)
+            return null;
+        var hit = block.TextLayout.HitTestPoint(point - new Point(block.Padding.Left, block.Padding.Top));
+        if (!hit.IsInside)
+            return null;
+        var index = hit.TextPosition;
+        return links.FirstOrDefault(link => index >= link.Start && index < link.End).Target;
     }
 
     /// <summary>Only code runs get their own font and colour; setting Foreground to null would make the text invisible.</summary>
@@ -103,12 +145,12 @@ public static partial class MarkdownText
     {
         foreach (var (part, bold, code, table, link) in parts)
         {
+            var run = new Run(part);
             if (link is not null)
             {
-                yield return Link(part, link);
-                continue;
+                run.Foreground = LinkBrush;
+                run.TextDecorations = TextDecorations.Underline;
             }
-            var run = new Run(part);
             if (bold)
                 run.FontWeight = FontWeight.SemiBold;
             if (table)
@@ -121,57 +163,6 @@ public static partial class MarkdownText
             yield return run;
         }
     }
-
-    private static readonly IBrush LinkBrush = new SolidColorBrush(Color.Parse("#7FB4F5"));
-
-    private static Inline Link(string label, string target)
-    {
-        var text = new TextBlock
-        {
-            Text = label, Foreground = LinkBrush, TextDecorations = TextDecorations.Underline, Padding = default, Margin = default,
-            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
-        };
-        ToolTip.SetTip(text, target);
-        text.PointerReleased += (_, args) =>
-        {
-            args.Handled = true;
-            Open(target);
-        };
-        // Baseline keeps the link on the same line as the text around it; TextBottom lifted it and made the line taller.
-        return new InlineUIContainer(text) { BaselineAlignment = BaselineAlignment.Baseline };
-    }
-
-    /// <summary>
-    /// Web links open in the browser. A file link (with an optional :line suffix) is shown selected in Explorer rather than
-    /// opened: the agent wrote the link, and opening a .js, .bat or .exe would run it.
-    /// </summary>
-    internal static void Open(string target)
-    {
-        try
-        {
-            if (Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
-            {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-                return;
-            }
-            if (FilePath(target) is { } path)
-                System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\"");
-        }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
-    }
-
-    /// <summary>The existing local file a link names, without its ":16" or ":16:3" suffix; null for anything else.</summary>
-    internal static string? FilePath(string target)
-    {
-        var path = LineSuffix().Replace(Uri.UnescapeDataString(target.StartsWith("file:///", StringComparison.OrdinalIgnoreCase) ? target[8..] : target), "");
-        if (!Path.IsPathFullyQualified(path) || path.Contains('"'))
-            return null;
-        path = Path.GetFullPath(path);
-        return File.Exists(path) || Directory.Exists(path) ? path : null;
-    }
-
-    [GeneratedRegex(@"(:\d+){1,2}$")]
-    private static partial Regex LineSuffix();
 
     [GeneratedRegex(@"^\s*\|.*\|\s*$")]
     private static partial Regex TableRow();

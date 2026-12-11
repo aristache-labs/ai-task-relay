@@ -37,10 +37,16 @@ public sealed class MarkdownTextTests
         var file = Path.GetTempFileName();
         try
         {
-            Assert.Equal(file, MarkdownText.FilePath(file.Replace('\\', '/') + ":16:3"));
-            Assert.Null(MarkdownText.FilePath("relative/README.md"));
+            Assert.Equal((file, (int?)16), (LinkActions.Resolve(file.Replace('\\', '/') + ":16:3").Path, LinkActions.Resolve(file + ":16:3").Line));
+            LinkActions.BaseFolder = Path.GetDirectoryName(file);
+            Assert.Equal(file, LinkActions.Resolve(Path.GetFileName(file)).Path);
+            Assert.Equal("https://example.com/", LinkActions.Resolve("https://example.com").Url);
         }
-        finally { File.Delete(file); }
+        finally
+        {
+            LinkActions.BaseFolder = null;
+            File.Delete(file);
+        }
     }
 
     [Fact]
