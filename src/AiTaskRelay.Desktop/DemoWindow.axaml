@@ -603,12 +603,18 @@
                                        FontFamily="{Binding TextFont}" FontSize="{Binding TextSize}"
                                        LineHeight="{Binding TextLine}" Foreground="{Binding TextBrush}" Background="Transparent" Classes="message" />
                   <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding HasActions}">
-                    <Button Classes="cardAction" Content="⧉" Click="CopyMessage" Padding="0" Width="26" Height="24" FontSize="14"
+                    <Button Classes="cardAction" Click="CopyMessage" Padding="0" Width="26" Height="24"
                             HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                            ToolTip.Tip="Copy" AutomationProperties.Name="Copy message" />
-                    <Button Classes="cardAction" Content="⑂" Click="ForkFromMessage" Padding="0" Width="26" Height="24" FontSize="19"
+                            ToolTip.Tip="Copy" AutomationProperties.Name="Copy message">
+                      <Path Data="M5.5,5.5 H12.5 V12.5 H5.5 Z M3.5,10.5 V3.5 H10.5" Stroke="#AEB6BF" StrokeThickness="1.4"
+                            StrokeJoin="Round" StrokeLineCap="Round" Width="16" Height="16" />
+                    </Button>
+                    <Button Classes="cardAction" Click="ForkFromMessage" Padding="0" Width="26" Height="24"
                             HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                            ToolTip.Tip="Fork from here" AutomationProperties.Name="Fork from here" />
+                            ToolTip.Tip="Fork from here" AutomationProperties.Name="Fork from here">
+                      <Path Data="M10.6,4.6 L5.4,7.2 M5.4,8.8 L10.6,11.4 M14,4 A2,2 0 1 1 10,4 A2,2 0 1 1 14,4 M6,8 A2,2 0 1 1 2,8 A2,2 0 1 1 6,8 M14,12 A2,2 0 1 1 10,12 A2,2 0 1 1 14,12"
+                            Stroke="#AEB6BF" StrokeThickness="1.4" StrokeLineCap="Round" Width="16" Height="16" />
+                    </Button>
                     <TextBlock Classes="dim" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0">
                       <TextBlock.Text>
                         <MultiBinding Converter="{x:Static local:DemoWindow.AgoConverter}">
