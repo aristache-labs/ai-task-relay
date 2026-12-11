@@ -49,6 +49,16 @@ public static partial class LinkActions
     internal const string ChatScheme = "relay-chat:";
     public static Action<string>? OpenChat { get; set; }
 
+    /// <summary>`code` that names a file or folder in the project (README.md, src/App.cs:12) as a link to it; null otherwise.</summary>
+    internal static string? ProjectFile(string code, string? folder = null)
+    {
+        folder ??= BaseFolder;
+        if (folder is null || code.Contains(' ') || code.Length > 260 || !code.Any(c => c is '.' or '/' or '\\') || code.Contains("://"))
+            return null;
+        try { return File.Exists(Path.Combine(folder, code)) || Directory.Exists(Path.Combine(folder, code)) || Path.IsPathFullyQualified(code) && File.Exists(code) ? code : null; }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+    }
+
     internal static void Open(string link)
     {
         if (link.StartsWith(ChatScheme, StringComparison.Ordinal))

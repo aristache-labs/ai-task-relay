@@ -56,6 +56,75 @@ public static partial class MarkdownText
         return parts;
     }
 
+    /// <summary>One piece of a reply: prose (rendered by <see cref="Parse"/>) or a command/code block shown with Copy and Run.</summary>
+    public sealed record Block(string Text, bool IsCode)
+    {
+        public bool IsProse => !IsCode;
+    }
+
+    /// <summary>
+    /// Splits a reply into prose and code blocks: ``` fences, and an inline `command` (like `git checkout -- README.md`) is also
+    /// shown as a block under its line, so it can be copied or run. Text without either is one prose block.
+    /// </summary>
+    internal static IReadOnlyList<Block> Blocks(string text)
+    {
+        var blocks = new List<Block>();
+        var prose = new List<string>();
+        var code = (List<string>?)null;
+        void Flush()
+        {
+            if (prose.Count > 0)
+                blocks.Add(new(string.Join("\n", prose), false));
+            prose.Clear();
+        }
+        foreach (var line in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
+            {
+                if (code is null)
+                {
+                    Flush();
+                    code = [];
+                }
+                else
+                {
+                    blocks.Add(new(string.Join("\n", code), true));
+                    code = null;
+                }
+                continue;
+            }
+            if (code is not null)
+            {
+                code.Add(line);
+                continue;
+            }
+            prose.Add(line);
+            var commands = Inline().Matches(line).Where(token => token.Groups["code"].Success && IsCommand(token.Groups["code"].Value)).ToList();
+            if (commands.Count == 0)
+                continue;
+            Flush();
+            blocks.AddRange(commands.Select(command => new Block(command.Groups["code"].Value, true)));
+        }
+        if (code is not null)
+            blocks.Add(new(string.Join("\n", code), true));
+        Flush();
+        return blocks;
+    }
+
+    private static readonly HashSet<string> CommandNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "git", "gh", "dotnet", "npm", "npx", "pnpm", "yarn", "bun", "deno", "node", "python", "python3", "py", "pip", "uv", "pytest",
+        "cargo", "go", "make", "cmake", "docker", "kubectl", "pwsh", "powershell", "cd", "ls", "dir", "mkdir", "rm", "del", "copy",
+        "move", "curl", "winget", "choco", "java", "mvn", "gradle", "Get-ChildItem", "Set-Location", "Remove-Item",
+    };
+
+    /// <summary>A shell command worth a Run button: a known program followed by arguments, or a script path like .\build.ps1 -x.</summary>
+    internal static bool IsCommand(string code)
+    {
+        var words = code.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        return words.Length == 2 && (CommandNames.Contains(words[0]) || words[0].StartsWith(".\\", StringComparison.Ordinal) || words[0].StartsWith("./", StringComparison.Ordinal));
+    }
+
     /// <summary>A table as aligned monospace rows: the header bold, then a rule, then each row. Cell markup (** and `) is dropped.</summary>
     private static void AddTable(List<(string, bool, bool, bool, string?)> parts, string header, IReadOnlyList<string> rows)
     {
@@ -79,7 +148,9 @@ public static partial class MarkdownText
 
     private static void Render(SelectableTextBlock block, string? text)
     {
-        var parts = Parse(text ?? "");
+        // `code` naming a project file becomes a link here, not in Parse, which stays independent of the open project.
+        var parts = Parse(text ?? "").Select(part => part is { Code: true, Link: null } && LinkActions.ProjectFile(part.Text) is { } file
+            ? part with { Link = file } : part).ToList();
         var links = Links.GetValue(block, Attach);
         links.Clear();
         if (parts.All(part => !part.Bold && !part.Code && !part.Table && part.Link is null))

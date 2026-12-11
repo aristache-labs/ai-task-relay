@@ -441,6 +441,12 @@
                       ItemsSource="{x:Static local:DemoWindow.TranscriptViews}" SelectedIndex="0" SelectionChanged="ViewChanged"
                       AutomationProperties.Name="Transcript view"
                       ToolTip.Tip="Choose how much activity appears in the conversation." />
+            <Button x:Name="TerminalToggle" Click="ToggleTerminal" AutomationProperties.Name="Terminal" ToolTip.Tip="Show or hide the terminal">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <TextBlock Text="&gt;_" FontFamily="Consolas" />
+                <TextBlock Text="Terminal" />
+              </StackPanel>
+            </Button>
             <Button x:Name="ChangesToggle" Click="ToggleChanges" AutomationProperties.Name="Changes &amp; checks">
               <StackPanel Orientation="Horizontal" Spacing="7">
                 <TextBlock Text="◫" />
@@ -599,9 +605,37 @@
                     <TextBlock Text="●" Foreground="#E0875A" FontSize="10" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding Status}" Foreground="#A4ACB5" FontSize="12.5" />
                   </StackPanel>
-                  <SelectableTextBlock local:MarkdownText.Text="{Binding Text}" TextWrapping="Wrap" IsVisible="{Binding HasText}"
-                                       FontFamily="{Binding TextFont}" FontSize="{Binding TextSize}"
-                                       LineHeight="{Binding TextLine}" Foreground="{Binding TextBrush}" Background="Transparent" Classes="message" />
+                  <ItemsControl ItemsSource="{Binding Blocks}" IsVisible="{Binding HasText}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Panel>
+                          <SelectableTextBlock local:MarkdownText.Text="{Binding Text}" TextWrapping="Wrap" IsVisible="{Binding IsProse}"
+                                               FontFamily="{Binding $parent[ListBoxItem].DataContext.TextFont}" FontSize="{Binding $parent[ListBoxItem].DataContext.TextSize}"
+                                               LineHeight="{Binding $parent[ListBoxItem].DataContext.TextLine}" Foreground="{Binding $parent[ListBoxItem].DataContext.TextBrush}"
+                                               Background="Transparent" Classes="message" />
+                          <Border Classes="code" IsVisible="{Binding IsCode}" Padding="12,8,6,8">
+                            <Grid ColumnDefinitions="*,Auto">
+                              <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12.5"
+                                                   Foreground="#C9CED4" VerticalAlignment="Center" />
+                              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Top">
+                                <Button Classes="cardAction" Click="CopyCode" Padding="0" Width="26" Height="24"
+                                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                        ToolTip.Tip="Copy command" AutomationProperties.Name="Copy command">
+                                  <Path Data="M5.5,5.5 H12.5 V12.5 H5.5 Z M3.5,10.5 V3.5 H10.5" Stroke="#AEB6BF" StrokeThickness="1.4"
+                                        StrokeJoin="Round" StrokeLineCap="Round" Width="16" Height="16" />
+                                </Button>
+                                <Button Classes="cardAction" Click="RunCode" Padding="0" Width="26" Height="24"
+                                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                        ToolTip.Tip="Run in terminal" AutomationProperties.Name="Run command in terminal">
+                                  <Path Data="M5,3.5 L12,8 L5,12.5 Z" Stroke="#AEB6BF" StrokeThickness="1.4" StrokeJoin="Round" Width="16" Height="16" />
+                                </Button>
+                              </StackPanel>
+                            </Grid>
+                          </Border>
+                        </Panel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
                   <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding HasActions}">
                     <Button Classes="cardAction" Click="CopyMessage" Padding="0" Width="26" Height="24"
                             HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
@@ -790,83 +824,113 @@
           </StackPanel>
         </Border>
       </Grid>
-      <Border x:Name="ChangesPanel" Grid.Row="1" Grid.Column="1" Width="440" HorizontalAlignment="Right"
-              Background="#121518" BorderBrush="#262B31" BorderThickness="1,0,0,0" IsVisible="False" KeyDown="ChangesKeyDown">
-        <DockPanel>
-          <Border DockPanel.Dock="Top" BorderBrush="#22272C" BorderThickness="0,0,0,1" Padding="16,4,8,4">
-            <DockPanel>
-              <Button x:Name="CloseChangesButton" DockPanel.Dock="Right" Classes="tool" Content="×" FontSize="17"
-                      Click="ToggleChanges" AutomationProperties.Name="Close changes and checks" ToolTip.Tip="Close panel" />
-              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <TextBlock Text="Changes &amp; checks" FontWeight="SemiBold" />
-                <TextBlock x:Name="ChangesAgent" Classes="muted" FontSize="12" />
-              </StackPanel>
-            </DockPanel>
-          </Border>
-          <StackPanel x:Name="DiffHeader" DockPanel.Dock="Top" IsVisible="False">
-            <Border BorderBrush="#22272C" BorderThickness="0,0,0,1" Padding="12,6,8,6">
+      <!-- Changes & checks and the terminal share the right side, each shown or hidden on its own; drag the left edge to resize. -->
+      <Grid x:Name="SidePanels" Grid.Row="1" Grid.Column="1" Width="440" HorizontalAlignment="Right" IsVisible="False"
+            ColumnDefinitions="5,*" Background="#121518">
+        <Thumb x:Name="SideResizer" Cursor="SizeWestEast" DragDelta="ResizeSidePanels" Background="#1A1E22" Width="5" HorizontalAlignment="Left"
+               AutomationProperties.Name="Resize side panel" />
+        <Grid x:Name="SideStack" Grid.Column="1" RowDefinitions="*,Auto,*">
+        <Border x:Name="ChangesPanel" Grid.Row="0"
+                Background="#121518" BorderBrush="#262B31" BorderThickness="0" IsVisible="False" KeyDown="ChangesKeyDown">
+          <DockPanel>
+            <Border DockPanel.Dock="Top" BorderBrush="#22272C" BorderThickness="0,0,0,1" Padding="16,4,8,4">
               <DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
-                  <ToggleButton x:Name="DiffSearchToggle" Classes="disclosure" Width="28" Height="28" Padding="0"
-                                HorizontalContentAlignment="Center" Content="⌕" FontSize="15"
-                                AutomationProperties.Name="Filter files" ToolTip.Tip="Filter files" IsCheckedChanged="ToggleDiffSearch" />
-                  <Button Classes="tool" Width="28" Height="28" Content="⟳" Click="RefreshDiffClicked"
-                          AutomationProperties.Name="Refresh changes" ToolTip.Tip="Refresh" />
-                  <Button Classes="tool" Width="28" Height="28" Content="⋯" Click="DiffPanelMenu"
-                          AutomationProperties.Name="More change actions" ToolTip.Tip="More" />
-                </StackPanel>
+                <Button x:Name="CloseChangesButton" DockPanel.Dock="Right" Classes="tool" Content="×" FontSize="17"
+                        Click="ToggleChanges" AutomationProperties.Name="Close changes and checks" ToolTip.Tip="Close panel" />
                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                  <TextBlock x:Name="DiffBranch" Foreground="#E3E7EB" FontSize="13" MaxWidth="170" TextTrimming="CharacterEllipsis" />
-                  <TextBlock x:Name="DiffAdded" Classes="added" FontSize="12.5" />
-                  <TextBlock x:Name="DiffRemoved" Classes="removed" FontSize="12.5" />
+                  <TextBlock Text="Changes &amp; checks" FontWeight="SemiBold" />
+                  <TextBlock x:Name="ChangesAgent" Classes="muted" FontSize="12" />
                 </StackPanel>
               </DockPanel>
             </Border>
-            <TextBox x:Name="DiffFilter" IsVisible="{Binding IsChecked, ElementName=DiffSearchToggle}" Watermark="Filter files…"
-                     Margin="10,8,10,4" FontSize="12" TextChanged="DiffFilterChanged" AutomationProperties.Name="Filter changed files" />
-          </StackPanel>          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="12" Margin="16,12">
-              <StackPanel x:Name="DiffSection" IsVisible="False" Margin="-16,-12,-16,0">
-                <TextBlock x:Name="DiffEmpty" Text="No changes yet." Classes="muted" Margin="16,12" />
-                <ItemsControl x:Name="DiffFiles" ItemTemplate="{StaticResource PanelFileTemplate}" />
-              </StackPanel>              <TextBlock Text="CHECKS" Classes="label" />
-              <TextBlock x:Name="NoChecks" Text="No checks recorded yet." Classes="muted" />
-              <ItemsControl x:Name="CheckRows">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Border Classes="card" Padding="10,7" Margin="0,0,0,5">
-                      <DockPanel>
-                        <Border DockPanel.Dock="Right" Background="#242931" CornerRadius="11" Padding="8,3" Margin="8,0,0,0"
-                                VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Status}" FontSize="12" Foreground="{Binding StatusBrush}" />
-                        </Border>
-                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                      </DockPanel>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <StackPanel x:Name="RunsSection" Spacing="13" IsVisible="False">
-                <TextBlock Text="RUNS · MODEL AND EFFORT" Classes="label" />
-                <Border Classes="card"><TextBlock x:Name="RunRows" TextWrapping="Wrap" FontSize="12" LineHeight="19" AutomationProperties.Name="Run diagnostics" /></Border>
-                <Button x:Name="CopyDiagnosticsButton" Content="Copy diagnostics" Click="CopyDiagnostics" IsEnabled="False" />
+            <StackPanel x:Name="DiffHeader" DockPanel.Dock="Top" IsVisible="False">
+              <Border BorderBrush="#22272C" BorderThickness="0,0,0,1" Padding="12,6,8,6">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+                    <ToggleButton x:Name="DiffSearchToggle" Classes="disclosure" Width="28" Height="28" Padding="0"
+                                  HorizontalContentAlignment="Center" Content="⌕" FontSize="15"
+                                  AutomationProperties.Name="Filter files" ToolTip.Tip="Filter files" IsCheckedChanged="ToggleDiffSearch" />
+                    <Button Classes="tool" Width="28" Height="28" Content="⟳" Click="RefreshDiffClicked"
+                            AutomationProperties.Name="Refresh changes" ToolTip.Tip="Refresh" />
+                    <Button Classes="tool" Width="28" Height="28" Content="⋯" Click="DiffPanelMenu"
+                            AutomationProperties.Name="More change actions" ToolTip.Tip="More" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock x:Name="DiffBranch" Foreground="#E3E7EB" FontSize="13" MaxWidth="170" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="DiffAdded" Classes="added" FontSize="12.5" />
+                    <TextBlock x:Name="DiffRemoved" Classes="removed" FontSize="12.5" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <TextBox x:Name="DiffFilter" IsVisible="{Binding IsChecked, ElementName=DiffSearchToggle}" Watermark="Filter files…"
+                       Margin="10,8,10,4" FontSize="12" TextChanged="DiffFilterChanged" AutomationProperties.Name="Filter changed files" />
+            </StackPanel>          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Spacing="12" Margin="16,12">
+                <StackPanel x:Name="DiffSection" IsVisible="False" Margin="-16,-12,-16,0">
+                  <TextBlock x:Name="DiffEmpty" Text="No changes yet." Classes="muted" Margin="16,12" />
+                  <ItemsControl x:Name="DiffFiles" ItemTemplate="{StaticResource PanelFileTemplate}" />
+                </StackPanel>              <TextBlock Text="CHECKS" Classes="label" />
+                <TextBlock x:Name="NoChecks" Text="No checks recorded yet." Classes="muted" />
+                <ItemsControl x:Name="CheckRows">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Classes="card" Padding="10,7" Margin="0,0,0,5">
+                        <DockPanel>
+                          <Border DockPanel.Dock="Right" Background="#242931" CornerRadius="11" Padding="8,3" Margin="8,0,0,0"
+                                  VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Status}" FontSize="12" Foreground="{Binding StatusBrush}" />
+                          </Border>
+                          <TextBlock Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </DockPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel x:Name="RunsSection" Spacing="13" IsVisible="False">
+                  <TextBlock Text="RUNS · MODEL AND EFFORT" Classes="label" />
+                  <Border Classes="card"><TextBlock x:Name="RunRows" TextWrapping="Wrap" FontSize="12" LineHeight="19" AutomationProperties.Name="Run diagnostics" /></Border>
+                  <Button x:Name="CopyDiagnosticsButton" Content="Copy diagnostics" Click="CopyDiagnostics" IsEnabled="False" />
+                </StackPanel>
+                <TextBlock x:Name="FilesLabel" Text="WORKTREE FILES" Classes="label" />
+                <TextBlock x:Name="NoFiles" Text="No changed files." Classes="muted" />
+                <ItemsControl x:Name="FileRows">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Classes="card" Padding="10,7" Margin="0,0,0,5">
+                        <SelectableTextBlock Text="{Binding}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" />
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="ChangeSummary" Classes="muted" TextWrapping="Wrap" FontSize="11" />
               </StackPanel>
-              <TextBlock x:Name="FilesLabel" Text="WORKTREE FILES" Classes="label" />
-              <TextBlock x:Name="NoFiles" Text="No changed files." Classes="muted" />
-              <ItemsControl x:Name="FileRows">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Border Classes="card" Padding="10,7" Margin="0,0,0,5">
-                      <SelectableTextBlock Text="{Binding}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" />
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <TextBlock x:Name="ChangeSummary" Classes="muted" TextWrapping="Wrap" FontSize="11" />
-            </StackPanel>
-          </ScrollViewer>
-        </DockPanel>
-      </Border>
+            </ScrollViewer>
+          </DockPanel>
+        </Border>
+          <GridSplitter x:Name="SideSplitter" Grid.Row="1" Height="5" ResizeDirection="Rows" Background="#1A1E22" IsVisible="False" />
+          <Border x:Name="TerminalPanel" Grid.Row="2" Background="#0F1214" IsVisible="False">
+            <DockPanel>
+              <Border DockPanel.Dock="Top" BorderBrush="#22272C" BorderThickness="0,1,0,1" Padding="16,4,8,4">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+                    <Button x:Name="StopTerminalButton" Classes="tool" Content="■" FontSize="11" Click="StopTerminal" IsEnabled="False"
+                            AutomationProperties.Name="Stop the running command" ToolTip.Tip="Stop" />
+                    <Button Classes="tool" Content="⌫" FontSize="13" Click="ClearTerminal" AutomationProperties.Name="Clear terminal" ToolTip.Tip="Clear" />
+                    <Button Classes="tool" Content="×" FontSize="17" Click="ToggleTerminal" AutomationProperties.Name="Close terminal" ToolTip.Tip="Close panel" />
+                  </StackPanel>
+                  <TextBlock Text="Terminal" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </DockPanel>
+              </Border>
+              <TextBox x:Name="TerminalInput" DockPanel.Dock="Bottom" Watermark="PowerShell command, Enter to run" FontFamily="Consolas" FontSize="12.5"
+                       Margin="8" KeyDown="TerminalInputKeyDown" AutomationProperties.Name="Terminal command" />
+              <ScrollViewer x:Name="TerminalScroll" HorizontalScrollBarVisibility="Disabled">
+                <SelectableTextBlock x:Name="TerminalOutput" FontFamily="Consolas" FontSize="12" LineHeight="17" TextWrapping="Wrap"
+                                     Foreground="#C9CED4" Margin="14,10" />
+              </ScrollViewer>
+            </DockPanel>
+          </Border>
+        </Grid>
+      </Grid>
     </Grid>
     <Border x:Name="SettingsCard" Grid.Row="1" Grid.ColumnSpan="2" IsVisible="False"
             Background="#15181B" ZIndex="10" KeyDown="SettingsKeyDown">

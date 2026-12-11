@@ -163,8 +163,9 @@ public sealed partial class DemoWindow : Window
     {
         var compact = args.NewSize.Width < 1200;
         SetSidebar(_sidebarOverride ?? !compact);
-        Grid.SetColumn(ChangesPanel, compact ? 0 : 1);
-        ChangesPanel.Width = compact ? 340 : 440;
+        Grid.SetColumn(SidePanels, compact ? 0 : 1);
+        if (!_sideResized)
+            SidePanels.Width = compact ? 340 : 440;
         FileCount.IsVisible = args.NewSize.Width >= 900;
         PreviewScroll.MaxHeight = Math.Clamp(args.NewSize.Height - 310, 170, 425);
     }
@@ -768,6 +769,7 @@ public sealed partial class DemoWindow : Window
     {
         ChangesPanel.IsVisible = !ChangesPanel.IsVisible;
         ChangesToggle.Classes.Set("drawerOpen", ChangesPanel.IsVisible);
+        LayoutSidePanels();
         if (ChangesPanel.IsVisible)
         {
             CloseChangesButton.Focus();
@@ -1132,6 +1134,7 @@ public sealed partial class DemoWindow : Window
         if (_closing)
             return;
         SaveSettings();
+        StopTerminalProcess();
         _closing = true;
         _stream.Stop();
         _livePoll.Stop();
@@ -1191,6 +1194,8 @@ public sealed partial class DemoWindow : Window
         public int Index { get; init; } = -1;
         public DateTime? At { get; init; }
         public bool HasActions => IsAgent && Index >= 0;
+        /// <summary>Agent replies split into prose and command blocks; everything else is one prose block.</summary>
+        public IReadOnlyList<MarkdownText.Block> Blocks => IsAgent ? MarkdownText.Blocks(Text) : [new(Text, false)];
 
         public bool IsTool => !IsUser && Author.EndsWith(" · tool", StringComparison.Ordinal);
         public int ToolCount { get; init; } = 1;

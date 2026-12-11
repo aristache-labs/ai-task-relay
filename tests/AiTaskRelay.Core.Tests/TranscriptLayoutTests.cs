@@ -25,6 +25,31 @@ public sealed class TranscriptLayoutTests
     }
 
     [Fact]
+    public void CommandsBecomeBlocksAndProseStaysTogether()
+    {
+        var blocks = MarkdownText.Blocks("I changed `README.md`.\nTo undo, run `git checkout -- README.md`.\nDone.\n```\ndotnet test\n```");
+        Assert.Equal(
+            [("I changed `README.md`.\nTo undo, run `git checkout -- README.md`.", false), ("git checkout -- README.md", true), ("Done.", false), ("dotnet test", true)],
+            blocks.Select(block => (block.Text, block.IsCode)));
+        Assert.False(MarkdownText.IsCommand("README.md"));
+        Assert.False(MarkdownText.IsCommand("git"));
+    }
+
+    [Fact]
+    public void CodeNamingAProjectFileIsALink()
+    {
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "README.md"), "");
+            Assert.Equal("README.md", LinkActions.ProjectFile("README.md", folder));
+            Assert.Null(LinkActions.ProjectFile("missing.md", folder));
+            Assert.Null(LinkActions.ProjectFile("git status", folder));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
     public void AChatLinkOpensThatChatInsteadOfAFile()
     {
         string? opened = null;
@@ -99,7 +124,7 @@ public sealed class TranscriptLayoutTests
             var width = composer.Bounds.Width;
             Assert.False(drawer.IsVisible);
             Click(Get<Button>(window, "ChangesToggle"));
-            await Until(() => drawer.Bounds.Width == 340);
+            await Until(() => Get<Grid>(window, "SidePanels").Bounds.Width == 340);
             Assert.Equal(width, composer.Bounds.Width);
             Click(Get<Button>(window, "CloseChangesButton"));
             Assert.False(drawer.IsVisible);
