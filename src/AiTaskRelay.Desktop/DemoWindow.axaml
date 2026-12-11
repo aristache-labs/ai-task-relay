@@ -89,6 +89,11 @@
       <Setter Property="Padding" Value="12,6" />
       <Setter Property="FontSize" Value="12.5" />
     </Style>
+    <Style Selector="Button.cardAction">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="#A4ACB5" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
     <Style Selector="Button.tool">
       <Setter Property="Padding" Value="0" />
       <Setter Property="Width" Value="30" />
@@ -406,12 +411,12 @@
                       <Grid ColumnDefinitions="*,Auto" Margin="14,10">
                         <TextBlock Text="{Binding ChangesHeading}" Foreground="#E3E7EB" FontSize="13" FontWeight="SemiBold"
                                    VerticalAlignment="Center" />
-                        <Button Grid.Column="1" Classes="tool" Content="{Binding Undo.Label}" IsVisible="{Binding Undo, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        <Button Grid.Column="1" Classes="cardAction" Content="{Binding Undo.Label}" IsVisible="{Binding Undo, Converter={x:Static ObjectConverters.IsNotNull}}"
                                 IsEnabled="{Binding Undo.CanUndo}" Click="UndoChanges" FontSize="12.5" Padding="8,2"
                                 ToolTip.Tip="Put these files back as they were before this turn" />
                       </Grid>
                       <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource ToolStepTemplate}" />
-                      <Button Classes="tool" Click="ViewChanges" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                      <Button Classes="cardAction" Click="ViewChanges" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                               Margin="8,0,8,8" Padding="10,6" Background="#22272C" CornerRadius="6">
                         <StackPanel Orientation="Horizontal" Spacing="7">
                           <TextBlock Text="View changes" Foreground="#E3E7EB" FontSize="13" />
