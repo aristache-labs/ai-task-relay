@@ -67,4 +67,17 @@ public sealed class UsagePolicyTests
         using var json = JsonDocument.Parse("""{"status":"allowed","rateLimitType":"five_hour"}""");
         Assert.Null(ClaudeCodeAdapter.Window(json.RootElement));
     }
+
+    [Fact]
+    public void ClaudeUnifiedWindowsGiveBothLimitsOnEveryTurn()
+    {
+        // As Claude Code 2.1.345 sends it on an ordinary allowed turn.
+        using var json = JsonDocument.Parse("""{"status":"allowed","resetsAt":1797011400,"rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.19,"resetsAt":1797011400,"status":"allowed"},"seven_day":{"utilization":0.39,"resetsAt":1797404400,"status":"allowed"}}}""");
+        var windows = ClaudeCodeAdapter.Windows(json.RootElement).OrderBy(window => window.Weekly).ToList();
+        Assert.Equal(2, windows.Count);
+        Assert.Equal(19, windows[0].UsedPercent, 3);
+        Assert.True(windows[1].Weekly);
+        Assert.Equal(39, windows[1].UsedPercent, 3);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1797404400), windows[1].ResetsAt);
+    }
 }

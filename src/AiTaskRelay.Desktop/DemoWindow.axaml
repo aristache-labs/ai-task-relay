@@ -580,6 +580,9 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </local:TranscriptListBox>
+        <Button x:Name="JumpToLatest" Grid.Row="0" IsVisible="False" Click="JumpToLatestClicked"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10" Padding="12,5" CornerRadius="14"
+                Content="↓  Jump to latest" AutomationProperties.Name="Jump to the latest message" ToolTip.Tip="Scroll to the end and follow new output" />
         <Grid Grid.Row="1">
           <Border x:Name="ActivityCard" Classes="card" Padding="12,7" Margin="0,6,0,8">
             <StackPanel Spacing="3">

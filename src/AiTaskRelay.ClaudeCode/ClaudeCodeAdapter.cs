@@ -29,10 +29,27 @@ public sealed class ClaudeCodeAdapter(
         _ => null,
     };
 
-    /// <summary>A rejection is 100% used. Otherwise only a reported utilization counts (a fraction, or a percent above 1); none means unknown.</summary>
-    internal static UsageWindow? Window(JsonElement info)
+    /// <summary>
+    /// Every plan window in one rate_limit_info. Claude Code sends both in unifiedWindows on each turn
+    /// ({"five_hour":{"utilization":0.19,...},"seven_day":{...}}); older builds only send the top-level window.
+    /// </summary>
+    internal static IEnumerable<UsageWindow> Windows(JsonElement info)
     {
-        if (PlanWindow(Text(info, "rateLimitType")) is not { } weekly)
+        var found = new List<UsageWindow>();
+        if (info.TryGetProperty("unifiedWindows", out var unified) && unified.ValueKind == JsonValueKind.Object)
+            foreach (var entry in unified.EnumerateObject())
+                if (entry.Value.ValueKind == JsonValueKind.Object && Window(entry.Value, entry.Name) is { } window)
+                    found.Add(window);
+        if (Window(info) is { } top && !found.Any(window => window.Weekly == top.Weekly))
+            found.Add(top);
+        // Several weekly windows (all models, Opus, Sonnet): the fullest one decides.
+        return found.GroupBy(window => window.Weekly).Select(group => group.MaxBy(window => window.UsedPercent)!);
+    }
+
+    /// <summary>A rejection is 100% used. Otherwise only a reported utilization counts (a fraction, or a percent above 1); none means unknown.</summary>
+    internal static UsageWindow? Window(JsonElement info, string? type = null)
+    {
+        if (PlanWindow(type ?? Text(info, "rateLimitType")) is not { } weekly)
             return null;
         DateTimeOffset? reset = info.TryGetProperty("resetsAt", out var at) && at.ValueKind == JsonValueKind.Number ? DateTimeOffset.FromUnixTimeSeconds(at.GetInt64()) : null;
         if (Text(info, "status") == "rejected")
@@ -252,7 +269,7 @@ public sealed class ClaudeCodeAdapter(
                             // A rejection on the plan's 5-hour or weekly window is a used-up limit, like credits_required.
                             confirmedQuota = Text(limit, "status") == "rejected" &&
                                 (Text(limit, "errorCode") == "credits_required" || PlanWindow(Text(limit, "rateLimitType")) is not null);
-                            if (Window(limit) is { } window)
+                            foreach (var window in Windows(limit))
                                 _limits[window.Weekly] = window;
                             if (Text(limit, "status") == "rejected")
                                 failure = RunOutcome.TransientFailure;
