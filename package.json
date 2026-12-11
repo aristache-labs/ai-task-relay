@@ -10,6 +10,7 @@
     "changeset": "changeset",
     "changeset:status": "changeset status",
     "changeset:version": "changeset version && node scripts/sync-dotnet-version.mjs",
-    "version:sync": "node scripts/sync-dotnet-version.mjs"
+    "version:sync": "node scripts/sync-dotnet-version.mjs",
+    "publish:win-x64": "dotnet publish src/AiTaskRelay.Desktop/AiTaskRelay.Desktop.csproj -p:PublishProfile=win-x64"
   }
 }

@@ -90,4 +90,17 @@ public sealed class UsagePolicyTests
         Assert.Equal(10, UsagePolicy.Estimate([66]));
         Assert.Equal(3, UsagePolicy.Estimate([1, 2, 60]));
     }
+
+    [Fact]
+    public void OldSettingsWithOneReserveStillLoad()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("relay-settings-").FullName, "settings.json");
+        File.WriteAllText(path, """{"View":0,"ShowTurnStats":false,"Share":[true],"Agents":{},"AutoSwitch":true,"FiveHourReserve":70,"WeeklyReserve":4}""");
+        var settings = ChatSettings.Load(path)!;
+        Assert.Null(settings.Reserves);
+        Assert.Equal(70, settings.FiveHourReserve);
+
+        (settings with { Reserves = new() { [AgentKind.Claude] = new(60, 2) } }).Save(path);
+        Assert.Equal(new UsageReserve(60, 2), ChatSettings.Load(path)!.Reserves![AgentKind.Claude]);
+    }
 }

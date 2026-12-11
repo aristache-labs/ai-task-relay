@@ -641,6 +641,8 @@
             </Border>
             <WrapPanel DockPanel.Dock="Bottom" Margin="14,0,14,12" ItemSpacing="8" LineSpacing="5" HorizontalAlignment="Right">
               <Button x:Name="CancelPreviewButton" Content="Cancel" Click="CancelPreview" />
+              <ToggleButton x:Name="EditPreviewButton" Content="✎  Edit text" IsVisible="False" IsCheckedChanged="EditPreviewChanged"
+                            ToolTip.Tip="Remove or change anything before it is sent" AutomationProperties.Name="Edit the handoff text" />
               <Button x:Name="ReviewDemoSelectionButton" Content="Review updated handoff" Classes="primary" Click="Switch" IsVisible="False" />
               <Button x:Name="ConfirmButton" Classes="primary" Content="Confirm handoff" Click="Confirm" />
             </WrapPanel>
@@ -668,7 +670,11 @@
                   </StackPanel>
                 </Grid>
                 <Border Classes="card share" Padding="10">
+                  <Panel>
                   <SelectableTextBlock x:Name="PreviewText" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" LineHeight="17" />
+                  <TextBox x:Name="PreviewEditor" IsVisible="False" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12"
+                           MaxLength="12000" AutomationProperties.Name="Handoff text to send" />
+                  </Panel>
                 </Border>
               </StackPanel>
             </ScrollViewer>
@@ -883,15 +889,17 @@
                 <CheckBox x:Name="AutoSwitchOnQuota" IsChecked="False" IsVisible="{Binding IsVisible, ElementName=BringToFrontOnApproval}" IsCheckedChanged="AutoSwitchChanged"
                           Content="Switch to the other agent automatically when one runs low or reaches its usage limit" />
                 <StackPanel Spacing="6" Margin="28,0,0,0" IsVisible="{Binding IsChecked, ElementName=AutoSwitchOnQuota}">
-                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="Before each message, Relay switches if a plan window has this reserve or less left, or than 1.5× a typical recent turn (at most 10%), whichever is larger. A limit reached mid-turn switches after a 10 s countdown. At most once per message." />
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="Keep in 5-hour window (%)" VerticalAlignment="Center" Width="200" />
-                    <NumericUpDown x:Name="FiveHourReserve" Minimum="0" Maximum="99" Increment="1" Value="5" FormatString="0" Width="120" ValueChanged="ReserveChanged" AutomationProperties.Name="5-hour reserve percent" />
-                  </StackPanel>
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="Keep in weekly window (%)" VerticalAlignment="Center" Width="200" />
-                    <NumericUpDown x:Name="WeeklyReserve" Minimum="0" Maximum="99" Increment="1" Value="3" FormatString="0" Width="120" ValueChanged="ReserveChanged" AutomationProperties.Name="Weekly reserve percent" />
-                  </StackPanel>
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="Before each message, Relay switches if the agent's plan window has its reserve or less left, or less than 1.5× a typical recent turn (at most 10%), whichever is larger. A limit reached mid-turn switches after a 10 s countdown. At most once per message." />
+                  <Grid ColumnDefinitions="90,Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
+                    <TextBlock Grid.Column="1" Text="Keep in 5-hour (%)" Classes="label" />
+                    <TextBlock Grid.Column="2" Text="Keep in weekly (%)" Classes="label" />
+                    <TextBlock Grid.Row="1" Text="Codex" VerticalAlignment="Center" />
+                    <Panel Grid.Row="1" Grid.Column="1"><NumericUpDown x:Name="CodexFiveHourReserve" Minimum="0" Maximum="99" Increment="1" Value="5" FormatString="0" Width="110" ValueChanged="ReserveChanged" AutomationProperties.Name="Codex 5-hour reserve percent" /></Panel>
+                    <Panel Grid.Row="1" Grid.Column="2"><NumericUpDown x:Name="CodexWeeklyReserve" Minimum="0" Maximum="99" Increment="1" Value="3" FormatString="0" Width="110" ValueChanged="ReserveChanged" AutomationProperties.Name="Codex weekly reserve percent" /></Panel>
+                    <TextBlock Grid.Row="2" Text="Claude" VerticalAlignment="Center" />
+                    <Panel Grid.Row="2" Grid.Column="1"><NumericUpDown x:Name="ClaudeFiveHourReserve" Minimum="0" Maximum="99" Increment="1" Value="5" FormatString="0" Width="110" ValueChanged="ReserveChanged" AutomationProperties.Name="Claude 5-hour reserve percent" /></Panel>
+                    <Panel Grid.Row="2" Grid.Column="2"><NumericUpDown x:Name="ClaudeWeeklyReserve" Minimum="0" Maximum="99" Increment="1" Value="3" FormatString="0" Width="110" ValueChanged="ReserveChanged" AutomationProperties.Name="Claude weekly reserve percent" /></Panel>
+                  </Grid>
                 </StackPanel>
                 <CheckBox x:Name="BringToFrontOnApproval" IsChecked="True" IsVisible="False"
                           Content="Bring Relay to the front when an agent asks for approval" />

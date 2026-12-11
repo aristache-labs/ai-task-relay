@@ -599,6 +599,8 @@ public sealed partial class DemoWindow : Window
             ConfirmButton.IsVisible = true;
         }
         PreviewText.Text = preview.Text;
+        EditPreviewButton.IsChecked = false;
+        EditPreviewButton.IsVisible = Chat is not null;
         PreviewScroll.Offset = default;
         PreviewCard.IsVisible = true;
         ConfirmButton.Focus();
@@ -668,7 +670,8 @@ public sealed partial class DemoWindow : Window
         }
         if (Chat is { } chat)
         {
-            var started = await Task.Run(() => chat.Confirm(preview));
+            var edited = EditPreviewButton.IsChecked == true && PreviewEditor.Text != preview.Text ? PreviewEditor.Text ?? "" : null;
+            var started = await Task.Run(() => edited is null ? chat.Confirm(preview) : chat.ConfirmEdited(preview, edited));
             ClearPreview();
             if (!started)
                 ActivityText.Text = "The handoff changed or could not start. Nothing was sent. Open Switch agent to review a fresh preview.";
@@ -922,6 +925,18 @@ public sealed partial class DemoWindow : Window
         RunAction(() => Add("Relay", message));
     }
 
+    /// <summary>Live chat: swap the reviewed text for an editor, so the operator can remove sensitive material before it is sent.</summary>
+    private void EditPreviewChanged(object? sender, RoutedEventArgs args)
+    {
+        var editing = EditPreviewButton.IsChecked == true;
+        if (editing && _preview is { } preview)
+            PreviewEditor.Text = preview.Text;
+        PreviewEditor.IsVisible = editing;
+        PreviewText.IsVisible = !editing;
+        if (editing)
+            PreviewEditor.Focus();
+    }
+
     private void ClearPreview()
     {
         _preview = null;
@@ -933,6 +948,8 @@ public sealed partial class DemoWindow : Window
         PreviewCard.IsVisible = false;
         PreviewRequested.IsVisible = false;
         ConfirmButton.Content = "Confirm handoff";
+        EditPreviewButton.IsChecked = false;
+        EditPreviewButton.IsVisible = false;
     }
 
     private async Task Refresh()

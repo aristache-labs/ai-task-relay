@@ -137,6 +137,46 @@ public sealed class LiveChatWindowTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task EditedHandoffTextIsExactlyWhatTheReceiverGets()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var backend = new FakeChatBackend();
+        var window = new DemoWindow(backend, fixture.Worktree);
+        window.Show();
+        try
+        {
+            var send = Get<Button>(window, "SendButton");
+            await Until(() => send.IsEnabled);
+            Get<TextBox>(window, "Composer").Text = "Check the task with secret-token-123";
+            Click(send);
+            await Until(() => backend.Agents.Count == 1 && backend.Agents[0].Run is not null);
+            backend.Agents[0].Finish();
+            var switchAgent = Get<Button>(window, "SwitchButton");
+            await Until(() => switchAgent.IsEnabled);
+            Click(switchAgent);
+            var confirm = Get<Button>(window, "ConfirmButton");
+            await Until(() => confirm.IsEnabled);
+            var edit = Get<ToggleButton>(window, "EditPreviewButton");
+            Assert.True(edit.IsVisible);
+            edit.IsChecked = true;
+            var editor = Get<TextBox>(window, "PreviewEditor");
+            Assert.Contains("secret-token-123", editor.Text);
+            editor.Text = "Continue the task. The token was removed.";
+            Click(confirm);
+            await Until(() => backend.Agents.Count == 2 && backend.Agents[1].Run is not null);
+            Assert.Equal("Continue the task. The token was removed.", backend.Agents[1].Run!.Input);
+            await Until(() => !edit.IsVisible);
+        }
+        finally
+        {
+            await Close(window);
+            backend.Cleanup();
+        }
+    }
+
     private static string[] Lines(Window window) =>
         Get<ListBox>(window, "ChatList").Items.Cast<DemoWindow.ChatLine>().Select(line => $"{line.Author}: {line.Text}").ToArray();
 
