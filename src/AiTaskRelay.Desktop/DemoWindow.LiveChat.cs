@@ -315,6 +315,7 @@ public sealed partial class DemoWindow
         SwitchButton.IsEnabled = enabled && !snapshot.Busy && !_writerHeld && !PreviewCard.IsVisible;
         ContinueAfterQuota.IsEnabled = SwitchButton.IsEnabled;
         UpdateChatNotice(snapshot);
+        ShowUsage(chat);
         ConfirmButton.IsEnabled = enabled && _preview is not null;
         CancelPreviewButton.IsEnabled = enabled && PreviewCard.IsVisible;
         DemoSelectionPanel.IsEnabled = enabled;
@@ -660,6 +661,7 @@ public sealed partial class DemoWindow
             ViewSelector.SelectedIndex = settings.View;
         ShowTurnStats.IsChecked = settings.ShowTurnStats;
         AutoSwitchOnQuota.IsChecked = settings.AutoSwitch;
+        UsageViewSetting.SelectedIndex = Math.Clamp(settings.UsageView, 0, 2);
         FiveHourReserve.Value = (decimal)settings.FiveHourReserve;
         WeeklyReserve.Value = (decimal)settings.WeeklyReserve;
         foreach (var (box, on) in ShareBoxes.Zip(settings.Share ?? []))
@@ -673,7 +675,8 @@ public sealed partial class DemoWindow
             return;
         new ChatSettings(ViewSelector.SelectedIndex, ShowTurnStats.IsChecked == true, ShareBoxes.Select(box => box.IsChecked == true).ToArray(),
             new() { [AgentKind.Codex] = ChatSettings.Capture(chat, AgentKind.Codex), [AgentKind.Claude] = ChatSettings.Capture(chat, AgentKind.Claude) },
-            AutoSwitchOnQuota.IsChecked == true, chat.Reserve.FiveHour, chat.Reserve.Weekly)
+            AutoSwitchOnQuota.IsChecked == true, chat.Reserve.FiveHour, chat.Reserve.Weekly,
+            Math.Max(0, UsageViewSetting.SelectedIndex))
             .Save(ChatSettings.DefaultPath);
     }
 

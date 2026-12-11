@@ -11,7 +11,7 @@ internal sealed record SavedAgent(string? Model, string? Effort, PermissionMode 
 /// a model or effort the provider no longer lists, or a mode the agent no longer offers, is skipped and the default stays.
 /// </summary>
 internal sealed record ChatSettings(int View, bool ShowTurnStats, bool[] Share, Dictionary<AgentKind, SavedAgent> Agents, bool AutoSwitch = false,
-    double FiveHourReserve = 5, double WeeklyReserve = 3)
+    double FiveHourReserve = 5, double WeeklyReserve = 3, int UsageView = 0)
 {
     internal static readonly string DefaultPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiTaskRelay", "settings.json");

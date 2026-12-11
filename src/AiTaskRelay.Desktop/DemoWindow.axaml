@@ -324,6 +324,13 @@
       <DockPanel>
         <Border DockPanel.Dock="Bottom" BorderBrush="#22272C" BorderThickness="0,1,0,0" Padding="8,6,8,12">
           <StackPanel Spacing="5">
+            <Border x:Name="UsageCard" IsVisible="False" Margin="4,0,4,4" Padding="9,7" CornerRadius="8" Background="#171B1F"
+                    BorderBrush="#22272C" BorderThickness="1" AutomationProperties.Name="Plan usage">
+              <StackPanel Spacing="5" IsVisible="{Binding IsVisible, ElementName=RailDetails}">
+                <TextBlock Text="USAGE" Classes="label" />
+                <StackPanel x:Name="UsageRows" Spacing="5" />
+              </StackPanel>
+            </Border>
             <Button x:Name="SettingsButton" HorizontalAlignment="Stretch" Click="OpenSettings" AutomationProperties.Name="Settings"
                     BorderThickness="0" Padding="7,5">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -863,6 +870,14 @@
                 </Border>
                 <CheckBox x:Name="ShowTurnStats" IsChecked="False" IsCheckedChanged="TurnStatsChanged"
                           Content="Show each turn's model and token usage in the chat" />
+                <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsVisible, ElementName=BringToFrontOnApproval}">
+                  <TextBlock Text="Show plan usage in the sidebar" VerticalAlignment="Center" />
+                  <ComboBox x:Name="UsageViewSetting" SelectedIndex="0" SelectionChanged="UsageViewChanged" AutomationProperties.Name="Show plan usage in the sidebar">
+                    <ComboBoxItem Content="Both agents" />
+                    <ComboBoxItem Content="Active agent" />
+                    <ComboBoxItem Content="Off" />
+                  </ComboBox>
+                </StackPanel>
                 <CheckBox x:Name="AutoSwitchOnQuota" IsChecked="False" IsVisible="{Binding IsVisible, ElementName=BringToFrontOnApproval}" IsCheckedChanged="AutoSwitchChanged"
                           Content="Switch to the other agent automatically when one runs low or reaches its usage limit" />
                 <StackPanel Spacing="6" Margin="28,0,0,0" IsVisible="{Binding IsChecked, ElementName=AutoSwitchOnQuota}">
