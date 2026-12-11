@@ -10,7 +10,8 @@ internal sealed record SavedAgent(string? Model, string? Effort, PermissionMode 
 /// Live chat settings kept between launches, written when the window closes. Each value is applied only if it is still valid:
 /// a model or effort the provider no longer lists, or a mode the agent no longer offers, is skipped and the default stays.
 /// </summary>
-internal sealed record ChatSettings(int View, bool ShowTurnStats, bool[] Share, Dictionary<AgentKind, SavedAgent> Agents)
+internal sealed record ChatSettings(int View, bool ShowTurnStats, bool[] Share, Dictionary<AgentKind, SavedAgent> Agents, bool AutoSwitch = false,
+    double FiveHourReserve = 5, double WeeklyReserve = 3, int UsageView = 0)
 {
     internal static readonly string DefaultPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiTaskRelay", "settings.json");

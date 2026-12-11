@@ -43,6 +43,8 @@ internal sealed class LiveChatSession : IRelaySession
     }
     private readonly Dictionary<AgentKind, AgentPreference> _preferences = [];
     private readonly Dictionary<AgentKind, string> _providerSessions = [];
+    private readonly Dictionary<AgentKind, IReadOnlyList<UsageWindow>> _usage = [];
+    private readonly Dictionary<(AgentKind, bool Weekly), List<double>> _turnCosts = [];
     private TaskCoordinator? _relay;
     private TaskRecord _empty = new("");
     private AgentKind _active;
@@ -297,6 +299,12 @@ internal sealed class LiveChatSession : IRelaySession
         LiveChatAgent agent;
         lock (_gate)
         {
+            if (!_disposed && !_lease.IsHeld && SwitchBeforeSend(text) is { } switched)
+            {
+                if (switched)
+                    _autoSwitched = true;
+                return switched;
+            }
             if (_disposed || _current is not null || _lease.IsHeld || !Preference(_active).Enabled ||
                 !_selections.TryGetValue(_active, out var settings) || !Valid(_active, settings) ||
                 (_relay is not null && _relay.Task.Agent != _active))
@@ -321,11 +329,104 @@ internal sealed class LiveChatSession : IRelaySession
             }
 
             _relay.AppendMessage(new TaskMessage("You", text, true));
+            _autoSwitched = false;
+            if (_switchNote is { } note)
+                _relay.AppendMessage(new TaskMessage("Relay", note));
+            _switchNote = null;
             return Begin(agent, $"{_active} is working · {settings.Model} / {settings.Effort}");
         }
     }
 
     public HandoffShare Share { get; set; } = new();
+
+    /// <summary>Opt-in: after a confirmed usage limit, the window may hand off to the other agent without a review.</summary>
+    public bool AutoSwitch { get; set; }
+    private bool _autoSwitched;
+
+    /// <summary>Only a confirmed quota, never a transient or provider failure, and at most once per operator message.</summary>
+    public bool CanAutoSwitch()
+    {
+        lock (_gate)
+            return AutoSwitch && !_autoSwitched && _current is null && _relay?.Task.Outcome == RunOutcome.ConfirmedQuota &&
+                _relay.Task.Agent is { } from && Preference(Other(from)).Enabled && _selections.ContainsKey(Other(from)) &&
+                LowUsage(Other(from)) is null;
+    }
+
+    /// <summary>Hands off with the saved share defaults, as if the operator confirmed a fresh preview.</summary>
+    internal bool AutoConfirm()
+    {
+        lock (_gate)
+        {
+            if (!CanAutoSwitch() || Preview() is not { } preview)
+                return false;
+            _autoSwitched = true;
+            return Confirm(preview, "automatic handoff after usage limit");
+        }
+    }
+
+    /// <summary>How much each plan window must keep in reserve before another turn starts.</summary>
+    public UsageReserve Reserve { get; set; } = new();
+
+    /// <summary>Why this agent should not start another turn on its plan usage, or null when it can (or nothing was reported yet).</summary>
+    public string? LowUsage(AgentKind kind)
+    {
+        lock (_gate)
+            return Usage(kind) is { Count: > 0 } windows
+                ? UsagePolicy.Low(kind, windows, weekly => _turnCosts.TryGetValue((kind, weekly), out var costs) ? costs : [], Reserve, DateTimeOffset.UtcNow)
+                : null;
+    }
+
+    /// <summary>The plan windows last reported for this agent: by its own turns in this chat, else by the startup status read.</summary>
+    public IReadOnlyList<UsageWindow>? Usage(AgentKind kind)
+    {
+        lock (_gate)
+            return _usage.TryGetValue(kind, out var windows) ? windows : _backend.Status(kind)?.Limits;
+    }
+
+    private void RecordUsage(AgentKind kind, IReadOnlyList<UsageWindow> windows)
+    {
+        if (_usage.TryGetValue(kind, out var before))
+            foreach (var (weekly, cost) in UsagePolicy.Costs(before, windows))
+            {
+                var costs = _turnCosts.TryGetValue((kind, weekly), out var list) ? list : _turnCosts[(kind, weekly)] = [];
+                costs.Add(cost);
+                if (costs.Count > UsagePolicy.RecentTurns)
+                    costs.RemoveAt(0);
+            }
+        _usage[kind] = windows;
+    }
+
+    /// <summary>
+    /// Before a message goes out: when auto-switch is on and the active agent is too low for another turn while the other agent is not,
+    /// the message goes to the other agent instead. A started task is handed off with this message as its latest request.
+    /// Null means send normally.
+    /// </summary>
+    private string? _switchNote;
+
+    private bool? SwitchBeforeSend(string text)
+    {
+        if (!AutoSwitch || _current is not null || LowUsage(_active) is not { } reason)
+            return null;
+        var other = Other(_active);
+        if (!Preference(other).Enabled || !_selections.TryGetValue(other, out var settings) || !Valid(other, settings))
+            return null;
+        if (LowUsage(other) is { } alsoLow)
+        {
+            _relay?.AppendMessage(new TaskMessage("Relay", $"Both agents are low on usage: {reason}; {alsoLow}. Sending to {_active} anyway."));
+            return null;
+        }
+        if (_relay is null)
+        {
+            _active = other;
+            _switchNote = $"Started with {other} instead of {Other(other)}: {reason}.";
+            return null;
+        }
+        if (_relay.Task.Agent != _active)
+            return null;
+        _relay.AppendMessage(new TaskMessage("You", text, true));
+        _autoSwitched = true;
+        return Preview() is { } preview && Confirm(preview, $"switched before sending · {reason}");
+    }
 
     /// <summary>The handoff the other agent would receive. Only after the current agent's job is empty.</summary>
     public HandoffPreview? Preview()
@@ -347,7 +448,7 @@ internal sealed class LiveChatSession : IRelaySession
     }
 
     /// <summary>Starts the receiver with exactly the reviewed text. A changed worktree or payload invalidates the preview and sends nothing.</summary>
-    internal bool Confirm(HandoffPreview preview)
+    internal bool Confirm(HandoffPreview preview, string label = "confirmed handoff")
     {
         lock (_gate)
         {
@@ -369,7 +470,7 @@ internal sealed class LiveChatSession : IRelaySession
             }
 
             _active = preview.Receiver;
-            _relay.AppendMessage(new TaskMessage("Relay", $"{from} → {preview.Receiver} · confirmed handoff · {settings.Model} / {settings.Effort}"));
+            _relay.AppendMessage(new TaskMessage("Relay", $"{from} → {preview.Receiver} · {label} · {settings.Model} / {settings.Effort}"));
             return Begin(agent, $"{preview.Receiver} is working · {settings.Model} / {settings.Effort}");
         }
     }
@@ -570,6 +671,8 @@ internal sealed class LiveChatSession : IRelaySession
                 _relay.AppendMessage(new TaskMessage("Relay", $"{kind} reached its usage limit. Nothing was lost; switch agent to continue with {Other(kind)}."));
             if (agent.ReportedModel() is { } reported && LiveDiagnostics.Sanitize(reported) is { } shown)
                 _relay.AppendMessage(new TaskMessage("Relay", $"{kind} reported model {shown} for this turn."));
+            if (agent.Limits?.Invoke() is { Count: > 0 } limits)
+                RecordUsage(kind, limits);
             if (agent.Usage?.Invoke() is { } usage)
                 _relay.AppendMessage(new TaskMessage("Relay", $"{kind} usage: {usage}"));
             _current = null;

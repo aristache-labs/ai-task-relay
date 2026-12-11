@@ -14,7 +14,7 @@ internal sealed record LiveChatContext(
 /// <summary>One provider turn. ProviderSession is the id the next turn of the same provider resumes; ReportedModel comes only from this turn's connection.</summary>
 internal sealed record LiveChatAgent(
     IAgentAdapter Adapter, Func<Task?> Completion, Func<Task<bool>> Interrupt, Func<string?> ProviderSession, Func<string?> ReportedModel,
-    Func<string?>? Usage = null);
+    Func<string?>? Usage = null, Func<IReadOnlyList<UsageWindow>>? Limits = null);
 
 /// <summary>The provider side of Live chat. Listing models may start a short read-only provider connection; turns start only from a Send or a confirmed handoff.</summary>
 internal interface ILiveChatBackend

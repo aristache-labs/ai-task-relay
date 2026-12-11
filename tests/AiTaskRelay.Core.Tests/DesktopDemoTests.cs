@@ -99,6 +99,30 @@ public sealed class DesktopDemoTests
     }
 
     [AvaloniaFact]
+    public async Task ScrollingUpStopsFollowingAndJumpToLatestReturnsToTheEnd()
+    {
+        using var fixture = new AiTaskRelay.Harness.FixtureScenario();
+        var window = new DemoWindow(noSave: true, historyDirectory: Path.GetDirectoryName(fixture.HistoryPath)!);
+        window.SeedHistory(300);
+        window.Show();
+        try
+        {
+            var chat = Get<ListBox>(window, "ChatList");
+            var jump = Get<Button>(window, "JumpToLatest");
+            var viewer = chat.GetVisualDescendants().OfType<ScrollViewer>().First();
+            bool AtEnd() => viewer.Offset.Y + viewer.Viewport.Height >= viewer.Extent.Height - 80;
+            await Until(() => viewer.Extent.Height > viewer.Viewport.Height && AtEnd());
+            Assert.False(jump.IsVisible);
+
+            viewer.Offset = new Vector(0, viewer.Offset.Y - 2000);
+            await Until(() => jump.IsVisible);
+            Click(jump);
+            await Until(() => AtEnd() && !jump.IsVisible);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task TypesAndScrollsDuringStreamingThenStopsAndHandsOffBothWays()
     {
         using var fixture = new AiTaskRelay.Harness.FixtureScenario();

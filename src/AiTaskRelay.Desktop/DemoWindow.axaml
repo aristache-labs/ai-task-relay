@@ -324,6 +324,15 @@
       <DockPanel>
         <Border DockPanel.Dock="Bottom" BorderBrush="#22272C" BorderThickness="0,1,0,0" Padding="8,6,8,12">
           <StackPanel Spacing="5">
+            <Panel IsVisible="{Binding IsVisible, ElementName=RailDetails}">
+              <Border x:Name="UsageCard" IsVisible="False" Margin="4,0,4,4" Padding="9,7" CornerRadius="8" Background="#171B1F"
+                      BorderBrush="#22272C" BorderThickness="1" AutomationProperties.Name="Plan usage">
+                <StackPanel Spacing="5">
+                  <TextBlock Text="USAGE" Classes="label" />
+                  <StackPanel x:Name="UsageRows" Spacing="5" />
+                </StackPanel>
+              </Border>
+            </Panel>
             <Button x:Name="SettingsButton" HorizontalAlignment="Stretch" Click="OpenSettings" AutomationProperties.Name="Settings"
                     BorderThickness="0" Padding="7,5">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -580,6 +589,9 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </local:TranscriptListBox>
+        <Button x:Name="JumpToLatest" Grid.Row="0" IsVisible="False" Click="JumpToLatestClicked"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10" Padding="12,5" CornerRadius="14"
+                Content="↓  Jump to latest" AutomationProperties.Name="Jump to the latest message" ToolTip.Tip="Scroll to the end and follow new output" />
         <Grid Grid.Row="1">
           <Border x:Name="ActivityCard" Classes="card" Padding="12,7" Margin="0,6,0,8">
             <StackPanel Spacing="3">
@@ -860,6 +872,27 @@
                 </Border>
                 <CheckBox x:Name="ShowTurnStats" IsChecked="False" IsCheckedChanged="TurnStatsChanged"
                           Content="Show each turn's model and token usage in the chat" />
+                <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsVisible, ElementName=BringToFrontOnApproval}">
+                  <TextBlock Text="Show plan usage in the sidebar" VerticalAlignment="Center" />
+                  <ComboBox x:Name="UsageViewSetting" SelectedIndex="0" SelectionChanged="UsageViewChanged" AutomationProperties.Name="Show plan usage in the sidebar">
+                    <ComboBoxItem Content="Both agents" />
+                    <ComboBoxItem Content="Active agent" />
+                    <ComboBoxItem Content="Off" />
+                  </ComboBox>
+                </StackPanel>
+                <CheckBox x:Name="AutoSwitchOnQuota" IsChecked="False" IsVisible="{Binding IsVisible, ElementName=BringToFrontOnApproval}" IsCheckedChanged="AutoSwitchChanged"
+                          Content="Switch to the other agent automatically when one runs low or reaches its usage limit" />
+                <StackPanel Spacing="6" Margin="28,0,0,0" IsVisible="{Binding IsChecked, ElementName=AutoSwitchOnQuota}">
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="Before each message, Relay switches if a plan window has this reserve or less left, or than 1.5× a typical recent turn (at most 10%), whichever is larger. A limit reached mid-turn switches after a 10 s countdown. At most once per message." />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="Keep in 5-hour window (%)" VerticalAlignment="Center" Width="200" />
+                    <NumericUpDown x:Name="FiveHourReserve" Minimum="0" Maximum="99" Increment="1" Value="5" FormatString="0" Width="120" ValueChanged="ReserveChanged" AutomationProperties.Name="5-hour reserve percent" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="Keep in weekly window (%)" VerticalAlignment="Center" Width="200" />
+                    <NumericUpDown x:Name="WeeklyReserve" Minimum="0" Maximum="99" Increment="1" Value="3" FormatString="0" Width="120" ValueChanged="ReserveChanged" AutomationProperties.Name="Weekly reserve percent" />
+                  </StackPanel>
+                </StackPanel>
                 <CheckBox x:Name="BringToFrontOnApproval" IsChecked="True" IsVisible="False"
                           Content="Bring Relay to the front when an agent asks for approval" />
                 <StackPanel x:Name="AgentStatusPanel" Spacing="8" IsVisible="False">
@@ -896,7 +929,7 @@
                 <Border x:Name="HandoffDefaults" Classes="card">
                   <StackPanel Spacing="1">
                     <TextBlock Text="Shared at handoff" FontWeight="SemiBold" />
-                    <TextBlock Text="Defaults for the review. You always confirm before the handoff." Classes="muted" TextWrapping="Wrap" Margin="0,2,0,4" />
+                    <TextBlock Text="Defaults for the review and for automatic switches." Classes="muted" TextWrapping="Wrap" Margin="0,2,0,4" />
                     <CheckBox Content="Original request" IsChecked="{Binding IsChecked, ElementName=ShareRequest, Mode=TwoWay}" />
                     <CheckBox Content="Last reply (findings)" IsChecked="{Binding IsChecked, ElementName=ShareFindings, Mode=TwoWay}" />
                     <CheckBox Content="Changed files" IsChecked="{Binding IsChecked, ElementName=ShareFiles, Mode=TwoWay}" />

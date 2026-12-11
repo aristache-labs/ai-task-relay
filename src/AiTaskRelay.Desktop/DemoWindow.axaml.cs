@@ -251,7 +251,7 @@ public sealed partial class DemoWindow : Window
         if (Chat?.Snapshot is { } snapshot)
             ShowLive(snapshot, follow: false);
         if (_chat.Count > 0)
-            ScrollToMessage(_chat[^1]);
+            ScrollToLatest();
     }
 
     private void ShowLive(ChatSnapshot snapshot, bool follow = true)
@@ -275,16 +275,11 @@ public sealed partial class DemoWindow : Window
             _chat.Add(line!);
         _live = line;
         if (followReply)
-            ScrollToMessage(line!);
+            ScrollToLatest();
     }
 
-    // Let virtualized items be measured before bringing the tail into view.
-    private void ScrollToMessage(ChatLine line) =>
-        Dispatcher.UIThread.Post(() => ChatList.ScrollIntoView(line), DispatcherPriority.Background);
-
-    // Follow the stream only when the reader is already at the end, so scrolling up to read is not undone.
-    private bool NearBottom() => ChatList.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is not { } viewer ||
-        viewer.Offset.Y + viewer.Viewport.Height >= viewer.Extent.Height - 80;
+    // Follow the stream only while the reader is following, so scrolling up to read is not undone.
+    private bool NearBottom() => ChatViewer is null || _followTail;
 
     private async Task InitializeLive()
     {
@@ -783,6 +778,7 @@ public sealed partial class DemoWindow : Window
     {
         if (args.Source is not Avalonia.Controls.Primitives.ToggleButton { IsChecked: true } toggle || toggle.Parent is not Control opened)
             return;
+        _followTail = false; // the reader is looking at this step; growing it must not pull the view to the end
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (ChatList.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is not { } viewer ||
@@ -1011,7 +1007,7 @@ public sealed partial class DemoWindow : Window
         var follow = NearBottom();
         var visible = AppendVisibleLine(line);
         if (follow)
-            ScrollToMessage(_live ?? visible);
+            ScrollToLatest();
     }
 
     private ChatLine AppendVisibleLine(ChatLine line)

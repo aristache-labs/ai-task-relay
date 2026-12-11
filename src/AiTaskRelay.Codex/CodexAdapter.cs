@@ -107,6 +107,8 @@ public sealed class CodexAdapter(
 
     private string? TokensUsed { get; set; }
     private string? PlanLimits { get; set; }
+    /// <summary>The plan's usage windows from the last account/rateLimits/updated on this connection; empty until one arrives.</summary>
+    public IReadOnlyList<UsageWindow> Limits { get; private set; } = [];
     /// <summary>The thread this connection used; a later chat turn resumes it.</summary>
     public string? ThreadId { get; private set; }
     private static readonly string[] TextOnlyItems = ["userMessage", "agentMessage", "reasoning"];
@@ -333,7 +335,11 @@ public sealed class CodexAdapter(
                     if (method == "thread/tokenUsage/updated" && Text(parameters, "turnId") == turnId && parameters.TryGetProperty("tokenUsage", out var tokens))
                         TokensUsed = CodexRoute.DescribeTokens(tokens) ?? TokensUsed;
                     if (method == "account/rateLimits/updated")
+                    {
                         PlanLimits = CodexRoute.DescribeLimits(parameters) ?? PlanLimits;
+                        if (CodexRoute.Windows(parameters) is { Count: > 0 } windows)
+                            Limits = windows;
+                    }
                     if (method == "error" && Text(parameters, "turnId") == turnId)
                         failure = Classify(parameters.GetProperty("error"), parameters.TryGetProperty("willRetry", out var retry) && retry.ValueKind == JsonValueKind.True);
                     if (method != "turn/completed" || Text(parameters.GetProperty("turn"), "id") != turnId)

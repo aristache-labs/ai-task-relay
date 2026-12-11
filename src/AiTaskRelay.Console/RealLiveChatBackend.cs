@@ -84,7 +84,7 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
                 ? new CodexEditReview(worktree, context.Approve).ReviewAsync
                 : null,
         };
-        return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.ThreadId, () => adapter.ReportedModel, () => adapter.Usage);
+        return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.ThreadId, () => adapter.ReportedModel, () => adapter.Usage, () => adapter.Limits);
     }
 
     private static LiveChatAgent Claude(AgentStatus status, RequestedSettings settings, string? resume, LiveChatContext context)
@@ -106,7 +106,7 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
                 if (frame.StartsWith("usage=", StringComparison.Ordinal))
                     usage = frame["usage=".Length..] + ".";
             }) { Activity = context.Activity };
-        return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.SessionId, () => reported, () => usage);
+        return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.SessionId, () => reported, () => usage, () => adapter.Limits);
     }
 
     private static string CodexDetail(JsonElement parameters) =>
