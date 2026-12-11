@@ -34,6 +34,20 @@ public sealed class PlainFolderTests : IDisposable
     }
 
     [Fact]
+    public void TheProjectsListHasEveryProjectWithChatsWhoseFolderStillExists()
+    {
+        var chats = Path.Combine(_root.FullName, "chats-projects");
+        var first = Directory.CreateDirectory(Path.Combine(_root.FullName, "first")).FullName;
+        var second = Directory.CreateDirectory(Path.Combine(_root.FullName, "second")).FullName;
+        ChatHistory.Start(chats, first, GitWorktree.OpenPlainFolder(first, Path.Combine(_root.FullName, "h1")), new PlainKey());
+        ChatHistory.Start(chats, second, GitWorktree.OpenPlainFolder(second, Path.Combine(_root.FullName, "h2")), new PlainKey());
+
+        Assert.Equal([first, second], ChatHistory.Projects(chats).Order(StringComparer.Ordinal));
+        Directory.Delete(second, recursive: true);
+        Assert.Equal([first], ChatHistory.Projects(chats));
+    }
+
+    [Fact]
     public void ASavedChatReopensInItsWorktreeAndDeletingStartsAnEmptyOne()
     {
         var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "saved")).FullName;

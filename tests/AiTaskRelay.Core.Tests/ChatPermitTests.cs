@@ -138,4 +138,25 @@ public sealed class ChatPermitTests : IDisposable
         Assert.Empty(git.Run("status", "--porcelain").Trim());
         git.Run("worktree", "remove", "--force", linked.Path);
     }
+
+    [Fact]
+    public void RemovingALinkedWorktreeDropsItAndItsRelayBranchButNeverTheMainCheckout()
+    {
+        var repo = Directory.CreateDirectory(Path.Combine(_dir.FullName, "repo-remove")).FullName;
+        var git = new GitWorktree(repo);
+        git.Run("init", "-q", "-b", "main");
+        File.WriteAllText(Path.Combine(repo, "a.txt"), "a");
+        git.Run("add", "a.txt");
+        git.Run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "init");
+        var linked = GitWorktree.CreateLinked(repo, Path.Combine(_dir.FullName, "worktrees-remove"));
+        var branch = linked.Run("branch", "--show-current").Trim();
+        File.WriteAllText(Path.Combine(linked.Path, "a.txt"), "changed by the chat");
+
+        Assert.Null(GitWorktree.RemoveLinked(repo, git));
+        Assert.Null(GitWorktree.RemoveLinked(repo, linked));
+
+        Assert.False(Directory.Exists(linked.Path));
+        Assert.Empty(git.Run("branch", "--list", branch).Trim());
+        Assert.Equal("a", File.ReadAllText(Path.Combine(repo, "a.txt")));
+    }
 }

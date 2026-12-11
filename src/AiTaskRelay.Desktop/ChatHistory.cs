@@ -43,6 +43,7 @@ internal sealed class ChatHistory
             return null;
         var history = new ChatHistory(folder, repository, pointer.ChatId, protector ?? new CurrentUserKeyProtector());
         history.Remember(pointer);
+        MarkProject(folder, repository);
         return (history, new GitWorktree(pointer.WorktreePath, pointer.PrivateGitDirectory));
     }
 
@@ -53,7 +54,37 @@ internal sealed class ChatHistory
         Directory.CreateDirectory(folder);
         var history = new ChatHistory(folder, repository, Guid.NewGuid().ToString("N"), protector ?? new CurrentUserKeyProtector());
         history.Remember(new Pointer(history.ChatId, worktree.Path, worktree.PrivateGitDirectory));
+        MarkProject(folder, repository);
         return history;
+    }
+
+    private const string ProjectFile = "project.txt";
+
+    // The folder name is a hash of the path, so the path itself is kept beside the chats for the projects list.
+    private static void MarkProject(string folder, string repository)
+    {
+        try { File.WriteAllText(Path.Combine(folder, ProjectFile), repository); }
+        catch (IOException) { }
+    }
+
+    /// <summary>Every project that has chats here, most recently used first; projects whose folder is gone are left out.</summary>
+    internal static IReadOnlyList<string> Projects(string root)
+    {
+        if (!Directory.Exists(root))
+            return [];
+        var projects = new List<(string Path, DateTime Used)>();
+        foreach (var folder in Directory.EnumerateDirectories(root))
+        {
+            var file = Path.Combine(folder, ProjectFile);
+            var current = Path.Combine(folder, Current);
+            try
+            {
+                if (File.Exists(file) && File.ReadAllText(file).Trim() is { Length: > 0 } path && Directory.Exists(path))
+                    projects.Add((path, File.GetLastWriteTimeUtc(File.Exists(current) ? current : file)));
+            }
+            catch (IOException) { }
+        }
+        return [.. projects.OrderByDescending(project => project.Used).Select(project => project.Path)];
     }
 
     /// <summary>The project's chats that have at least one message, newest first. A chat that cannot be read is left out.</summary>
@@ -84,6 +115,14 @@ internal sealed class ChatHistory
     {
         Store.Delete();
         File.Delete(Path.Combine(_folder, ChatId + ".json"));
+    }
+
+    /// <summary>Deletes this conversation and, for a repository chat, its linked worktree and relay/ branch. Returns a note if any is kept.</summary>
+    internal string? DeleteWithWorktree(GitWorktree worktree)
+    {
+        Delete();
+        try { return GitWorktree.RemoveLinked(Repository, worktree); }
+        catch (IOException error) { return $"The chat was deleted, but its worktree could not be removed: {error.Message}"; }
     }
 
     /// <summary>Deletes this conversation, then returns a new empty chat for the same worktree.</summary>

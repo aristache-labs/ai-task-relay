@@ -122,6 +122,29 @@ public sealed class GitWorktree(string path, string? privateGitDirectory = null)
     }
 
     /// <summary>
+    /// Removes a linked worktree of <paramref name="repository"/> (never its main checkout or a plain folder), changes and all,
+    /// then its relay/ branch unless the branch has commits the repository's HEAD lacks. Returns a note when the branch is kept.
+    /// </summary>
+    public static string? RemoveLinked(string repository, GitWorktree worktree)
+    {
+        if (worktree.PrivateGitDirectory is not null)
+            return null;
+        var main = new GitWorktree(new GitWorktree(repository).Run("rev-parse", "--show-toplevel").Trim());
+        static string Normal(string path) => System.IO.Path.GetFullPath(path).TrimEnd('\\', '/').ToUpperInvariant();
+        var linked = main.Run("worktree", "list", "--porcelain").Split('\n')
+            .Where(line => line.StartsWith("worktree ", StringComparison.Ordinal)).Select(line => Normal(line[9..].Trim())).Skip(1);
+        if (!linked.Contains(Normal(worktree.Path)))
+            return null;
+        var branch = worktree.Run("rev-parse", "--abbrev-ref", "HEAD").Trim();
+        main.Run("worktree", "remove", "--force", worktree.Path);
+        if (!branch.StartsWith("relay/", StringComparison.Ordinal))
+            return null;
+        try { main.Run("branch", "-d", branch); }
+        catch (IOException) { return $"Kept the branch {branch}: it has commits that are not in your checkout."; }
+        return null;
+    }
+
+    /// <summary>
     /// A tree object of the whole working tree as it is now, untracked files included and ignored ones not, written through a
     /// throwaway index so the real index is never touched.
     /// </summary>

@@ -2,6 +2,7 @@ using AiTaskRelay.Core;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 
 namespace AiTaskRelay.Desktop;
 
@@ -329,6 +330,25 @@ public sealed partial class DemoWindow
     {
         if (_chatHistory is not { } history || _chatWorktree is not { } worktree)
             return;
+        if (worktree.PrivateGitDirectory is null && _chatsRoot is { } chatsRoot)
+        {
+            // A repository chat owns its linked worktree: move to a fresh one, then remove the old one with the chat.
+            if (chat.Snapshot.Busy || _writerHeld)
+            {
+                await Add("Relay", "Stop the running turn before deleting the chat.");
+                return;
+            }
+            var repository = history.Repository;
+            var fresh = await Task.Run(() => GitWorktree.CreateLinked(repository, Path.Combine(Path.GetDirectoryName(chatsRoot)!, "worktrees")));
+            await OpenChat(ChatHistory.Start(chatsRoot, repository, fresh), fresh);
+            var note = await Task.Run(() => history.DeleteWithWorktree(worktree));
+            await RefreshPastChats();
+            if (note is not null)
+                await Add("Relay", note);
+            ActivityLabel.Text = "CHAT DELETED";
+            ActivityText.Text = "The conversation, its worktree and its branch were removed.";
+            return;
+        }
         var next = await Task.Run(() => history.DeleteAndStartOver(worktree));
         if (!chat.StartOver(next.Store))
         {
@@ -353,7 +373,8 @@ public sealed partial class DemoWindow
         QuotaNotice.IsVisible = quota && _record!.RunId != _dismissedQuotaRun && !PreviewCard.IsVisible;
         ActivityCard.IsVisible = !quota && !snapshot.Busy &&
             !snapshot.Status.EndsWith(" finished. Send a follow-up or switch agent.", StringComparison.Ordinal) &&
-            !snapshot.Status.EndsWith(" stopped. Send a follow-up or switch agent.", StringComparison.Ordinal);
+            !snapshot.Status.EndsWith(" stopped. Send a follow-up or switch agent.", StringComparison.Ordinal);        FailedTurnActions.IsVisible = ActivityCard.IsVisible && snapshot.Status.Contains(" ended as ", StringComparison.Ordinal);
+
         if (QuotaNotice.IsVisible)
         {
             QuotaTitle.Text = $"{snapshot.Active} reached its usage limit";
@@ -454,19 +475,90 @@ public sealed partial class DemoWindow
         var all = await Task.Run(() => ChatHistory.List(root, current.Repository));
         RailTaskTitle.Text = all.FirstOrDefault(entry => entry.ChatId == current.ChatId)?.Title ?? "New chat";
         PastChats.ItemsSource = all.Where(entry => entry.ChatId != current.ChatId).ToList();
+        var others = (await Task.Run(() => ChatHistory.Projects(root)))
+            .Where(path => !string.Equals(path, current.Repository, StringComparison.OrdinalIgnoreCase))
+            .Select(path => new ProjectEntry(path, Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar)))).ToList();
+        OtherProjects.ItemsSource = others;
+        OtherProjectsSection.IsVisible = others.Count > 0;
     }
 
-    private void NewChat(object? sender, RoutedEventArgs args) => RunAction(async () =>
+    public sealed record ProjectEntry(string Path, string Name);
+
+    /// <summary>Switches to another project: its last chat if it still opens, otherwise a new chat there.</summary>
+    private void OpenProject(object? sender, RoutedEventArgs args) => RunAction(async () =>
     {
-        if (_chatHistory is not { } current || _chatsRoot is not { } root || _chatWorktree is not { } worktree || !CanLeaveChat())
+        if ((sender as Control)?.DataContext is not ProjectEntry project || _chatsRoot is not { } root || !CanLeaveChat())
             return;
-        var repository = current.Repository;
-        // A repository gets a fresh linked worktree per chat; a plain folder is edited in place, so its chats share it.
-        var next = await Task.Run(() => worktree.PrivateGitDirectory is null
-            ? GitWorktree.CreateLinked(repository, Path.Combine(Path.GetDirectoryName(root)!, "worktrees"))
-            : worktree);
-        await OpenChat(ChatHistory.Start(root, repository, next), next);
+        if (await Task.Run(() => ChatHistory.Open(root, project.Path)) is var (history, worktree))
+            await OpenChat(history, worktree);
+        else
+            await StartChatIn(project.Path);
     });
+
+    private string? LastUserMessage() => Chat?.Record.Messages.LastOrDefault(message => message.IsUser)?.Text;
+
+    private void RetryLastMessage(object? sender, RoutedEventArgs args)
+    {
+        if (Chat is { } chat && LastUserMessage() is { Length: > 0 } text)
+            SendChat(chat, text);
+    }
+
+    private void EditLastMessage(object? sender, RoutedEventArgs args)
+    {
+        if (LastUserMessage() is not { Length: > 0 } text)
+            return;
+        Composer.Text = text;
+        Composer.CaretIndex = text.Length;
+        Composer.Focus();
+    }
+
+    private void NewChat(object? sender, RoutedEventArgs args)
+    {
+        if (sender is not Control button || _chatHistory is not { } current)
+            return;
+        var menu = new ContextMenu();
+        var here = new MenuItem { Header = $"New chat in {Path.GetFileName(current.Repository.TrimEnd(Path.DirectorySeparatorChar))}" };
+        here.Click += (_, _) => RunAction(() => StartChatIn(current.Repository));
+        menu.Items.Add(PickProject("New project…", "Choose or create the folder to work in"));
+        menu.Items.Add(PickProject("Import project…", "Choose an existing project or repository"));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(here);
+        menu.Open(button);
+    }
+
+    private MenuItem PickProject(string header, string title)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += (_, _) => RunAction(async () =>
+        {
+            var picked = await StorageProvider.OpenFolderPickerAsync(new() { Title = title, AllowMultiple = false });
+            if (picked is [var folder] && folder.TryGetLocalPath() is { } path)
+                await StartChatIn(path);
+        });
+        return item;
+    }
+
+    /// <summary>A new chat in <paramref name="project"/>: a fresh linked worktree for a Git repository, the folder itself otherwise.</summary>
+    private async Task StartChatIn(string project)
+    {
+        if (_chatsRoot is not { } root || _chatWorktree is not { } open || !CanLeaveChat())
+            return;
+        var data = Path.GetDirectoryName(root)!;
+        GitWorktree next;
+        try
+        {
+            next = await Task.Run(() =>
+                string.Equals(project, _chatHistory?.Repository, StringComparison.OrdinalIgnoreCase) && open.PrivateGitDirectory is not null ? open
+                : GitWorktree.IsRepository(project) ? GitWorktree.CreateLinked(project, Path.Combine(data, "worktrees"))
+                : GitWorktree.OpenPlainFolder(project, Path.Combine(data, "folder-history")));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            await Add("Relay", $"Could not open {project}: {error.Message}");
+            return;
+        }
+        await OpenChat(ChatHistory.Start(root, project, next), next);
+    }
 
     private void OpenPastChat(object? sender, RoutedEventArgs args) => RunAction(async () =>
     {
@@ -484,16 +576,21 @@ public sealed partial class DemoWindow
     {
         if ((sender as Control)?.DataContext is not ChatEntry entry || (sender as MenuItem)?.Parent is not ContextMenu { PlacementTarget: Control row })
             return;
-        ConfirmDelete(row, entry.Title, async () =>
+        ConfirmDelete(row, entry.Title, Linked, async () =>
         {
-            if (_chatHistory is { } current && _chatsRoot is { } root)
-                await Task.Run(() =>
+            var openPath = _chatWorktree?.Path;
+            if (_chatHistory is { } current && _chatsRoot is { } root && await Task.Run(() =>
                 {
-                    if (ChatHistory.Open(root, current.Repository, chatId: entry.ChatId) is var (history, _))
-                        history.Delete();
+                    string? note = null;
+                    if (ChatHistory.Open(root, current.Repository, chatId: entry.ChatId) is var (history, worktree))
+                        // Never remove the worktree the open chat is using.
+                        note = string.Equals(worktree.Path, openPath, StringComparison.OrdinalIgnoreCase)
+                            ? Run(history.Delete) : history.DeleteWithWorktree(worktree);
                     // Opening it to delete made it the one to reopen; the open chat stays that.
                     ChatHistory.Open(root, current.Repository, chatId: current.ChatId);
-                });
+                    return note;
+                }) is { } kept)
+                    await Add("Relay", kept);
             await RefreshPastChats();
         });
     }
@@ -502,10 +599,14 @@ public sealed partial class DemoWindow
     {
         if (_chatHistory is null || Chat is not { } chat)
             return;
-        ConfirmDelete(RailTask, RailTaskTitle.Text ?? "this chat", () => DeleteChat(chat));
+        ConfirmDelete(RailTask, RailTaskTitle.Text ?? "this chat", Linked, () => DeleteChat(chat));
     }
 
-    private void ConfirmDelete(Control anchor, string title, Func<Task> delete)
+    private bool Linked => _chatWorktree?.PrivateGitDirectory is null;
+
+    private static string? Run(Action action) { action(); return null; }
+
+    private void ConfirmDelete(Control anchor, string title, bool linked, Func<Task> delete)
     {
         var flyout = new Flyout { Placement = PlacementMode.Right };
         var cancel = new Button { Content = "Cancel" };
@@ -521,7 +622,7 @@ public sealed partial class DemoWindow
             Spacing = 8, MaxWidth = 300,
             Children =
             {
-                new TextBlock { Text = $"Delete \"{title}\" and its recovery copy? Its worktree files are kept.", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                new TextBlock { Text = linked ? $"Delete \"{title}\"? Its worktree and relay branch are removed too, with any changes in them." : $"Delete \"{title}\" and its recovery copy? The folder's files are kept.", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                 new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Children = { cancel, confirm } },
             },
         };

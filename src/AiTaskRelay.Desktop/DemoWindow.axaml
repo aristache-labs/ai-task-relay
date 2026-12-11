@@ -347,8 +347,8 @@
                      ToolTip.Tip="Ctrl+K" TextChanged="FilterTasks" MinHeight="30" FontSize="12"
                      Background="#181C20" BorderBrush="#262B31" />
             <DockPanel Margin="6,4,0,0">
-              <Button x:Name="NewChatButton" DockPanel.Dock="Right" Content="+ New chat" IsVisible="False" Click="NewChat"
-                      Background="Transparent" Foreground="#AEB6BF" FontSize="11" Padding="6,1" ToolTip.Tip="Start a new chat in this project" />
+              <Button x:Name="NewChatButton" DockPanel.Dock="Right" Content="+ Project" IsVisible="False" Click="NewChat"
+                      Background="Transparent" Foreground="#AEB6BF" FontSize="11" Padding="6,1" ToolTip.Tip="New project, import a project, or a new chat here" />
               <TextBlock x:Name="ProjectName" Text="relay-fixture" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </DockPanel>
             <Button x:Name="RailTask" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="ReturnToTask"
@@ -382,7 +382,19 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock x:Name="RailAgent" IsVisible="False" />
+            <StackPanel x:Name="OtherProjectsSection" IsVisible="False" Spacing="2" Margin="0,8,0,0">
+              <TextBlock Text="OTHER PROJECTS" Classes="label" Margin="6,0,0,2" />
+              <ItemsControl x:Name="OtherProjects">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Padding="9,4"
+                            Click="OpenProject" ToolTip.Tip="{Binding Path}" AutomationProperties.Name="{Binding Name}">
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="#AEB6BF" FontWeight="SemiBold" />
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>            <TextBlock x:Name="RailAgent" IsVisible="False" />
             <TextBlock x:Name="SidebarNote" Classes="label" FontWeight="Normal" Margin="6,0"
                        Text="Local fixture · simulated agents" TextWrapping="Wrap" />
           </StackPanel>
@@ -574,6 +586,10 @@
               <TextBlock x:Name="ActivityLabel" Classes="label" />
               <TextBlock x:Name="ActivityText" TextWrapping="Wrap" Classes="muted" MinHeight="19"/>
               <Button x:Name="RecheckButton" Content="Recheck writer" IsVisible="False" Click="RecheckWriter" />
+              <StackPanel x:Name="FailedTurnActions" Orientation="Horizontal" Spacing="6" Margin="0,4,0,0" IsVisible="False">
+                <Button Content="↻  Retry" Click="RetryLastMessage" AutomationProperties.Name="Send the last message again" ToolTip.Tip="Send the last message again" />
+                <Button Content="✎  Edit message" Click="EditLastMessage" AutomationProperties.Name="Edit the last message" ToolTip.Tip="Put the last message back in the box to change it" />
+              </StackPanel>
             </StackPanel>
           </Border>
           <Border x:Name="QuotaNotice" Classes="card" Margin="0,6,0,8" IsVisible="False"
