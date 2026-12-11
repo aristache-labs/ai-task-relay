@@ -51,6 +51,7 @@
         <StackPanel DockPanel.Dock="Bottom" Spacing="7" Margin="4,0">
           <TextBlock x:Name="HistoryStatus" Classes="muted" TextWrapping="Wrap" />
           <TextBlock x:Name="SidebarNote" Classes="muted" FontSize="11" Text="Local fixture · simulated agents" />
+          <Button x:Name="SettingsButton" Content="Settings" Click="OpenSettings" />
           <Button x:Name="NoSaveButton" Content="New no-save task" Click="NewNoSave" />
           <Button x:Name="NewSavedButton" Content="Open saved demo" Click="OpenSaved" IsVisible="False" />
           <Button x:Name="DeleteHistoryButton" Content="Delete Relay history…" Click="AskDeleteHistory" />
@@ -191,5 +192,20 @@
         </ScrollViewer>
       </Border>
     </Grid>
+    <Border x:Name="SettingsCard" Grid.Row="1" Grid.Column="1" Classes="card" Margin="24" IsVisible="False"
+            Background="#15191C" ZIndex="10" KeyDown="SettingsKeyDown">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+          <Button x:Name="CloseSettingsButton" DockPanel.Dock="Right" Content="Close" Click="CloseSettings" />
+          <TextBlock Text="Settings" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </DockPanel>
+        <TabControl x:Name="SettingsTabs">
+          <TabItem Header="General"><TextBlock x:Name="SettingsGeneral" TextWrapping="Wrap" LineHeight="20" Margin="0,10" /></TabItem>
+          <TabItem Header="Agents"><TextBlock x:Name="SettingsAgents" TextWrapping="Wrap" LineHeight="20" Margin="0,10" /></TabItem>
+          <TabItem Header="Privacy"><TextBlock x:Name="SettingsPrivacy" TextWrapping="Wrap" LineHeight="20" Margin="0,10" /></TabItem>
+          <TabItem Header="Keyboard"><TextBlock x:Name="SettingsKeyboard" TextWrapping="Wrap" LineHeight="20" Margin="0,10" FontFamily="Consolas" /></TabItem>
+        </TabControl>
+      </DockPanel>
+    </Border>
   </Grid>
 </Window>

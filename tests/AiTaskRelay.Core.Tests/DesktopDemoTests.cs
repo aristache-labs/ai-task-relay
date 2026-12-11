@@ -201,6 +201,39 @@ public sealed class DesktopDemoTests
     }
 
     [AvaloniaFact]
+    public async Task SettingsShowsAllFourSectionsAndClosesWithEscape()
+    {
+        using var fixture = new AiTaskRelay.Harness.FixtureScenario();
+        var window = new DemoWindow(noSave: true, historyDirectory: Path.GetDirectoryName(fixture.HistoryPath)!);
+        window.Show();
+        try
+        {
+            await Until(() => Get<Button>(window, "StopButton").IsEnabled);
+            Click(Get<Button>(window, "SettingsButton"));
+            var card = Get<Border>(window, "SettingsCard");
+            Assert.True(card.IsVisible);
+            Assert.Equal(["General", "Agents", "Privacy", "Keyboard"],
+                Get<TabControl>(window, "SettingsTabs").Items.Cast<TabItem>().Select(tab => (string)tab.Header!));
+            Assert.Contains("No-save", Get<TextBlock>(window, "SettingsGeneral").Text);
+            var agents = Get<TextBlock>(window, "SettingsAgents").Text!;
+            Assert.Contains("Codex · simulated\nRequested gpt-6.1-sol / low", agents);
+            Assert.Contains("Claude · simulated\nRequested claude-haiku-5-5 / low", agents);
+            Assert.Contains("DPAPI", Get<TextBlock>(window, "SettingsPrivacy").Text);
+            Assert.Contains("Esc", Get<TextBlock>(window, "SettingsKeyboard").Text);
+
+            card.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Assert.False(card.IsVisible);
+        }
+        finally
+        {
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+            window.Close();
+            await Until(() => closed);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task ChangingDemoSettingsRevokesTheOriginalApprovalEvenAfterReverting()
     {
         using var session = new DemoSession(new MemoryTaskStore(), null);

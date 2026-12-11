@@ -498,6 +498,44 @@ public sealed partial class DemoWindow : Window
     }
 
     private void ToggleChanges(object? sender, RoutedEventArgs args) => ChangesPanel.IsVisible = !ChangesPanel.IsVisible;
+
+    private void OpenSettings(object? sender, RoutedEventArgs args)
+    {
+        // Read-only summary: every value shown here is changed where it already lives (handoff preview, rail buttons).
+        SettingsGeneral.Text = (Live is null ? "Mode: Demo · simulated agents on a local fixture" : "Mode: Live") +
+            $"\nHistory: {(_noSave ? "No-save · kept in memory only" : "Saved · encrypted local history")}";
+        SettingsAgents.Text = string.Join("\n\n", new[] { AgentKind.Codex, AgentKind.Claude }.Select(kind =>
+        {
+            if (Live is { } live)
+                return $"{kind}\n{live.Requested(kind).Describe(kind)}";
+            if (_session is DemoSession demo)
+            {
+                var selection = demo.Selection(kind);
+                return $"{kind} · simulated\nRequested {selection.Model} / {selection.Effort}. Change it in the handoff preview.";
+            }
+            return $"{kind}\nNo session.";
+        })) + "\n\nRequested effort is not proof of effective effort; session-reported values appear in Changes & Checks.";
+        SettingsPrivacy.Text = "Saved history is always encrypted with Windows CurrentUser DPAPI; there is no unencrypted mode.\n" +
+            "No-save tasks write no Relay history files.\n" +
+            "Use \"Delete Relay history…\" in the sidebar to remove the saved conversation and its recovery copies. Worktree files stay in place.";
+        SettingsKeyboard.Text = "Enter          Send message\nShift+Enter    New line\nTab            Move focus\nEsc            Close Settings";
+        SettingsCard.IsVisible = true;
+        CloseSettingsButton.Focus();
+    }
+
+    private void CloseSettings(object? sender, RoutedEventArgs args)
+    {
+        SettingsCard.IsVisible = false;
+        SettingsButton.Focus();
+    }
+
+    private void SettingsKeyDown(object? sender, KeyEventArgs args)
+    {
+        if (args.Key != Key.Escape)
+            return;
+        CloseSettings(sender, args);
+        args.Handled = true;
+    }
     private void Approve(object? sender, RoutedEventArgs args) => DecideApproval("Approved for the simulated run.");
     private void Deny(object? sender, RoutedEventArgs args) => DecideApproval("Denied for the simulated run.");
 
