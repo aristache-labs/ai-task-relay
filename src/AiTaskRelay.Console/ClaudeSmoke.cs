@@ -59,7 +59,7 @@ internal static class ClaudeSmoke
         .Where(pair => !string.IsNullOrEmpty(pair.value)).ToDictionary(pair => pair.name, pair => pair.value!, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The reviewed pre-launch checks. Read-only; sends no prompt. Returns null, after printing why, when anything blocks.</summary>
-    internal static async Task<ClaudeReady?> PreflightAsync(string executablePath, Dictionary<string, string> env)
+    internal static async Task<ClaudeReady?> PreflightAsync(string executablePath, Dictionary<string, string> env, IReadOnlyList<string>? pinnedArguments = null)
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         // 1. Pinned version.
@@ -70,7 +70,8 @@ internal static class ClaudeSmoke
 
         // 2. The isolation controls exist in this binary's help.
         var help = await Tool(executablePath, ["--help"], env);
-        var missing = RequiredHelpFlags.Where(flag => !help.Output.Contains(flag, StringComparison.Ordinal)).ToList();
+        var requiredFlags = pinnedArguments is null ? RequiredHelpFlags : [.. RequiredHelpFlags, "--model", "--effort"];
+        var missing = requiredFlags.Where(flag => !help.Output.Contains(flag, StringComparison.Ordinal)).ToList();
         if (!Check("isolation controls listed in --help", help.Exit == 0 && missing.Count == 0, missing.Count == 0 ? "all present" : $"missing: {string.Join(", ", missing)}"))
             return null;
 
@@ -101,7 +102,7 @@ internal static class ClaudeSmoke
             return StopNull("the login context is not a signed-in claude.ai subscription");
 
         var evidence = new ClaudeDiagnosticEvidence(LaunchGate.ClaudeDiagnosticVersion, true, method, false, false, false);
-        var arguments = ClaudeLaunchArguments.BuildDiagnostic();
+        var arguments = pinnedArguments ?? ClaudeLaunchArguments.BuildDiagnostic();
         var permit = LaunchGate.AuthorizeClaudeDiagnostic(executablePath, arguments, env, evidence);
         if (permit is null)
             return StopNull("the launch gate refused the diagnostic permit");

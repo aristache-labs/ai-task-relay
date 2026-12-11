@@ -10,9 +10,9 @@ namespace AiTaskRelay.Desktop;
 /// The reviewed Codex and Claude diagnostic launches, wired to the real adapters and launch gate. Constructing it runs nothing: processes
 /// start only from <see cref="CheckAsync"/> (Claude's read-only pre-checks) and from the adapters the session starts after a confirmation.
 /// </summary>
-internal sealed class RealLiveBackend : ILiveBackend
+internal sealed class RealLiveBackend(bool editVerify = false) : ILiveBackend
 {
-    private static readonly string[] CodexArguments = ["app-server", "--listen", "stdio://"];
+    internal static readonly string[] CodexArguments = ["app-server", "--listen", "stdio://"];
     private static readonly object ConsoleGate = new();
     private readonly string _profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiTaskRelay", "codex-profile");
     private readonly string _defaultHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
@@ -37,7 +37,7 @@ internal sealed class RealLiveBackend : ILiveBackend
     /// <summary>Codex: the model and effort Relay sends in its thread and turn requests. Claude: read from the diagnostic launch arguments, which pass neither.</summary>
     public RequestedSettings Requested(AgentKind kind) => kind == AgentKind.Codex
         ? new(LaunchGate.CodexDiagnosticModel, LaunchGate.CodexDiagnosticEffort)
-        : RequestedSettings.FromClaudeArguments(ClaudeLaunchArguments.BuildDiagnostic());
+        : RequestedSettings.FromClaudeArguments(editVerify ? EditVerifyCommand.ClaudeArguments : ClaudeLaunchArguments.BuildDiagnostic());
 
     public async Task<LiveCheck> CheckAsync(AgentKind kind)
     {
@@ -50,6 +50,9 @@ internal sealed class RealLiveBackend : ILiveBackend
                 : new(true, "the dedicated Codex profile is present");
         }
 
+        if (editVerify && EditVerifyCommand.ClaudePinBlock is { } block)
+            return new(false, block);
+
         var claude = ExecutableResolver.Validate(_claudePath);
         if (claude.Path is null)
             return new(false, claude.Error ?? "the Claude executable was not found");
@@ -60,7 +63,7 @@ internal sealed class RealLiveBackend : ILiveBackend
         {
             var previous = Console.Out;
             Console.SetOut(output);
-            try { ready = ClaudeSmoke.PreflightAsync(claude.Path, ClaudeSmoke.SanitizedEnvironment()).GetAwaiter().GetResult(); }
+            try { ready = ClaudeSmoke.PreflightAsync(claude.Path, ClaudeSmoke.SanitizedEnvironment(), editVerify ? EditVerifyCommand.ClaudeArguments : null).GetAwaiter().GetResult(); }
             finally { Console.SetOut(previous); }
         }
 

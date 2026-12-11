@@ -173,10 +173,10 @@ public sealed class CodexAdapter(
                     var parameters = frame.GetProperty("params");
                     if (frame.TryGetProperty("id", out var requestId))
                     {
+                        if (diag)
+                            await ToolObserved(method, threadId, turnId);
                         if (method is "item/commandExecution/requestApproval" or "item/fileChange/requestApproval")
                         {
-                            if (diag)
-                                await ToolObserved(method, threadId, turnId);
                             var accepted = !diag && Text(parameters, "threadId") == threadId && Text(parameters, "turnId") == turnId
                                 && (!parameters.TryGetProperty("networkApprovalContext", out var network) || network.ValueKind == JsonValueKind.Null)
                                 && (!parameters.TryGetProperty("availableDecisions", out var decisions) ||

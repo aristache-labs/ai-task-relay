@@ -40,9 +40,9 @@ internal static class EditProposal
 }
 
 /// <summary>
-/// Offline diagnostic: Claude proposes one edit, Relay applies it after human approval, and Codex interprets a snapshot Relay read from disk.
+/// Diagnostic: Claude proposes one edit, Relay applies it after human approval, and Codex interprets a snapshot Relay read from disk.
 /// Neither agent gets file tools. Relay verifies the file itself (the only change, unstaged, HEAD, index and the original checkout untouched).
-/// The provider side is an <see cref="ILiveBackend"/>; no real backend exists for this diagnostic, so it cannot launch a provider.
+/// The provider side is supplied by an <see cref="ILiveBackend"/>.
 /// </summary>
 internal sealed class EditVerifySession : IDisposable
 {
@@ -53,6 +53,7 @@ internal sealed class EditVerifySession : IDisposable
 
     private readonly object _gate = new();
     private readonly ILiveBackend _backend;
+    private readonly bool _requireExactModelReport;
     private readonly FixtureScenario _fixture;
     private readonly WindowsWriterLease _lease;
     private readonly TaskCoordinator _relay;
@@ -62,6 +63,7 @@ internal sealed class EditVerifySession : IDisposable
     private readonly string _baseSource;
     private readonly string _id = "RLY-" + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(4));
     private string? _writeFingerprint;
+    private HandoffPreview? _pendingPreview;
     private string? _expectedReply;
     private EditPhase _phase = EditPhase.AwaitingStart;
     private string _label = "EDIT AND VERIFY · NOT STARTED";
@@ -76,9 +78,10 @@ internal sealed class EditVerifySession : IDisposable
     private DateTime _claudeEmptyAt;
     private bool _disposed;
 
-    internal EditVerifySession(ILiveBackend backend)
+    internal EditVerifySession(ILiveBackend backend, bool requireExactModelReport = false)
     {
         _backend = backend;
+        _requireExactModelReport = requireExactModelReport;
         _fixture = new FixtureScenario();
         try
         {
@@ -171,7 +174,8 @@ internal sealed class EditVerifySession : IDisposable
             return null;
         }
 
-        return _relay.Preview(AgentKind.Codex);
+        lock (_gate)
+            return _pendingPreview = _relay.Preview(AgentKind.Codex);
     }
 
     internal void CancelPreview(Guid id)
@@ -180,12 +184,25 @@ internal sealed class EditVerifySession : IDisposable
         Set(EditPhase.ReadyForSwitch, "HANDOFF CANCELED", "Nothing was sent to Codex, and no Codex process was started.");
     }
 
+    internal void StopHandoff(HandoffPreview preview)
+    {
+        _relay.Cancel(preview.Id);
+        Stop("Snapshot approval denied or expired. Nothing was sent to Codex.");
+    }
+
     internal void BeginHandoff(HandoffPreview preview)
     {
         lock (_gate)
         {
             if (_phase != EditPhase.ReadyForSwitch)
                 return;
+            if (_pendingPreview != preview)
+            {
+                Stop("The approved payload differs from the active preview.");
+                return;
+            }
+
+            _pendingPreview = null;
             _phase = EditPhase.CodexStarting;
             (_label, _text) = ("PRE-CHECKS · CODEX", "The reviewed payload has not been sent yet.");
             _version++;
@@ -217,6 +234,12 @@ internal sealed class EditVerifySession : IDisposable
 
             var reply = new StringBuilder();
             var agent = _backend.CreateAgent(AgentKind.Claude, Context(reply));
+            if (agent.Requested != _backend.Requested(AgentKind.Claude))
+            {
+                Stop("The Claude adapter settings differ from the approved launch plan.");
+                return;
+            }
+
             lock (_gate)
                 _current = agent;
             var record = AddRun(AgentKind.Claude, agent.Requested);
@@ -243,7 +266,7 @@ internal sealed class EditVerifySession : IDisposable
                 : timedOut ? "The Claude turn timed out."
                 : _relay.Task.Outcome != RunOutcome.Completed ? $"The Claude turn ended as {_relay.Task.Outcome}."
                 : facts.ToolObserved ? "Claude used a tool, which stops the diagnostic."
-                : diag.HasMismatch ? $"Claude reported a different {diag.MismatchText.ToLowerInvariant()} than was requested."
+                : (_requireExactModelReport && diag.ReportedModel != agent.Requested.Model) || diag.HasMismatch ? $"Claude did not report the exact requested model or reported a settings mismatch."
                 : !empty ? "Windows could not confirm the Claude job empty."
                 : forced ? "The Claude job had to be forced down."
                 : !EditProposal.IsValid(text) ? "Claude's reply is not the single permitted proposal, so nothing was written."
@@ -295,8 +318,7 @@ internal sealed class EditVerifySession : IDisposable
             lock (_gate)
                 (_diff, _diffHash, _expectedReply) = (diff, diffHash, $"OBSERVED status={observed.Status}; id={observed.Id}");
             _relay.UpdateContext(null, Decision,
-                $"Observed state (read from fixture.txt on disk by Relay after the write; you cannot read files): status={observed.Status}; id={observed.Id}. " +
-                "Reply with exactly OBSERVED status=<status>; id=<id> using only that observed state. Do not use any tools or change anything.");
+                ObservedSnapshot(observed.Status, observed.Id));
             Set(EditPhase.ReadyForSwitch, "READY TO HAND OFF", "Relay wrote the one change and verified it on disk. Review the diff and the exact payload.");
         }
         catch (Exception error)
@@ -319,6 +341,10 @@ internal sealed class EditVerifySession : IDisposable
     }
 
     /// <summary>The state Relay reads from disk after the write. Only a file with the seeded id and exactly status=ready yields a snapshot.</summary>
+    internal static string ObservedSnapshot(string status, string id) =>
+        $"Observed state (read from fixture.txt on disk by Relay after the write; you cannot read files): status={status}; id={id}. " +
+        "Reply with exactly OBSERVED status=<status>; id=<id> using only that observed state. Do not use any tools or change anything.";
+
     private (string Status, string Id)? ReadObserved()
     {
         var lines = File.ReadAllText(_filePath).Split('\n');
@@ -339,16 +365,30 @@ internal sealed class EditVerifySession : IDisposable
 
             var reply = new StringBuilder();
             var agent = _backend.CreateAgent(AgentKind.Codex, Context(reply));
+            if (agent.Requested != _backend.Requested(AgentKind.Codex))
+            {
+                _relay.Cancel(preview.Id);
+                Stop("The Codex adapter settings differ from the approved launch plan.");
+                return;
+            }
+
             var recording = new RecordingAdapter(agent.Adapter);
             lock (_gate)
                 _current = agent;
             var record = AddRun(AgentKind.Codex, agent.Requested);
+            if (_requireExactModelReport && (Verify(out var currentDiffHash, out _) is not null || currentDiffHash != _diffHash))
+            {
+                _relay.Cancel(preview.Id);
+                Stop("The checkout changed after snapshot approval. Nothing was sent to Codex.");
+                return;
+            }
+
             var confirmed = _relay.Confirm(preview.Id, recording);
             CodexStartAttempted = recording.Run is not null;
             if (!confirmed)
             {
                 RemoveRun(record);
-                Set(EditPhase.ReadyForSwitch, "PREVIEW INVALIDATED", "The reviewed payload or worktree changed. Nothing was sent to Codex.");
+                Set(EditPhase.Stopped, "PREVIEW INVALIDATED", "The reviewed payload or worktree changed. Nothing was sent to Codex.");
                 return;
             }
 
@@ -361,7 +401,7 @@ internal sealed class EditVerifySession : IDisposable
 
             UpdateRun(record, run => run with { Outcome = "Running" });
             var runId = recording.Run.Id;
-            Set(EditPhase.CodexRunning, "CODEX · LIVE", "One read-only Codex turn is reading fixture.txt.");
+            Set(EditPhase.CodexRunning, "CODEX · LIVE", "Codex is interpreting the snapshot Relay read from fixture.txt.");
             var timedOut = await Bounded(agent, _backend.CodexTimeout);
             Set(EditPhase.CodexSettling, "CODEX · FINISHING", "The turn ended. Waiting for Windows to confirm the Codex job is empty.");
             var (empty, forced) = await Settle(runId);
@@ -377,7 +417,7 @@ internal sealed class EditVerifySession : IDisposable
                 : timedOut ? "The Codex turn timed out."
                 : _relay.Task.Outcome != RunOutcome.Completed ? $"The Codex turn ended as {_relay.Task.Outcome}."
                 : facts.ToolObserved ? "Codex used a tool or requested an approval, which stops the diagnostic."
-                : diag.HasMismatch ? $"Codex reported a different {diag.MismatchText.ToLowerInvariant()} than was requested."
+                : diag.HasMismatch ? $"Codex did not report the exact requested model or reported a settings mismatch."
                 : !empty ? "Windows could not confirm the Codex job empty."
                 : forced ? "The Codex job had to be forced down."
                 : verify is not null ? "Codex's turn changed the worktree: " + verify
@@ -396,7 +436,7 @@ internal sealed class EditVerifySession : IDisposable
                 return;
             }
 
-            Set(EditPhase.Passed, "PASSED", $"Codex reported {expected} from the same worktree. The diff, index, HEAD and original checkout are unchanged; both jobs are empty.");
+            Set(EditPhase.Passed, "PASSED", $"Relay read fixture.txt from disk and Codex interpreted the snapshot as {expected}. The diff, index, HEAD and original checkout are unchanged; both jobs are empty.");
         }
         catch (Exception error)
         {
