@@ -163,6 +163,32 @@ internal sealed class AgentProbe(ConnectProbe connect, RunTool run, Func<string,
         return CodexSignIn(account, out _) == SignInState.SignedIn ? null : "Codex reported the sign-in, but account/read does not show a ChatGPT account.";
     }
 
+    /// <summary>
+    /// Sets up Codex's Windows sandbox for the Relay profile ("elevated" asks Windows for admin rights; "unelevated" does not).
+    /// Returns null when Codex reports success and readiness is then "ready", otherwise why not.
+    /// </summary>
+    internal async Task<string?> CodexSandboxSetupAsync(string executable, bool elevated, CancellationToken cancel)
+    {
+        var (route, _, reason) = await CodexRouteAsync(executable);
+        if (route is null)
+            return reason;
+        await using var connection = await connect(executable, CodexArguments, route.Environment);
+        var client = new AppServerClient(connection);
+        await client.RequestAsync("initialize", new { clientInfo = new { name = "ai_task_relay", version = "0.1.0" } }, cancel);
+        await client.NotifyAsync("initialized");
+        var mode = elevated ? "elevated" : "unelevated";
+        var started = await client.RequestAsync("windowsSandbox/setupStart", new { mode }, cancel);
+        if (!started.TryGetProperty("started", out var flag) || flag.ValueKind != JsonValueKind.True)
+            return "Codex did not start the sandbox setup.";
+        var done = await client.WaitNotificationAsync("windowsSandbox/setupCompleted", parameters => Text(parameters, "mode") == mode, cancel);
+        if (!done.TryGetProperty("success", out var success) || success.ValueKind != JsonValueKind.True)
+            return "Sandbox setup failed: " + (Text(done, "error") ?? "no reason given");
+        var ready = await client.RequestAsync("windowsSandbox/readiness", new { }, cancel);
+        return Text(ready, "status") == "ready" ? null : $"Setup finished, but Codex reports the sandbox as {Text(ready, "status") ?? "unknown"}.";
+    }
+
+    internal bool GitFound() => ExecutableResolver.Discover("git", readEnvironment("PATH")).Any();
+
     // ---- Claude: the user's own official profile, `auth status`, and the model list from `initialize` (no prompt).
 
     private async Task<AgentStatus> ClaudeStatusAsync(string? selected, CancellationToken cancel)

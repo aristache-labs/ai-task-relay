@@ -245,6 +245,19 @@
             </StackPanel>
           </TabItem>
           <TabItem Header="Privacy"><TextBlock x:Name="SettingsPrivacy" TextWrapping="Wrap" LineHeight="20" Margin="0,10" /></TabItem>
+          <TabItem Header="Setup">
+            <ScrollViewer>
+              <StackPanel Spacing="10" Margin="0,10">
+                <DockPanel>
+                  <Button x:Name="SetupCheckButton" DockPanel.Dock="Right" Content="Check again" Click="RunSetupCheck" />
+                  <TextBlock TextWrapping="Wrap" VerticalAlignment="Center"
+                             Text="Relay checks what Live chat needs. Checking only reads; each install, sign-in or sandbox change runs only when you click its button." />
+                </DockPanel>
+                <StackPanel x:Name="SetupList" Spacing="8" />
+                <TextBlock x:Name="SetupNote" TextWrapping="Wrap" />
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
           <TabItem Header="Keyboard"><TextBlock x:Name="SettingsKeyboard" TextWrapping="Wrap" LineHeight="20" Margin="0,10" FontFamily="Consolas" /></TabItem>
         </TabControl>
       </DockPanel>

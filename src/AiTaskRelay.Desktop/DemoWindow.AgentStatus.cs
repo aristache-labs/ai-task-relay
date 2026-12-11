@@ -11,10 +11,16 @@ public sealed partial class DemoWindow
 {
     private CancellationTokenSource? _signIn;
 
+    /// <summary>Sign-in messages (including a device code) show on both the Agents and Setup tabs.</summary>
+    private void Say(string text)
+    {
+        SignInText.Text = text;
+        SetupNote.Text = text;
+    }
+
     private void ShowAgentStatus()
     {
-        if (_chatBackend is not RealLiveChatBackend backend)
-            return;
+        var backend = SetupBackend;
         var lines = new[] { AgentKind.Codex, AgentKind.Claude }
             .Select(kind => backend.Status(kind)?.Describe() ?? $"{kind}\n  Not read yet. Click Refresh {kind}.");
         AgentStatusText.Text = string.Join("\n\n", lines) +
@@ -36,7 +42,8 @@ public sealed partial class DemoWindow
 
     private void ExecutableChosen(object? sender, SelectionChangedEventArgs args)
     {
-        if (_updatingPreferences || _chatBackend is not RealLiveChatBackend backend || sender is not ComboBox { SelectedItem: string path } box)
+        var backend = SetupBackend;
+        if (_updatingPreferences || sender is not ComboBox { SelectedItem: string path } box)
             return;
         var kind = box == CodexExecutable ? AgentKind.Codex : AgentKind.Claude;
         backend.SelectExecutable(kind, path);
@@ -49,17 +56,18 @@ public sealed partial class DemoWindow
     /// <summary>Reads status and models again; a failure is shown and leaves that provider's selection cleared.</summary>
     private async Task Refresh(AgentKind kind)
     {
-        if (Chat is not { } chat)
-            return;
-        SignInText.Text = $"Reading {kind} status…";
+        Say($"Reading {kind} status…");
         try
         {
-            await chat.RefreshModelsAsync(kind);
-            SignInText.Text = $"{kind} refreshed.";
+            if (Chat is { } chat)
+                await chat.RefreshModelsAsync(kind);
+            else
+                await SetupBackend.RefreshAsync(kind);
+            Say($"{kind} refreshed.");
         }
         catch (Exception error) when (error is InvalidOperationException or IOException)
         {
-            SignInText.Text = $"{kind}: {error.Message}";
+            Say($"{kind}: {error.Message}");
         }
 
         _pickerFor = null;
@@ -72,11 +80,12 @@ public sealed partial class DemoWindow
 
     private async Task CodexSignIn(bool deviceCode)
     {
-        if (_chatBackend is not RealLiveChatBackend backend || _signIn is not null)
+        var backend = SetupBackend;
+        if (_signIn is not null)
             return;
         if (backend.Status(AgentKind.Codex)?.Executable is not { } executable)
         {
-            SignInText.Text = "Refresh Codex first so Relay knows which codex.exe to use.";
+            Say("Refresh Codex first so Relay knows which codex.exe to use.");
             return;
         }
 
@@ -86,17 +95,17 @@ public sealed partial class DemoWindow
         {
             var error = await Task.Run(() => backend.Probe.CodexLoginAsync(executable, deviceCode, attempt => Dispatcher.UIThread.Post(() =>
             {
-                SignInText.Text = attempt.UserCode is { } code
+                Say(attempt.UserCode is { } code
                     ? $"Open {attempt.Url} and enter the code {code}. Waiting for Codex…"
-                    : $"Finish signing in in your browser. Waiting for Codex…\n{attempt.Url}";
+                    : $"Finish signing in in your browser. Waiting for Codex…\n{attempt.Url}");
                 if (attempt.UserCode is null)
                     OpenInBrowser(attempt.Url);
             }), cancel.Token));
-            SignInText.Text = error ?? "Codex is signed in.";
+            Say(error ?? "Codex is signed in.");
         }
         catch (Exception error) when (error is InvalidOperationException or IOException or ProviderRequestException)
         {
-            SignInText.Text = "Codex sign-in failed: " + error.Message;
+            Say("Codex sign-in failed: " + error.Message);
         }
         finally
         {
@@ -110,20 +119,21 @@ public sealed partial class DemoWindow
     /// <summary>The official CLI signs in; Relay opens it in a terminal and never sees the credentials.</summary>
     private void SignInClaude(object? sender, RoutedEventArgs args)
     {
-        if (_chatBackend is not RealLiveChatBackend backend || backend.Status(AgentKind.Claude)?.Executable is not { } executable)
+        var backend = SetupBackend;
+        if (backend.Status(AgentKind.Claude)?.Executable is not { } executable)
         {
-            SignInText.Text = "Refresh Claude first so Relay knows which claude.exe to use.";
+            Say("Refresh Claude first so Relay knows which claude.exe to use.");
             return;
         }
 
         try
         {
             using var _ = Process.Start(AgentProbe.ClaudeSignIn(executable));
-            SignInText.Text = "Finish signing in in the terminal window, then click Refresh Claude.";
+            Say("Finish signing in in the terminal window, then click Refresh Claude.");
         }
         catch (System.ComponentModel.Win32Exception error)
         {
-            SignInText.Text = "Could not open a terminal: " + error.Message;
+            Say("Could not open a terminal: " + error.Message);
         }
     }
 
@@ -132,11 +142,11 @@ public sealed partial class DemoWindow
         // Only the sign-in URL Codex returned, and only https.
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
         {
-            SignInText.Text = "Codex returned a sign-in address that is not https; it was not opened.";
+            Say("Codex returned a sign-in address that is not https; it was not opened.");
             return;
         }
 
         try { using var _ = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
-        catch (System.ComponentModel.Win32Exception) { SignInText.Text += "\nOpen the address above in your browser."; }
+        catch (System.ComponentModel.Win32Exception) { Say(SignInText.Text + "\nOpen the address above in your browser."); }
     }
 }

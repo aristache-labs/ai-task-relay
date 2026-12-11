@@ -201,7 +201,7 @@ public sealed class DesktopDemoTests
     }
 
     [AvaloniaFact]
-    public async Task SettingsShowsAllFourSectionsAndClosesWithEscape()
+    public async Task SettingsShowsAllSectionsAndClosesWithEscape()
     {
         using var fixture = new AiTaskRelay.Harness.FixtureScenario();
         var window = new DemoWindow(noSave: true, historyDirectory: Path.GetDirectoryName(fixture.HistoryPath)!);
@@ -212,7 +212,7 @@ public sealed class DesktopDemoTests
             Click(Get<Button>(window, "SettingsButton"));
             var card = Get<Border>(window, "SettingsCard");
             Assert.True(card.IsVisible);
-            Assert.Equal(["General", "Agents", "Privacy", "Keyboard"],
+            Assert.Equal(["General", "Agents", "Privacy", "Setup", "Keyboard"],
                 Get<TabControl>(window, "SettingsTabs").Items.Cast<TabItem>().Select(tab => (string)tab.Header!));
             Assert.Contains("No-save", Get<TextBlock>(window, "SettingsGeneral").Text);
             var agents = Get<TextBlock>(window, "SettingsAgents").Text!;

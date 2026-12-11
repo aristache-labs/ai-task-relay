@@ -34,6 +34,7 @@ public sealed partial class DemoWindow
 
     private async Task InitializeChat()
     {
+        _ = OpenSetupIfNeeded();
         HistoryStatus.Text = "●  In memory · nothing saved";
         var (backend, worktree, first) = (_chatBackend!, _chatWorktree!, _chatFirst);
         var session = await Task.Run(() => new LiveChatSession(backend, worktree, first));
