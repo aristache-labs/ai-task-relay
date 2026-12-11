@@ -21,6 +21,8 @@ public sealed record TaskCheck(string Name, CheckStatus Status);
 public sealed record TaskMessage(string Author, string Text, bool IsUser = false)
 {
     public bool HasOrderedParts { get; init; }
+    /// <summary>When the message was added. shortcut: messages saved before this field load with the load time.</summary>
+    public DateTime At { get; init; } = DateTime.UtcNow;
 }
 
 public sealed record TaskRecord(string Request)

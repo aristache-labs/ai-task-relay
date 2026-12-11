@@ -583,7 +583,21 @@
                   </StackPanel>
                   <SelectableTextBlock local:MarkdownText.Text="{Binding Text}" TextWrapping="Wrap" IsVisible="{Binding HasText}"
                                        FontFamily="{Binding TextFont}" FontSize="{Binding TextSize}"
-                                       LineHeight="{Binding TextLine}" Foreground="{Binding TextBrush}" />
+                                       LineHeight="{Binding TextLine}" Foreground="{Binding TextBrush}" Background="Transparent" />
+                  <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding HasActions}">
+                    <Button Classes="cardAction" Content="⧉" Click="CopyMessage" Padding="6,2" FontSize="13"
+                            ToolTip.Tip="Copy" AutomationProperties.Name="Copy message" />
+                    <Button Classes="cardAction" Content="⑂" Click="ForkFromMessage" Padding="6,2" FontSize="13"
+                            ToolTip.Tip="Fork from here" AutomationProperties.Name="Fork from here" />
+                    <TextBlock Classes="dim" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0">
+                      <TextBlock.Text>
+                        <MultiBinding Converter="{x:Static local:DemoWindow.AgoConverter}">
+                          <Binding Path="At" />
+                          <Binding Source="{x:Static local:DemoWindow.Clock}" Path="Now" />
+                        </MultiBinding>
+                      </TextBlock.Text>
+                    </TextBlock>
+                  </StackPanel>
                 </StackPanel>
               </Border>
             </DataTemplate>

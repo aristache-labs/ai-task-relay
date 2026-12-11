@@ -533,6 +533,25 @@ public sealed partial class DemoWindow
         menu.Open(button);
     }
 
+    private void CopyMessage(object? sender, RoutedEventArgs args) => RunAction(async () =>
+    {
+        if ((sender as Control)?.DataContext is ChatLine line && Clipboard is { } clipboard)
+            await clipboard.SetTextAsync(line.Text);
+    });
+
+    /// <summary>A new chat in the same project holding this chat's messages up to and including <paramref name="sender"/>'s.</summary>
+    /// <remarks>shortcut: the fork copies the transcript only; the agent starts a fresh provider session without it.</remarks>
+    private void ForkFromMessage(object? sender, RoutedEventArgs args) => RunAction(async () =>
+    {
+        if ((sender as Control)?.DataContext is not ChatLine { Index: >= 0 } line || _record is not { } record || _chatHistory is not { } current)
+            return;
+        var kept = record.Messages.Take(line.Index + 1).ToArray();
+        await StartChatIn(current.Repository);
+        if (_chatHistory != current && Chat is { } chat)
+            foreach (var message in kept)
+                chat.AddMessage(message);
+    });
+
     private MenuItem PickProject(string header, string title)
     {
         var item = new MenuItem { Header = header };

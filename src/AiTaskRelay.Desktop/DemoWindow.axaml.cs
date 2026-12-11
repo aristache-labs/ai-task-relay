@@ -26,6 +26,7 @@ public sealed partial class DemoWindow : Window
     private readonly DispatcherTimer _stream = new() { Interval = TimeSpan.FromMilliseconds(110) };
     private IRelaySession? _session;
     private ILiveBackend? _liveBackend;
+    private readonly DispatcherTimer _agoTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer _livePoll = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private int _liveSeen = -1;
     private bool _polling;
@@ -95,6 +96,8 @@ public sealed partial class DemoWindow : Window
         ActivityText.Text = "Preparing the disposable Git worktree…";
         _stream.Tick += (_, _) => RenderStream();
         _livePoll.Tick += (_, _) => PollLive();
+        _agoTimer.Tick += (_, _) => Clock.Tick();
+        _agoTimer.Start();
         Opened += (_, _) =>
         {
             if (_startupError is null)
@@ -1016,7 +1019,7 @@ public sealed partial class DemoWindow : Window
 
     private void ShowMessage(TaskMessage entry)
     {
-        var line = new ChatLine(entry.Author, entry.Text, entry.IsUser) { HasOrderedParts = entry.HasOrderedParts };
+        var line = new ChatLine(entry.Author, entry.Text, entry.IsUser) { HasOrderedParts = entry.HasOrderedParts, At = entry.At, Index = _shown };
         _lines.Add(line);
         _shown++;
         if (!Shown(line))
@@ -1149,6 +1152,32 @@ public sealed partial class DemoWindow : Window
         }
     }
 
+    /// <summary>One shared tick for every message's relative-time label.</summary>
+    public sealed class AgoClock : System.ComponentModel.INotifyPropertyChanged
+    {
+        public DateTime Now { get; private set; } = DateTime.UtcNow;
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+        internal void Tick()
+        {
+            Now = DateTime.UtcNow;
+            PropertyChanged?.Invoke(this, new(nameof(Now)));
+        }
+    }
+
+    public static AgoClock Clock { get; } = new();
+    public static Avalonia.Data.Converters.FuncMultiValueConverter<object?, string> AgoConverter { get; } =
+        new(values => values.ToArray() is [DateTime at, DateTime now] ? RelativeTime(at, now) : "");
+
+    internal static string RelativeTime(DateTime at, DateTime now)
+    {
+        var elapsed = now - at;
+        static string Unit(int count, string unit) => $"{count} {unit}{(count == 1 ? "" : "s")} ago";
+        return elapsed.TotalMinutes < 1 ? "just now"
+            : elapsed.TotalHours < 1 ? Unit((int)elapsed.TotalMinutes, "minute")
+            : elapsed.TotalDays < 1 ? Unit((int)elapsed.TotalHours, "hour")
+            : Unit((int)elapsed.TotalDays, "day");
+    }
+
     /// <summary>Which lines the transcript shows, like Claude Code's Transcript view. Your messages and agent replies always show.</summary>
     internal enum TranscriptView { Normal, Focus, Thinking, Verbose }
 
@@ -1157,6 +1186,11 @@ public sealed partial class DemoWindow : Window
     /// <param name="Status">The progress line shown during a running turn, when the selected view includes it.</param>
     public sealed record ChatLine(string Author, string Text, bool IsUser, string? Status = null)
     {
+        /// <summary>The saved message's position in the record, for Fork; -1 for the streaming line.</summary>
+        public int Index { get; init; } = -1;
+        public DateTime? At { get; init; }
+        public bool HasActions => IsAgent && Index >= 0;
+
         public bool IsTool => !IsUser && Author.EndsWith(" · tool", StringComparison.Ordinal);
         public int ToolCount { get; init; } = 1;
         public bool ToolExpanded { get; set; }

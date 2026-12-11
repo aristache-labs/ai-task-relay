@@ -11,6 +11,20 @@ namespace AiTaskRelay.Core.Tests;
 
 public sealed class TranscriptLayoutTests
 {
+    [Theory]
+    [InlineData(30, "just now")]
+    [InlineData(60, "1 minute ago")]
+    [InlineData(59 * 60, "59 minutes ago")]
+    [InlineData(3600, "1 hour ago")]
+    [InlineData(5 * 3600, "5 hours ago")]
+    [InlineData(86400, "1 day ago")]
+    [InlineData(3 * 86400, "3 days ago")]
+    public void RelativeTimeNamesTheLargestWholeUnit(int seconds, string expected)
+    {
+        var now = new DateTime(2026, 12, 11, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(expected, DemoWindow.RelativeTime(now.AddSeconds(-seconds), now));
+    }
+
     [Fact]
     public void OversizedWindowFitsTheDestinationWorkArea()
     {
