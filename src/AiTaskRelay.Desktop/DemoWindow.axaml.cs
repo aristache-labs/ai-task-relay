@@ -84,6 +84,8 @@ public sealed partial class DemoWindow : Window
         _noSave = noSave;
         _historyDirectory = historyDirectory ?? DemoHistory.DefaultDirectory;
         InitializeComponent();
+        // Tunnel: the TextBox accepts Return and would insert the newline before a bubbling handler saw the key.
+        Composer.AddHandler(KeyDownEvent, ComposerKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _minimumWindowSize = new Size(MinWidth, MinHeight);
         Win32Properties.AddWndProcHookCallback(this, ObserveWindowMove);
         ChatList.ItemsSource = _chat;
@@ -700,11 +702,12 @@ public sealed partial class DemoWindow : Window
 
     private void ComposerKeyDown(object? sender, KeyEventArgs args)
     {
-        if (args.Key == Key.Enter && !args.KeyModifiers.HasFlag(KeyModifiers.Shift) && SendButton.IsEnabled)
-        {
-            args.Handled = true;
+        // Enter sends, Shift+Enter adds a line. Enter never adds a line, even while sending is unavailable.
+        if (args.Key != Key.Enter || args.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            return;
+        args.Handled = true;
+        if (SendButton.IsEnabled)
             SendMessage();
-        }
     }
 
     private void SendMessage()

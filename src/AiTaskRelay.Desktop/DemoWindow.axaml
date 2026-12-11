@@ -525,7 +525,7 @@
           <StackPanel Spacing="5">
             <TextBox x:Name="Composer" Watermark="Reply in the shared conversation…" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="58"
                      Classes="composer" Background="Transparent" BorderThickness="0" FontSize="14" MaxHeight="138"
-                     AutomationProperties.Name="Message composer" KeyDown="ComposerKeyDown" />
+                     AutomationProperties.Name="Message composer" />
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom" Margin="6,0,0,0">
                 <TextBlock Classes="muted" Text="Enter to send" FontSize="11" VerticalAlignment="Center"
