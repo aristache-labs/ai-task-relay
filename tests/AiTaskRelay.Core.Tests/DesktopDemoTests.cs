@@ -39,6 +39,9 @@ public sealed class DesktopDemoTests
         try
         {
             var owner = Open();
+            await Until(() => Get<Button>(owner, "StopButton").IsEnabled);
+            Click(Get<Button>(owner, "StopButton"));
+            await Until(() => Get<Button>(owner, "SwitchButton").IsEnabled);
             await Until(() => Get<Button>(owner, "SendButton").IsEnabled);
             var store = new EncryptedTaskStore(checkpoint, new CurrentUserKeyProtector(), keepRecovery: true);
             demoFixture = store.Load()!.FixtureDirectory;
@@ -118,6 +121,8 @@ public sealed class DesktopDemoTests
             var checks = Get<ItemsControl>(window, "CheckRows");
 
             await Until(() => stop.IsEnabled && approval.IsVisible);
+            Assert.True(stop.IsVisible);
+            Assert.False(Get<Button>(window, "SendButton").IsVisible);
             Assert.Contains("Codex", active.Text);
             Assert.Equal(5002, chat.ItemCount);
             var viewer = chat.GetVisualDescendants().OfType<ScrollViewer>().First();
@@ -142,6 +147,8 @@ public sealed class DesktopDemoTests
             Assert.False(approval.IsVisible);
             Assert.Equal("Keep my draft while streaming", composer.Text);
             await Until(() => switchAgent.IsEnabled);
+            Assert.False(stop.IsVisible);
+            Assert.True(Get<Button>(window, "SendButton").IsVisible);
             Assert.Contains(checks.Items.Cast<DemoWindow.CheckRow>(), check => check.Status == CheckStatus.Unverified);
             Assert.False(Directory.Exists(noSaveDirectory));
             Click(switchAgent);

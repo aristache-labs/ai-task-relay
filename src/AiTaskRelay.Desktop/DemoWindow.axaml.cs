@@ -926,6 +926,14 @@ public sealed partial class DemoWindow : Window
         finally { SetControls(busy: false); }
     }
 
+    private void SetComposerAction(bool running, bool canSend, bool enabled)
+    {
+        SendButton.IsVisible = !running;
+        SendButton.IsEnabled = !running && canSend;
+        StopButton.IsVisible = running;
+        StopButton.IsEnabled = running && enabled;
+    }
+
     private void SetControls(bool busy)
     {
         var enabled = !busy && !_closing && _error is null && _session is not null;
@@ -937,8 +945,7 @@ public sealed partial class DemoWindow : Window
         if (Live is { } live)
         {
             // Live handoff test: Switch agent unlocks only after Windows confirmed Codex's job empty, and each provider turn needs its own confirmation.
-            SendButton.IsEnabled = false;
-            StopButton.IsEnabled = enabled && live.CanStop;
+            SetComposerAction(live.CanStop, canSend: false, enabled);
             DisconnectButton.IsEnabled = false;
             SwitchButton.IsEnabled = enabled && live.CanSwitch && !_writerHeld && _preview is null && !_startPending;
             ConfirmButton.IsEnabled = enabled && (_preview is not null || _startPending);
@@ -950,8 +957,7 @@ public sealed partial class DemoWindow : Window
             return;
         }
 
-        SendButton.IsEnabled = enabled && !PreviewCard.IsVisible;
-        StopButton.IsEnabled = enabled && _streaming;
+        SetComposerAction(_streaming, enabled && !PreviewCard.IsVisible, enabled);
         DisconnectButton.IsEnabled = enabled && _streaming;
         SwitchButton.IsEnabled = enabled && !_writerHeld &&
             _record?.Stage is TaskStage.ReadyForHandoff or TaskStage.Interrupted && !PreviewCard.IsVisible;

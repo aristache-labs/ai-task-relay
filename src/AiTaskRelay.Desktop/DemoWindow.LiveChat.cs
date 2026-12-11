@@ -257,8 +257,7 @@ public sealed partial class DemoWindow
     private void SetChatControls(LiveChatSession chat, bool enabled)
     {
         var snapshot = chat.Snapshot;
-        SendButton.IsEnabled = enabled && !snapshot.Busy && !PreviewCard.IsVisible;
-        StopButton.IsEnabled = enabled && snapshot.Busy;
+        SetComposerAction(snapshot.Busy, enabled && !PreviewCard.IsVisible, enabled);
         SwitchButton.IsEnabled = enabled && !snapshot.Busy && !_writerHeld && _record?.Agent is not null && !PreviewCard.IsVisible;
         ContinueAfterQuota.IsEnabled = SwitchButton.IsEnabled;
         UpdateChatNotice(snapshot);

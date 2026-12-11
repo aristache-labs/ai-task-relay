@@ -44,6 +44,17 @@
       <Setter Property="Padding" Value="7,3" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
+    <Style Selector="Border.composerPicker">
+      <Setter Property="Background" Value="#181C20" />
+      <Setter Property="BorderBrush" Value="#2C3238" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="8,0,0,0" />
+    </Style>
+    <Style Selector="Border.composerPicker ComboBox">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
     <Style Selector="Border.pill">
       <Setter Property="Background" Value="#1E2B29" />
       <Setter Property="BorderBrush" Value="#33564A" />
@@ -332,14 +343,19 @@
         </Border>
         <Border Grid.Row="4" Classes="card" Background="#1B1F23" BorderBrush="#2C3238" CornerRadius="10" Padding="8">
           <StackPanel Spacing="5">
-            <TextBox x:Name="Composer" Watermark="Reply in the shared conversation…" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48"
+            <TextBox x:Name="Composer" Watermark="Reply in the shared conversation…" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="58"
                      Classes="composer" Background="Transparent" BorderThickness="0" FontSize="14" MaxHeight="138"
                      AutomationProperties.Name="Message composer" KeyDown="ComposerKeyDown" />
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom" Margin="6,0,0,0">
-                <TextBlock Classes="muted" Text="Enter to send" FontSize="11" VerticalAlignment="Center" />
-                <Button x:Name="SendButton" Classes="tool" Background="#2C3238" Foreground="#E7EAEE" Content="↑" FontSize="16"
-                        AutomationProperties.Name="Send" ToolTip.Tip="Send (Enter)" Click="Send" IsEnabled="False" />
+                <TextBlock Classes="muted" Text="Enter to send" FontSize="11" VerticalAlignment="Center"
+                           IsVisible="{Binding IsVisible, ElementName=SendButton}" />
+                <Grid>
+                  <Button x:Name="SendButton" Classes="tool" Background="#2C3238" Foreground="#E7EAEE" Content="↑" FontSize="16"
+                          AutomationProperties.Name="Send message" ToolTip.Tip="Send message (Enter)" Click="Send" IsEnabled="False" />
+                  <Button x:Name="StopButton" Classes="tool" Background="#2C3238" Foreground="#E7EAEE" Content="■" FontSize="12"
+                          AutomationProperties.Name="Stop" ToolTip.Tip="Stop the current turn" Click="Stop" IsEnabled="False" IsVisible="False" />
+                </Grid>
               </StackPanel>
               <WrapPanel ItemSpacing="6" LineSpacing="5">
                 <Border Classes="pill">
@@ -352,17 +368,26 @@
                   <TextBlock x:Name="DemoComposerSelection" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="270" />
                 </Border>
                 <WrapPanel x:Name="ChatPicker" ItemSpacing="6" LineSpacing="5" IsVisible="False" VerticalAlignment="Center">
-                  <ComboBox x:Name="ChatModelSelector" Classes="compact" MinWidth="110" MaxWidth="190"
+                  <Border Classes="composerPicker">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="Model" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+                      <ComboBox x:Name="ChatModelSelector" Classes="compact" MinWidth="110" MaxWidth="190"
                             AutomationProperties.Name="Model for the active agent" SelectionChanged="ChatPickerChanged" PlaceholderText="Model" />
-                  <ComboBox x:Name="ChatEffortSelector" Classes="compact" MinWidth="75"
+                    </StackPanel>
+                  </Border>
+                  <Border Classes="composerPicker">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="Effort" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+                      <ComboBox x:Name="ChatEffortSelector" Classes="compact" MinWidth="75"
                             DisplayMemberBinding="{Binding Converter={x:Static local:EffortNames.Converter}}" AutomationProperties.Name="Effort for the active agent"
                             SelectionChanged="ChatPickerChanged" PlaceholderText="Effort" />
+                    </StackPanel>
+                  </Border>
                   <ComboBox x:Name="ChatModeSelector" Classes="compact" MinWidth="114" AutomationProperties.Name="Permissions for the active agent"
                             SelectionChanged="ChatModeChanged" PlaceholderText="Permissions" />
                 </WrapPanel>
                 <Button x:Name="SwitchButton" Content="⇄  Switch agent" Click="Switch" IsEnabled="False" VerticalAlignment="Center"
                         AutomationProperties.Name="Switch agent" />
-                <Button x:Name="StopButton" Content="Stop" Click="Stop" IsEnabled="False" VerticalAlignment="Center" />
               </WrapPanel>
             </DockPanel>
             <TextBlock x:Name="ChatModeWarning" Foreground="#FF8A80" FontSize="11" IsVisible="False"

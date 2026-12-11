@@ -90,7 +90,7 @@ public sealed class LaunchOptionsTests
         string? demoFixture = null;
         try
         {
-            await Until(() => window.FindControl<Button>("SendButton")!.IsEnabled);
+            await Until(() => window.FindControl<Button>("StopButton")!.IsEnabled);
             var checkpoint = Path.Combine(directory, "task.json");
             Assert.True(File.Exists(checkpoint));
             demoFixture = new EncryptedTaskStore(checkpoint, new CurrentUserKeyProtector(), keepRecovery: true).Load()!.FixtureDirectory;
