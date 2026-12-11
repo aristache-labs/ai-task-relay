@@ -39,7 +39,7 @@ public sealed class CodexAdapter(
             "commandExecution" => ("tool", $"Ran `{Text(item, "command")}`" +
                 (item.TryGetProperty("exitCode", out var exit) && exit.ValueKind == JsonValueKind.Number ? $" · exit {exit.GetInt32()}" : "")),
             "fileChange" when item.TryGetProperty("changes", out var changes) && changes.ValueKind == JsonValueKind.Array =>
-                ("tool", "Changed " + string.Join(", ", changes.EnumerateArray().Select(change => Text(change, "path")).OfType<string>().Take(6))),
+                ("tool", DescribeChanges(changes, Text(item, "status"))),
             "webSearch" => ("tool", $"Searched the web: {Text(item, "query")}"),
             "mcpToolCall" => ("tool", $"Used {Text(item, "server")}.{Text(item, "tool")}"),
             "dynamicToolCall" => ("tool", $"Used {Text(item, "tool")}"),
@@ -49,6 +49,31 @@ public sealed class CodexAdapter(
         static string? Joined(JsonElement item, string name) => item.TryGetProperty(name, out var parts) && parts.ValueKind == JsonValueKind.Array
             ? string.Join("\n\n", parts.EnumerateArray().Select(part => part.ValueKind == JsonValueKind.String ? part.GetString() : Text(part, "text")).OfType<string>()).Trim()
             : null;
+    }
+
+    private static string DescribeChanges(JsonElement changes, string? status)
+    {
+        var files = changes.EnumerateArray().ToArray();
+        var paths = files.Select(change => Text(change, "path")).OfType<string>().Distinct().ToArray();
+        var count = paths.Length == 1 ? "1 file" : $"{paths.Length} files";
+        var heading = status == "completed" ? $"Edited {count}" : $"Edit {status ?? "reported"} · {count}";
+        if (status == "completed" && files.Length > 0)
+        {
+            var diffs = files.Select(file => (Text(file, "diff") ?? "").Split('\n')).ToArray();
+            if (diffs.All(diff => diff.Any(line => line.StartsWith("@@ ", StringComparison.Ordinal))))
+            {
+                var additions = 0;
+                var deletions = 0;
+                foreach (var diff in diffs)
+                    foreach (var line in diff.SkipWhile(line => !line.StartsWith("@@ ", StringComparison.Ordinal)))
+                    {
+                        if (line.StartsWith('+')) additions++;
+                        if (line.StartsWith('-')) deletions++;
+                    }
+                heading += $" · +{additions} −{deletions}";
+            }
+        }
+        return paths.Length == 0 ? heading : $"{heading}\n{string.Join("\n", paths)}";
     }
 
     private readonly SemaphoreSlim _send = new(1, 1);

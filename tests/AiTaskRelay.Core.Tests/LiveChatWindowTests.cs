@@ -288,8 +288,8 @@ public sealed class LiveChatWindowTests
             var partial = hasSummary ? "Partial " : "";
             var reply = $"{agent}: {partial}{agent} reply to: Update the README";
             var summary = $"{agent} · thinking: Check the README first.";
-            var tool = $"{agent} · tool: Ran `git status`";
-            var activity = $"{agent} · activity: 1 tool step reported." +
+            var tool = $"{agent} · tool: Ran `git status`\n\nEdited 1 file · +1 −0\nREADME.md";
+            var activity = $"{agent} · activity: 2 tool steps reported." +
                 (hasSummary ? "" : " The provider did not send a reasoning summary.");
             await Until(() => Live() is { Status: "Working…" } live && live.Text == partial &&
                 Lines(window).Contains("You: Update the README"));
@@ -305,6 +305,15 @@ public sealed class LiveChatWindowTests
             view.SelectedIndex = 3;
             await Until(() => Lines(window).Contains(tool) && Live()?.Status?.StartsWith("Thinking ", StringComparison.Ordinal) == true);
             Assert.Equal(hasSummary, Lines(window).Contains(summary));
+            var tools = chat.Items.Cast<DemoWindow.ChatLine>().Single(line => line.IsTool);
+            Assert.Equal("2 tool steps · 1 edit", tools.ToolHeading);
+            Assert.False(tools.ToolExpanded);
+            if (hasSummary)
+            {
+                var verbose = Lines(window);
+                Assert.True(Array.IndexOf(verbose, $"{agent} · commentary: Partial ") is var index &&
+                            index >= 0 && index < Array.IndexOf(verbose, tool));
+            }
             view.SelectedIndex = 2;
             Assert.Equal(hasSummary, Lines(window).Contains(summary));
             Assert.DoesNotContain(tool, Lines(window));
@@ -316,6 +325,13 @@ public sealed class LiveChatWindowTests
             Assert.DoesNotContain(tool, Lines(window));
             view.SelectedIndex = 3;
             Assert.Contains(tool, Lines(window));
+            if (hasSummary)
+            {
+                var verbose = Lines(window);
+                Assert.DoesNotContain(reply, verbose);
+                Assert.True(Array.IndexOf(verbose, tool) <
+                            Array.IndexOf(verbose, $"{agent} · commentary: {agent} reply to: Update the README"));
+            }
             view.SelectedIndex = 0;
             Assert.DoesNotContain(activity, Lines(window));
             Assert.Contains(Lines(window), line => line.StartsWith($"Relay: {agent} reported model", StringComparison.Ordinal));

@@ -8,6 +8,18 @@ namespace AiTaskRelay.Core.Tests;
 public sealed class UsageTextTests
 {
     [Fact]
+    public void VerboseFileChangeReportsPathsAndCountsOnlyDiffContent()
+    {
+        var item = JsonSerializer.SerializeToElement(new
+        {
+            type = "fileChange",
+            status = "completed",
+            changes = new[] { new { path = "README.md", diff = "--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n-old\n+new\n+++ title" } },
+        });
+        Assert.Equal(("tool", "Edited 1 file · +2 −1\nREADME.md"), CodexAdapter.Describe(item, started: false));
+    }
+
+    [Fact]
     public void CodexPlanLimitsNameEachWindowWithItsUsedShare()
     {
         var limits = JsonSerializer.SerializeToElement(new

@@ -36,7 +36,7 @@ public sealed partial class App : Application
             var worktree = GitWorktree.IsRepository(repository)
                 ? GitWorktree.CreateLinked(repository, Path.Combine(data, "worktrees"))
                 : GitWorktree.OpenPlainFolder(repository, Path.Combine(data, "folder-history"));
-            return new DemoWindow(new RealLiveChatBackend(), worktree);
+            return new DemoWindow(new RealLiveChatBackend(), worktree, DemoWindow.LastAgent());
         }
         catch (IOException error)
         {

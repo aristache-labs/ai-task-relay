@@ -79,6 +79,7 @@ internal sealed class FakeChatAgent(AgentKind kind, RequestedSettings settings, 
                     context.Delta("Partial ");
                 }
                 context.Activity?.Invoke("tool", "Ran `git status`");
+                context.Activity?.Invoke("tool", "Edited 1 file · +1 −0\nREADME.md");
             }
             await _finish.Task;
             context.Delta($"{Kind} reply to: {run.Input.Split('\n')[0]}");

@@ -234,7 +234,7 @@ public sealed partial class DemoWindow : Window
         _chat.Clear();
         _live = null;
         foreach (var line in _lines.Where(line => line.ShownIn(_view)))
-            _chat.Add(line);
+            AppendVisibleLine(line);
         if (Chat?.Snapshot is { } snapshot)
             ShowLive(snapshot, follow: false);
         if (_chat.Count > 0)
@@ -244,7 +244,7 @@ public sealed partial class DemoWindow : Window
     private void ShowLive(ChatSnapshot snapshot, bool follow = true)
     {
         var line = snapshot.Busy && (_view != TranscriptView.Focus || !string.IsNullOrWhiteSpace(snapshot.Streaming))
-            ? new ChatLine(snapshot.Active.ToString(), snapshot.Streaming, false, _view switch
+            ? new ChatLine(snapshot.Active.ToString(), _view == TranscriptView.Verbose ? snapshot.VerboseStreaming ?? snapshot.Streaming : snapshot.Streaming, false, _view switch
             {
                 TranscriptView.Focus => null,
                 TranscriptView.Normal => "Working…",
@@ -537,6 +537,13 @@ public sealed partial class DemoWindow : Window
 
     private void Switch(object? sender, RoutedEventArgs args) => RunAction(async () =>
     {
+        if (Chat is { } chat && chat.Record.Agent is null)
+        {
+            var other = chat.Snapshot.Active == AgentKind.Codex ? AgentKind.Claude : AgentKind.Codex;
+            if (chat.TrySelectFirst(other))
+                await FillChatPicker();
+            return;
+        }
         if (Live is null)
             _session!.Share = SelectedShare();
         _preview = await Task.Run(_session!.Preview);
@@ -890,18 +897,33 @@ public sealed partial class DemoWindow : Window
 
     private void ShowMessage(TaskMessage entry)
     {
-        var line = new ChatLine(entry.Author, entry.Text, entry.IsUser);
+        var line = new ChatLine(entry.Author, entry.Text, entry.IsUser) { HasOrderedParts = entry.HasOrderedParts };
         _lines.Add(line);
         _shown++;
         if (!line.ShownIn(_view))
             return;
         var follow = NearBottom();
-        if (_live is not null)
-            _chat.Insert(_chat.Count - 1, line);
-        else
-            _chat.Add(line);
+        var visible = AppendVisibleLine(line);
         if (follow)
-            ScrollToMessage(_live ?? line);
+            ScrollToMessage(_live ?? visible);
+    }
+
+    private ChatLine AppendVisibleLine(ChatLine line)
+    {
+        var index = _chat.Count - (_live is null ? 0 : 1);
+        if (line.IsTool && index > 0 && _chat[index - 1] is { IsTool: true } previous && previous.Author == line.Author)
+        {
+            var grouped = previous with
+            {
+                Text = previous.Text + "\n\n" + line.Text,
+                ToolCount = previous.ToolCount + 1,
+                EditCount = previous.EditCount + line.EditCount,
+            };
+            _chat[index - 1] = grouped;
+            return grouped;
+        }
+        _chat.Insert(index, line);
+        return line;
     }
 
     private void RunAction(Func<Task> action)
@@ -1015,19 +1037,27 @@ public sealed partial class DemoWindow : Window
     public sealed record ChatLine(string Author, string Text, bool IsUser, string? Status = null)
     {
         public bool IsTool => !IsUser && Author.EndsWith(" · tool", StringComparison.Ordinal);
+        public int ToolCount { get; init; } = 1;
+        public bool ToolExpanded { get; set; }
+        public int EditCount { get; init; } = Text.StartsWith("Edit", StringComparison.Ordinal) ||
+            Text.StartsWith("Write ", StringComparison.Ordinal) || Text.StartsWith("MultiEdit ", StringComparison.Ordinal) ? 1 : 0;
+        public string ToolHeading => $"{ToolCount} tool {(ToolCount == 1 ? "step" : "steps")}" +
+            (EditCount > 0 ? $" · {EditCount} {(EditCount == 1 ? "edit" : "edits")}" : "");
+        public bool HasOrderedParts { get; init; }
+        private bool IsCommentary => Author.EndsWith(" · commentary", StringComparison.Ordinal);
         public bool IsThinking => !IsUser && Author.EndsWith(" · thinking", StringComparison.Ordinal);
         public bool IsActivity => !IsUser && Author.EndsWith(" · activity", StringComparison.Ordinal);
         public bool IsDetail => IsTool || IsThinking || IsActivity;
         public bool HasDetailLabel => IsThinking || IsActivity;
         public string DetailLabel => $"{AgentName} · {(IsThinking ? "Reasoning summary" : "Turn activity")}";
         public bool HasStatus => Status is not null;
-        public bool HasText => Text.Length > 0;
-        internal bool ShownIn(TranscriptView view) => view switch
+        public bool HasText => !IsTool && Text.Length > 0;
+        internal bool ShownIn(TranscriptView view) => IsCommentary ? view == TranscriptView.Verbose : view switch
         {
             TranscriptView.Focus => !IsNote && !IsDetail || IsHandoff,
             TranscriptView.Normal => !IsDetail,
             TranscriptView.Thinking => !IsTool,
-            _ => true,
+            _ => !HasOrderedParts,
         };
         public string AccessibleName => $"{Author}: {Text}";
         // Layout from the Agent Relay prototype: your messages are bubbles on the right, agent replies are plain text under
@@ -1036,7 +1066,7 @@ public sealed partial class DemoWindow : Window
         public bool IsHandoff => IsNote && Text.Contains(" → ", StringComparison.Ordinal);
         public bool IsAgent => !IsUser && !IsNote && !IsDetail;
         public string AgentName => Author.Split(" · ", 2)[0];
-        public string AgentDetail => Author.Split(" · ", 2) is [_, var detail] ? detail : AgentName switch
+        public string AgentDetail => !IsCommentary && Author.Split(" · ", 2) is [_, var detail] ? detail : AgentName switch
         {
             "Codex" => "OpenAI",
             "Claude" => "Anthropic",

@@ -6,7 +6,7 @@ namespace AiTaskRelay.Desktop;
 
 /// <summary>What the window shows for Live chat. Streaming is the active turn's text so far; Approval is the request awaiting the operator.</summary>
 internal sealed record ChatSnapshot(int Version, AgentKind Active, bool Busy, string Streaming, ChatApproval? Approval, string Status,
-    string Activity = "Working", DateTime ActivitySince = default);
+    string Activity = "Working", DateTime ActivitySince = default, string? VerboseStreaming = null);
 
 /// <summary>
 /// Live chat with real providers in a linked worktree. One agent writes at a time: each turn runs in its own Windows Job Object, and the
@@ -48,6 +48,7 @@ internal sealed class LiveChatSession : IRelaySession
     private AgentKind _active;
     private LiveChatAgent? _current;
     private StringBuilder? _streaming;
+    private int _publishedReplyLength;
     private string _activity = "Working";
     private DateTime _activitySince = DateTime.UtcNow;
     private int _toolSteps;
@@ -63,6 +64,19 @@ internal sealed class LiveChatSession : IRelaySession
         _worktree = worktree;
         _active = first;
         _lease = new WindowsWriterLease(worktree.Path);
+    }
+
+    /// <summary>Before the first message there is nothing to hand over, so the operator may pick either agent directly.</summary>
+    internal bool TrySelectFirst(AgentKind kind)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _relay is not null || _current is not null)
+                return false;
+            _active = kind;
+            _version++;
+            return true;
+        }
     }
 
     public TaskRecord Record
@@ -92,7 +106,11 @@ internal sealed class LiveChatSession : IRelaySession
         get
         {
             lock (_gate)
-                return new(_version, _active, _current is not null, _streaming?.ToString() ?? "", _approval?.Request, _status, _activity, _activitySince);
+            {
+                var reply = _streaming?.ToString() ?? "";
+                return new(_version, _active, _current is not null, reply, _approval?.Request, _status, _activity, _activitySince,
+                    reply.Length >= _publishedReplyLength ? reply[_publishedReplyLength..] : reply);
+            }
         }
     }
 
@@ -320,7 +338,20 @@ internal sealed class LiveChatSession : IRelaySession
                 _toolSteps++;
             if (step == "thinking")
                 _hasReasoningSummary = true;
+            PublishReplyPart(kind, reply);
             AddMessage(new TaskMessage($"{kind} · {step}", text));
+        }
+    }
+
+    private void PublishReplyPart(AgentKind kind, StringBuilder reply)
+    {
+        if (reply.Length == _publishedReplyLength)
+            return;
+        var part = reply.ToString(_publishedReplyLength, reply.Length - _publishedReplyLength);
+        if (!string.IsNullOrWhiteSpace(part))
+        {
+            AddMessage(new TaskMessage($"{kind} · commentary", part));
+            _publishedReplyLength = reply.Length;
         }
     }
 
@@ -369,6 +400,7 @@ internal sealed class LiveChatSession : IRelaySession
     {
         var reply = new StringBuilder();
         _streaming = reply;
+        _publishedReplyLength = 0;
         (_activity, _activitySince) = ("Working", DateTime.UtcNow);
         _toolSteps = 0;
         _hasReasoningSummary = false;
@@ -437,6 +469,9 @@ internal sealed class LiveChatSession : IRelaySession
             if (_disposed)
                 return;
             var text = _streaming?.ToString() ?? "";
+            var ordered = _publishedReplyLength > 0;
+            if (ordered && _streaming is { } reply)
+                PublishReplyPart(kind, reply);
             if (_toolSteps > 0 || !_hasReasoningSummary && text.Length > 0)
             {
                 var summary = _toolSteps switch
@@ -450,7 +485,7 @@ internal sealed class LiveChatSession : IRelaySession
                 _relay!.AppendMessage(new TaskMessage($"{kind} · activity", summary));
             }
             if (text.Length > 0)
-                _relay!.AppendMessage(new TaskMessage(kind.ToString(), text));
+                _relay!.AppendMessage(new TaskMessage(kind.ToString(), text) { HasOrderedParts = ordered });
             if (agent.ProviderSession() is { Length: > 0 } session)
                 _providerSessions[kind] = session;
             _relay!.ObserveWriterExit();

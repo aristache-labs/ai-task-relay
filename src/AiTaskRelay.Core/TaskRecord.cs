@@ -18,7 +18,10 @@ public enum CheckStatus
 }
 
 public sealed record TaskCheck(string Name, CheckStatus Status);
-public sealed record TaskMessage(string Author, string Text, bool IsUser = false);
+public sealed record TaskMessage(string Author, string Text, bool IsUser = false)
+{
+    public bool HasOrderedParts { get; init; }
+}
 
 public sealed record TaskRecord(string Request)
 {

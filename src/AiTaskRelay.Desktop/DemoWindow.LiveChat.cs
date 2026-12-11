@@ -39,6 +39,29 @@ public sealed partial class DemoWindow
         PreviewModelLabel.Text = "Model";
     }
 
+    private static readonly string LastAgentFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiTaskRelay", "last-agent.txt");
+
+    /// <summary>The agent active when Live chat last closed; Codex on first run or if the file is unreadable.</summary>
+    internal static AgentKind LastAgent()
+    {
+        try
+        {
+            return Enum.TryParse<AgentKind>(File.ReadAllText(LastAgentFile).Trim(), out var kind) && Enum.IsDefined(kind) ? kind : AgentKind.Codex;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return AgentKind.Codex; }
+    }
+
+    private static void SaveLastAgent(AgentKind kind)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LastAgentFile)!);
+            File.WriteAllText(LastAgentFile, kind.ToString());
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } // a lost preference only means Codex next time
+    }
+
     private async Task InitializeChat()
     {
         _ = OpenSetupIfNeeded();
@@ -128,6 +151,8 @@ public sealed partial class DemoWindow
         var selection = chat.Selection(kind);
         var model = models.FirstOrDefault(option => option.Id == selection?.Model);
         _updatingChatPicker = true;
+        if (_pickerFor != kind)
+            SaveLastAgent(kind);
         _pickerFor = kind;
         ChatAgentLabel.Text = kind.ToString();
         ChatModelSelector.Heading = $"MODEL FOR {kind.ToString().ToUpperInvariant()}";
@@ -273,7 +298,7 @@ public sealed partial class DemoWindow
     {
         var snapshot = chat.Snapshot;
         SetComposerAction(snapshot.Busy, enabled && !PreviewCard.IsVisible, enabled);
-        SwitchButton.IsEnabled = enabled && !snapshot.Busy && !_writerHeld && _record?.Agent is not null && !PreviewCard.IsVisible;
+        SwitchButton.IsEnabled = enabled && !snapshot.Busy && !_writerHeld && !PreviewCard.IsVisible;
         ContinueAfterQuota.IsEnabled = SwitchButton.IsEnabled;
         UpdateChatNotice(snapshot);
         ConfirmButton.IsEnabled = enabled && _preview is not null;
