@@ -87,7 +87,15 @@ public static partial class MarkdownText
         block.Inlines ??= [];
         block.Inlines.Clear();
         foreach (var run in Runs(parts))
+        {
+            // A link is a small control inside the text: give it the message's own font so it sits level with its words.
+            if (run is InlineUIContainer { Child: TextBlock link })
+            {
+                link.Bind(TextBlock.FontSizeProperty, block.GetObservable(TextBlock.FontSizeProperty));
+                link.Bind(TextBlock.FontFamilyProperty, block.GetObservable(TextBlock.FontFamilyProperty));
+            }
             block.Inlines.Add(run);
+        }
     }
 
     /// <summary>Only code runs get their own font and colour; setting Foreground to null would make the text invisible.</summary>
@@ -120,7 +128,7 @@ public static partial class MarkdownText
     {
         var text = new TextBlock
         {
-            Text = label, Foreground = LinkBrush, TextDecorations = TextDecorations.Underline,
+            Text = label, Foreground = LinkBrush, TextDecorations = TextDecorations.Underline, Padding = default, Margin = default,
             Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
         };
         ToolTip.SetTip(text, target);
@@ -129,7 +137,8 @@ public static partial class MarkdownText
             args.Handled = true;
             Open(target);
         };
-        return new InlineUIContainer(text) { BaselineAlignment = BaselineAlignment.TextBottom };
+        // Baseline keeps the link on the same line as the text around it; TextBottom lifted it and made the line taller.
+        return new InlineUIContainer(text) { BaselineAlignment = BaselineAlignment.Baseline };
     }
 
     /// <summary>
