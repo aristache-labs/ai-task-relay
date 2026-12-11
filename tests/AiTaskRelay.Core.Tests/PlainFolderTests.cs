@@ -50,6 +50,21 @@ public sealed class PlainFolderTests : IDisposable
     }
 
     [Fact]
+    public void AChangeMadeByACommandStillMakesAChangedFilesRow()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "diff")).FullName;
+        File.WriteAllText(Path.Combine(folder, "README.md"), "a\nb\nc\n");
+        var tracked = GitWorktree.OpenPlainFolder(folder, Path.Combine(_root.FullName, "history-diff"));
+        var before = tracked.SnapshotTree();
+        File.WriteAllText(Path.Combine(folder, "README.md"), "a\nline 2\nc\n");
+        File.WriteAllText(Path.Combine(folder, "new.txt"), "x\n");
+
+        var rows = ToolStep.Changed(string.Join(ToolStep.Separator, ToolStep.FromPatch(folder, tracked.DiffTrees(before, tracked.SnapshotTree()))));
+
+        Assert.Equal([("new.txt", 1, 0), ("README.md", 1, 1)], rows.Select(row => (row.Target, row.Added, row.Removed)).OrderBy(row => row.Target, StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void ReopeningMakesTheCurrentStateTheNewBaseline()
     {
         var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "project")).FullName;

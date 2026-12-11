@@ -496,9 +496,8 @@ internal sealed class LiveChatSession : IRelaySession
             if (text.Length > 0)
                 _relay!.AppendMessage(new TaskMessage(kind.ToString(), text) { HasOrderedParts = ordered });
             // Like Claude Code's end-of-turn card: every file this turn changed, with its diff.
-            if (ToolStep.Changed(string.Join(ToolStep.Separator, _turnTools)).Count > 0)
-                _relay!.AppendMessage(new TaskMessage($"{kind} · changes",
-                    (_turnBaseline is null ? "" : ToolStep.TreePrefix + _turnBaseline + ToolStep.Separator) + string.Join(ToolStep.Separator, _turnTools)));
+            if (ChangesText() is { } changes)
+                _relay!.AppendMessage(new TaskMessage($"{kind} · changes", changes));
             if (agent.ProviderSession() is { Length: > 0 } session)
                 _providerSessions[kind] = session;
             _relay!.ObserveWriterExit();
@@ -575,6 +574,25 @@ internal sealed class LiveChatSession : IRelaySession
         AddMessage(new TaskMessage("Relay", redo ? $"Redid this turn's changes to {files}." : $"Undid this turn's changes to {files}."));
         return null;
     }
+    /// <summary>
+    /// The turn's "Changed files" card: what Git sees changed in the folder since the turn began, so an edit made through a
+    /// command (sed, a script) shows too. Falls back to the agent's own edit steps when the folder could not be read.
+    /// </summary>
+    private string? ChangesText()
+    {
+        if (_turnBaseline is { } baseline)
+        {
+            try
+            {
+                var steps = ToolStep.FromPatch(_worktree.Path, _worktree.DiffTrees(baseline, _worktree.SnapshotTree()));
+                return steps.Count == 0 ? null : ToolStep.TreePrefix + baseline + ToolStep.Separator + string.Join(ToolStep.Separator, steps);
+            }
+            catch (IOException) { }
+        }
+        var joined = string.Join(ToolStep.Separator, _turnTools);
+        return ToolStep.Changed(joined).Count > 0 ? joined : null;
+    }
+
     private static AgentKind Other(AgentKind kind) => kind == AgentKind.Codex ? AgentKind.Claude : AgentKind.Codex;
 
     public void Dispose()

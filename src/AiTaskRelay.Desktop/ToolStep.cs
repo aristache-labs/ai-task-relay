@@ -216,6 +216,46 @@ public sealed partial class ToolStep : INotifyPropertyChanged
         return [.. files.Select(file => Parse(file.Title + "\n" + string.Join("\n", file.Bodies.Where(body => body.Length > 0))))];
     }
 
+    /// <summary>One "Edit `path`" step per file of a Git unified diff, its hunks kept; paths made absolute under <paramref name="root"/>.</summary>
+    internal static IReadOnlyList<string> FromPatch(string root, string patch)
+    {
+        var steps = new List<string>();
+        string? path = null;
+        var hunks = new List<string>();
+        var inHunks = false;
+        foreach (var line in patch.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (line.StartsWith("diff --git ", StringComparison.Ordinal))
+            {
+                Flush();
+                (path, hunks, inHunks) = (null, [], false);
+            }
+            else if (!inHunks && line.StartsWith("+++ b/", StringComparison.Ordinal))
+                path = line[6..];
+            else if (!inHunks && line.StartsWith("--- a/", StringComparison.Ordinal))
+                path ??= line[6..];
+            else if (!inHunks && line.StartsWith("Binary files ", StringComparison.Ordinal) && BinaryPath().Match(line) is { Success: true } binary)
+                path = binary.Groups[1].Value;
+            else if (line.StartsWith("@@ ", StringComparison.Ordinal) || inHunks)
+            {
+                inHunks = true;
+                if (!line.StartsWith('\\'))
+                    hunks.Add(line);
+            }
+        }
+        Flush();
+        return steps;
+
+        void Flush()
+        {
+            if (path is not null)
+                steps.Add($"Edit `{Path.GetFullPath(Path.Combine(root, path))}`\n" + string.Join("\n", hunks).TrimEnd('\n'));
+        }
+    }
+
+    [GeneratedRegex(@"Binary files (?:a/(.+?)|/dev/null) and (?:b/.+|/dev/null) differ")]
+    private static partial Regex BinaryPath();
+
     // A Codex change lists several files under one title: each file's path line, then its hunks. Give each file its own step.
     private static IEnumerable<string> PerFile(string text)
     {
