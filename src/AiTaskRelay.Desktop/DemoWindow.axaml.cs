@@ -98,6 +98,7 @@ public sealed partial class DemoWindow : Window
         _livePoll.Tick += (_, _) => PollLive();
         _agoTimer.Tick += (_, _) => Clock.Tick();
         _agoTimer.Start();
+        LinkActions.OpenChat = OpenChatById;
         Opened += (_, _) =>
         {
             if (_startupError is null)

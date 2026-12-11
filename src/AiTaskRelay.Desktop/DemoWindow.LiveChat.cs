@@ -569,7 +569,7 @@ public sealed partial class DemoWindow
         var title = RailTaskTitle.Text ?? "this chat";
         var fork = record with
         {
-            Messages = [.. record.Messages.Take(line.Index + 1), new TaskMessage("Relay", $"Forked from {title}").Stamped()],
+            Messages = [.. record.Messages.Take(line.Index + 1), new TaskMessage("Relay", $"Forked from [{title.Replace('[', '(').Replace(']', ')')}]({LinkActions.ChatScheme}{current.ChatId})").Stamped()],
             ProviderSessions = ProviderSessionsEmpty, RunId = null, Outcome = null, Stage = TaskStage.ReadyForHandoff,
         };
         await StartChatIn(current.Repository, current.ChatId, fork);
@@ -615,11 +615,18 @@ public sealed partial class DemoWindow
         await OpenChat(history, next);
     }
 
-    private void OpenPastChat(object? sender, RoutedEventArgs args) => RunAction(async () =>
+    private void OpenPastChat(object? sender, RoutedEventArgs args)
     {
-        if ((sender as Control)?.DataContext is not ChatEntry entry || _chatHistory is not { } current || _chatsRoot is not { } root || !CanLeaveChat())
+        if ((sender as Control)?.DataContext is ChatEntry entry)
+            OpenChatById(entry.ChatId);
+    }
+
+    /// <summary>Opens a saved chat of this project; also what a "Forked from" link does.</summary>
+    private void OpenChatById(string chatId) => RunAction(async () =>
+    {
+        if (_chatHistory is not { } current || chatId == current.ChatId || _chatsRoot is not { } root || !CanLeaveChat())
             return;
-        if (await Task.Run(() => ChatHistory.Open(root, current.Repository, chatId: entry.ChatId)) is not var (history, worktree))
+        if (await Task.Run(() => ChatHistory.Open(root, current.Repository, chatId: chatId)) is not var (history, worktree))
         {
             await Add("Relay", "That chat's worktree is gone, so it cannot be reopened.");
             return;

@@ -621,9 +621,24 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </local:TranscriptListBox>
-        <Button x:Name="JumpToLatest" Grid.Row="0" IsVisible="False" Click="JumpToLatestClicked"
-                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10" Padding="12,5" CornerRadius="14"
-                Content="↓  Jump to latest" AutomationProperties.Name="Jump to the latest message" ToolTip.Tip="Scroll to the end and follow new output" />
+        <!-- Floats over the transcript: an opaque pill with a soft shadow, so the text under it never shows through. -->
+        <Border Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14" CornerRadius="16"
+                Background="#232A31" BorderBrush="#36404A" BorderThickness="1" BoxShadow="0 6 18 0 #73000000"
+                IsVisible="{Binding #JumpToLatest.IsVisible}" ZIndex="10">
+          <Button x:Name="JumpToLatest" IsVisible="False" Click="JumpToLatestClicked" Padding="14,6" CornerRadius="16"
+                  Background="Transparent" BorderThickness="0" Foreground="#E3E7EB" FontSize="12.5"
+                  Content="↓  Jump to latest" AutomationProperties.Name="Jump to the latest message" ToolTip.Tip="Scroll to the end and follow new output">
+            <Button.Styles>
+              <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="#2D3640" />
+                <Setter Property="Foreground" Value="#FFFFFF" />
+              </Style>
+              <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="#35404B" />
+              </Style>
+            </Button.Styles>
+          </Button>
+        </Border>
         <Grid Grid.Row="1">
           <Border x:Name="ActivityCard" Classes="card" Padding="12,7" Margin="0,6,0,8">
             <StackPanel Spacing="3">

@@ -25,6 +25,18 @@ public sealed class TranscriptLayoutTests
     }
 
     [Fact]
+    public void AChatLinkOpensThatChatInsteadOfAFile()
+    {
+        string? opened = null;
+        var before = LinkActions.OpenChat;
+        LinkActions.OpenChat = id => opened = id;
+        try { LinkActions.Open("relay-chat:0123456789abcdef0123456789abcdef"); }
+        finally { LinkActions.OpenChat = before; }
+        Assert.Equal("0123456789abcdef0123456789abcdef", opened);
+        Assert.Contains(MarkdownText.Parse("Forked from [Fix it](relay-chat:ab)"), part => part.Link == "relay-chat:ab");
+    }
+
+    [Fact]
     public void ForksAreListedUnderTheChatTheyCameFrom()
     {
         var now = DateTime.UtcNow;

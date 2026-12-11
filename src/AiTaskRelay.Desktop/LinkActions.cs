@@ -45,8 +45,17 @@ public static partial class LinkActions
         return new(null, path is null ? null : Path.GetFullPath(path), line);
     }
 
+    /// <summary>The "relay-chat:" scheme: a link to another saved chat (a fork's "Forked from" note), opened by the window.</summary>
+    internal const string ChatScheme = "relay-chat:";
+    public static Action<string>? OpenChat { get; set; }
+
     internal static void Open(string link)
     {
+        if (link.StartsWith(ChatScheme, StringComparison.Ordinal))
+        {
+            OpenChat?.Invoke(link[ChatScheme.Length..]);
+            return;
+        }
         var target = Resolve(link);
         if (target.Url is { } url)
             Start(new ProcessStartInfo(url) { UseShellExecute = true });
@@ -64,8 +73,13 @@ public static partial class LinkActions
 
     internal static ContextMenu Menu(string link, Control owner)
     {
-        var target = Resolve(link);
         var menu = new ContextMenu();
+        if (link.StartsWith(ChatScheme, StringComparison.Ordinal))
+        {
+            menu.Items.Add(Item("Open chat", () => Open(link)));
+            return menu;
+        }
+        var target = Resolve(link);
         if (target.Url is { } url)
         {
             menu.Items.Add(Item("Open in browser", () => Open(link)));
