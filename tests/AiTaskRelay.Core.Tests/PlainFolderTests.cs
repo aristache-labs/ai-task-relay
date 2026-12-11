@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using AiTaskRelay.Desktop;
 using Xunit;
 
@@ -24,6 +25,41 @@ public sealed class PlainFolderTests : IDisposable
         File.WriteAllText(Path.Combine(folder, "new.txt"), "new\n");
         File.WriteAllText(Path.Combine(folder, "node_modules", "big.js"), "changed");
         Assert.Equal(new[] { " M notes.txt", "?? new.txt" }, tracked.Snapshot().Changes.Order());
+    }
+
+    private sealed class PlainKey : IKeyProtector
+    {
+        public byte[] Protect(byte[] key) => [.. key];
+        public byte[] Unprotect(byte[] protectedKey) => [.. protectedKey];
+    }
+
+    [Fact]
+    public void ASavedChatReopensInItsWorktreeAndDeletingStartsAnEmptyOne()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "saved")).FullName;
+        var chats = Path.Combine(_root.FullName, "chats");
+        var worktree = GitWorktree.OpenPlainFolder(folder, Path.Combine(_root.FullName, "history-saved"));
+        var history = ChatHistory.Start(chats, folder, worktree, new PlainKey());
+        history.Store.Save(new TaskRecord("hi")
+        {
+            Agent = AgentKind.Claude, Stage = TaskStage.Completed, Messages = [new TaskMessage("You", "hi", true)],
+            ProviderSessions = ImmutableDictionary<AgentKind, string>.Empty.Add(AgentKind.Claude, "session-1"),
+        });
+
+        var (reopened, again) = ChatHistory.Open(chats, folder, new PlainKey())!.Value;
+        using (var session = new LiveChatSession(new FakeChatBackend(), again, AgentKind.Codex, reopened.Store))
+        {
+            Assert.Equal(worktree.Path, again.Path);
+            Assert.Equal(AgentKind.Claude, session.Snapshot.Active);
+            Assert.Equal("hi", Assert.Single(session.Record.Messages).Text);
+
+            var fresh = reopened.DeleteAndStartOver(again);
+            Assert.True(session.StartOver(fresh.Store));
+            Assert.Empty(session.Record.Messages);
+            Assert.Null(fresh.Store.Load());
+            Assert.Null(reopened.Store.Load());
+        }
+        Assert.Equal(ChatHistory.Open(chats, folder, new PlainKey())!.Value.History.ChatId, ChatHistory.Open(chats, folder, new PlainKey())!.Value.History.ChatId);
     }
 
     [Fact]
@@ -61,7 +97,7 @@ public sealed class PlainFolderTests : IDisposable
 
         var rows = ToolStep.Changed(string.Join(ToolStep.Separator, ToolStep.FromPatch(folder, tracked.DiffTrees(before, tracked.SnapshotTree()))));
 
-        Assert.Equal([("new.txt", 1, 0), ("README.md", 1, 1)], rows.Select(row => (row.Target, row.Added, row.Removed)).OrderBy(row => row.Target, StringComparer.Ordinal));
+        Assert.Equal([("README.md", 1, 1), ("new.txt", 1, 0)], rows.Select(row => (row.Target, row.Added, row.Removed)).OrderBy(row => row.Target, StringComparer.Ordinal));
     }
 
     [Fact]

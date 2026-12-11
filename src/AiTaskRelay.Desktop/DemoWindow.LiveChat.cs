@@ -10,6 +10,7 @@ public sealed partial class DemoWindow
 {
     private ILiveChatBackend? _chatBackend;
     private GitWorktree? _chatWorktree;
+    private ChatHistory? _chatHistory;
     private AgentKind _chatFirst;
     private bool _updatingChatPicker;
     private bool _updatingPreferences;
@@ -18,9 +19,10 @@ public sealed partial class DemoWindow
     private LiveChatSession? Chat => _session as LiveChatSession;
 
     // Live chat: nothing is sent until the operator sends a message; switching agents always shows a handoff preview first.
-    internal DemoWindow(ILiveChatBackend backend, GitWorktree worktree, AgentKind first = AgentKind.Codex) : this(noSave: true)
+    internal DemoWindow(ILiveChatBackend backend, GitWorktree worktree, AgentKind first = AgentKind.Codex, ChatHistory? history = null) : this(noSave: true)
     {
         _chatBackend = backend;
+        _chatHistory = history;
         _chatWorktree = worktree;
         _chatFirst = first;
         Title = "AI Task Relay — Live";
@@ -65,11 +67,11 @@ public sealed partial class DemoWindow
     private async Task InitializeChat()
     {
         _ = OpenSetupIfNeeded();
-        HistoryStatus.Text = "●  In memory · nothing saved";
-        var (backend, worktree, first) = (_chatBackend!, _chatWorktree!, _chatFirst);
+        HistoryStatus.Text = _chatHistory is null ? "●  In memory · nothing saved" : "●  Saved on this device · encrypted";
+        var (backend, worktree, first, history) = (_chatBackend!, _chatWorktree!, _chatFirst, _chatHistory);
         LinkActions.BaseFolder = worktree.Path;
         WorkspaceLabel.Text = worktree.PrivateGitDirectory is null ? "linked worktree" : "folder · edited in place";
-        var session = await Task.Run(() => new LiveChatSession(backend, worktree, first));
+        var session = await Task.Run(() => new LiveChatSession(backend, worktree, first, history?.Store));
         _session = session;
         foreach (var kind in new[] { AgentKind.Codex, AgentKind.Claude })
         {
@@ -80,6 +82,9 @@ public sealed partial class DemoWindow
             }
         }
 
+        // Only the app's own launch (which saves history) reads and writes the user's settings file.
+        if (history is not null && ChatSettings.Load(ChatSettings.DefaultPath) is { } settings)
+            RestoreSettings(settings, session);
         await Refresh();
         SyncMessages();
         await FillChatPicker();
@@ -309,7 +314,32 @@ public sealed partial class DemoWindow
         ChatPicker.IsEnabled = enabled && !snapshot.Busy;
         ApproveButton.IsEnabled = DenyButton.IsEnabled = !_closing && snapshot.Approval is not null;
         RecheckButton.IsEnabled = false;
-        NoSaveButton.IsVisible = NewSavedButton.IsVisible = DeleteHistoryButton.IsVisible = false;
+        NoSaveButton.IsVisible = NewSavedButton.IsVisible = false;
+        DeleteHistoryButton.IsVisible = _chatHistory is not null;
+        DeleteHistoryButton.IsEnabled = ConfirmDeleteButton.IsEnabled = enabled && !snapshot.Busy && !_writerHeld;
+    }
+
+    /// <summary>Deletes the saved conversation and its recovery copies, then starts an empty chat in the same worktree.</summary>
+    private async Task DeleteChat(LiveChatSession chat)
+    {
+        if (_chatHistory is not { } history || _chatWorktree is not { } worktree)
+            return;
+        var next = await Task.Run(() => history.DeleteAndStartOver(worktree));
+        if (!chat.StartOver(next.Store))
+        {
+            await Add("Relay", "The chat could not be cleared while an agent is working. Its saved copy was deleted; stop the turn and try again.");
+            return;
+        }
+        _chatHistory = next;
+        DeleteConfirmation.IsVisible = false;
+        _chat.Clear();
+        _lines.Clear();
+        _shown = 0;
+        _live = null;
+        await Refresh();
+        await FillChatPicker();
+        ActivityLabel.Text = "CHAT DELETED";
+        ActivityText.Text = "The conversation and its recovery copies were removed. Worktree files were kept.";
     }
 
     private void UpdateChatNotice(ChatSnapshot snapshot)
@@ -409,6 +439,28 @@ public sealed partial class DemoWindow
         chat.SetPreference(kind, preference);
         levels.Content = LevelsSummary(boxes.Select(box => (string)box.Tag!).ToList(), preference);
         _pickerFor = null;
+    }
+
+    private CheckBox[] ShareBoxes => [ShareRequest, ShareFindings, ShareFiles, ShareChecks, ShareTranscript];
+
+    private void RestoreSettings(ChatSettings settings, LiveChatSession chat)
+    {
+        settings.Apply(chat);
+        if (settings.View >= 0 && settings.View < TranscriptViews.Length)
+            ViewSelector.SelectedIndex = settings.View;
+        ShowTurnStats.IsChecked = settings.ShowTurnStats;
+        foreach (var (box, on) in ShareBoxes.Zip(settings.Share ?? []))
+            box.IsChecked = on;
+    }
+
+    /// <summary>Written when the window closes, for the app's own launch only.</summary>
+    private void SaveSettings()
+    {
+        if (_chatHistory is null || Chat is not { } chat)
+            return;
+        new ChatSettings(ViewSelector.SelectedIndex, ShowTurnStats.IsChecked == true, ShareBoxes.Select(box => box.IsChecked == true).ToArray(),
+            new() { [AgentKind.Codex] = ChatSettings.Capture(chat, AgentKind.Codex), [AgentKind.Claude] = ChatSettings.Capture(chat, AgentKind.Claude) })
+            .Save(ChatSettings.DefaultPath);
     }
 
     private void PreferenceChanged(object? sender, RoutedEventArgs args)

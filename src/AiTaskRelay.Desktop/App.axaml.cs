@@ -32,11 +32,15 @@ public sealed partial class App : Application
         try
         {
             var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiTaskRelay");
-            // A Git repository gets its own linked worktree; a plain folder is edited in place, tracked by Relay's private history.
+            var chats = Path.Combine(data, "chats");
+            // The project's saved chat reopens in its own worktree. Otherwise a Git repository gets a new linked worktree and a plain
+            // folder is edited in place, tracked by Relay's private history.
+            if (ChatHistory.Open(chats, repository) is var (history, saved))
+                return new DemoWindow(new RealLiveChatBackend(), saved, DemoWindow.LastAgent(), history);
             var worktree = GitWorktree.IsRepository(repository)
                 ? GitWorktree.CreateLinked(repository, Path.Combine(data, "worktrees"))
                 : GitWorktree.OpenPlainFolder(repository, Path.Combine(data, "folder-history"));
-            return new DemoWindow(new RealLiveChatBackend(), worktree, DemoWindow.LastAgent());
+            return new DemoWindow(new RealLiveChatBackend(), worktree, DemoWindow.LastAgent(), ChatHistory.Start(chats, repository, worktree));
         }
         catch (IOException error)
         {

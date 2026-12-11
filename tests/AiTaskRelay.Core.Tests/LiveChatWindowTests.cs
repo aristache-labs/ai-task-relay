@@ -341,8 +341,8 @@ public sealed class LiveChatWindowTests
             Get<CheckBox>(window, "ShowTurnStats").IsChecked = false;
             view.SelectedIndex = 1;
             // The turn's "Changed files" card shows in every view, like Claude Code's.
-            Assert.Equal(["You: Update the README", reply], Lines(window)[..2]);
-            Assert.EndsWith($"Ran `git status`{ToolStep.Separator}Edited 1 file · +1 −0\nREADME.md", Assert.Single(Lines(window)[2..]));
+            // The fake agent reports an edit but writes nothing: the Changed files card follows the folder, so there is none.
+            Assert.Equal(["You: Update the README", reply], Lines(window));
         }
         finally
         {

@@ -86,6 +86,7 @@ public sealed partial class DemoWindow : Window
         InitializeComponent();
         // Tunnel: the TextBox accepts Return and would insert the newline before a bubbling handler saw the key.
         Composer.AddHandler(KeyDownEvent, ComposerKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        ChatList.AddHandler(Avalonia.Controls.Primitives.ToggleButton.IsCheckedChangedEvent, RevealOpened);
         _minimumWindowSize = new Size(MinWidth, MinHeight);
         Win32Properties.AddWndProcHookCallback(this, ObserveWindowMove);
         ChatList.ItemsSource = _chat;
@@ -425,6 +426,11 @@ public sealed partial class DemoWindow : Window
     private void CancelDeleteHistory(object? sender, RoutedEventArgs args) => DeleteConfirmation.IsVisible = false;
     private void DeleteHistory(object? sender, RoutedEventArgs args) => RunAction(async () =>
     {
+        if (DeleteConfirmation.IsVisible && Chat is { } chat)
+        {
+            await DeleteChat(chat);
+            return;
+        }
         if (!DeleteConfirmation.IsVisible || _history is null)
             return;
         var history = _history;
@@ -762,6 +768,27 @@ public sealed partial class DemoWindow : Window
             ChangesToggle.Focus();
     }
 
+    /// <summary>
+    /// A row opened near the bottom grows below the window. Once it has laid out, scroll just enough to show what opened,
+    /// never so far that the row's own header leaves the top.
+    /// </summary>
+    private void RevealOpened(object? sender, RoutedEventArgs args)
+    {
+        if (args.Source is not Avalonia.Controls.Primitives.ToggleButton { IsChecked: true } toggle || toggle.Parent is not Control opened)
+            return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (ChatList.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is not { } viewer ||
+                opened.TranslatePoint(default, viewer) is not { } top)
+                return;
+            const double Gap = 12;
+            var overflow = top.Y + opened.Bounds.Height + Gap - viewer.Viewport.Height;
+            var room = top.Y - Gap;
+            if (overflow > 0 && room > 0)
+                viewer.Offset = viewer.Offset.WithY(viewer.Offset.Y + Math.Min(overflow, room));
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
     private void ViewChanges(object? sender, RoutedEventArgs args)
     {
         if (!ChangesPanel.IsVisible)
@@ -1079,6 +1106,7 @@ public sealed partial class DemoWindow : Window
         args.Cancel = true;
         if (_closing)
             return;
+        SaveSettings();
         _closing = true;
         _stream.Stop();
         _livePoll.Stop();

@@ -60,12 +60,42 @@ internal sealed class LiveChatSession : IRelaySession
     private int _version;
     private bool _disposed;
 
-    internal LiveChatSession(ILiveChatBackend backend, GitWorktree worktree, AgentKind first)
+    private ITaskStore _store;
+
+    /// <summary>A saved chat in <paramref name="store"/> is reopened as it was: its agent, messages and provider sessions, so the next message continues it.</summary>
+    internal LiveChatSession(ILiveChatBackend backend, GitWorktree worktree, AgentKind first, ITaskStore? store = null)
     {
         _backend = backend;
         _worktree = worktree;
         _active = first;
         _lease = new WindowsWriterLease(worktree.Path);
+        _store = store ?? new MemoryTaskStore();
+        if (_store.Load() is { Agent: { } agent } saved)
+        {
+            _relay = new TaskCoordinator(worktree, _lease, _store, saved);
+            _active = agent;
+            foreach (var (kind, session) in saved.ProviderSessions)
+            {
+                _providerSessions[kind] = session;
+                _relay?.SetProviderSession(kind, session);
+            }
+            _status = $"Reopened the saved chat. The next message continues with {agent}.";
+        }
+    }
+
+    /// <summary>Forgets the conversation and starts the next one in <paramref name="store"/>. Refused while a turn runs. The worktree's files stay.</summary>
+    internal bool StartOver(ITaskStore store)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _current is not null || _lease.IsHeld)
+                return false;
+            (_store, _relay, _empty, _approval, _streaming) = (store, null, new TaskRecord(""), null, null);
+            _providerSessions.Clear();
+            _status = "Nothing has been sent. Choose a model and effort, then send the first message.";
+            _version++;
+            return true;
+        }
     }
 
     /// <summary>Before the first message there is nothing to hand over, so the operator may pick either agent directly.</summary>
@@ -254,7 +284,7 @@ internal sealed class LiveChatSession : IRelaySession
             bool started;
             if (_relay is null)
             {
-                _relay = new TaskCoordinator(_worktree, _lease, new MemoryTaskStore(), new TaskRecord(text) { Messages = _empty.Messages });
+                _relay = new TaskCoordinator(_worktree, _lease, _store, new TaskRecord(text) { Messages = _empty.Messages });
                 started = _relay.Start(agent.Adapter);
             }
             else
@@ -499,7 +529,10 @@ internal sealed class LiveChatSession : IRelaySession
             if (ChangesText() is { } changes)
                 _relay!.AppendMessage(new TaskMessage($"{kind} · changes", changes));
             if (agent.ProviderSession() is { Length: > 0 } session)
+            {
                 _providerSessions[kind] = session;
+                _relay?.SetProviderSession(kind, session);
+            }
             _relay!.ObserveWriterExit();
             var outcome = _relay.Task.Outcome;
             _status = !empty ? $"Windows could not confirm the {kind} job empty. Sending stays blocked until it is."

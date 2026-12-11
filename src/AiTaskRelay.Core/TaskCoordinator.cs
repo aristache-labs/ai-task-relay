@@ -77,6 +77,14 @@ public sealed class TaskCoordinator
         }
     }
 
+    /// <summary>The provider's own session id for this agent, kept with the task so a reopened chat resumes the same conversation.</summary>
+    public void SetProviderSession(AgentKind kind, string session)
+    {
+        lock (_gate)
+            if (_task.ProviderSessions.GetValueOrDefault(kind) != session)
+                Save(_task with { ProviderSessions = _task.ProviderSessions.SetItem(kind, session) });
+    }
+
     public void AppendMessage(TaskMessage message, bool includeAsCorrection = false)
     {
         lock (_gate)
