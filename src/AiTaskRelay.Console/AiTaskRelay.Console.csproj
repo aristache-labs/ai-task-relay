@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AiTaskRelay.Desktop" />
+    <InternalsVisibleTo Include="AiTaskRelay.Core.Tests" />
     <ProjectReference Include="../AiTaskRelay.Core/AiTaskRelay.Core.csproj" />
     <ProjectReference Include="../AiTaskRelay.Platform.Windows/AiTaskRelay.Platform.Windows.csproj" />
     <ProjectReference Include="../AiTaskRelay.Codex/AiTaskRelay.Codex.csproj" />
