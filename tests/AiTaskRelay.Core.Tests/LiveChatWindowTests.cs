@@ -3,6 +3,7 @@ using AiTaskRelay.Desktop;
 using AiTaskRelay.Harness;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Layout;
@@ -98,6 +99,26 @@ public sealed class LiveChatWindowTests
                 models.Focus();
                 window.MouseMove(composer.TranslatePoint(new Point(16, 16), window)!.Value);
                 await Until(() => inputBorder.Background is ISolidColorBrush brush && brush.Color == Color.Parse("#20252A"));
+
+                await CheckMenu(efforts, "EFFORT FOR CODEX", "Less time spent reasoning.");
+                await CheckMenu(permissions, "CODEX PERMISSIONS", "Reads the project and asks before actions that need more access.");
+                var approveForMe = new DemoWindow.ModeChoice(AgentKind.Codex, PermissionMode.AcceptEdits);
+                var label = permissions.SelectionBoxItemTemplate!.Build(approveForMe) as TextBlock;
+                Assert.NotNull(label);
+                label.DataContext = approveForMe;
+                Assert.Equal("Approve for me", label.Text);
+
+                async Task CheckMenu(ComboBox menu, string heading, string description)
+                {
+                    menu.IsDropDownOpen = true;
+                    var popup = menu.GetVisualDescendants().OfType<Popup>().Single();
+                    IEnumerable<TextBlock> Texts() => popup.Child!.GetVisualDescendants().OfType<TextBlock>();
+                    await Until(() => Texts().Any(text => text.Text == description));
+                    Assert.Contains(Texts(), text => text.Text == heading);
+                    Assert.Contains(Texts(), text => text.Text == "Applies from the next message");
+                    Assert.Single(Texts(), text => text.Text == "✓" && text.IsVisible);
+                    menu.IsDropDownOpen = false;
+                }
 
                 double CenterY(Control control) =>
                     control.TranslatePoint(new Point(0, control.Bounds.Height / 2), window)!.Value.Y;

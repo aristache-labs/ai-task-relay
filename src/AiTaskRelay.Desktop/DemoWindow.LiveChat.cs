@@ -130,6 +130,8 @@ public sealed partial class DemoWindow
         _updatingChatPicker = true;
         _pickerFor = kind;
         ChatAgentLabel.Text = kind.ToString();
+        ChatEffortSelector.Heading = $"EFFORT FOR {kind.ToString().ToUpperInvariant()}";
+        ChatModeSelector.Heading = $"{kind.ToString().ToUpperInvariant()} PERMISSIONS";
         ChatModelSelector.ItemsSource = models;
         ChatModelSelector.SelectedItem = model;
         ChatEffortSelector.ItemsSource = model?.Efforts;
@@ -141,9 +143,21 @@ public sealed partial class DemoWindow
         _updatingChatPicker = false;
     }
 
-    private sealed record ModeChoice(AgentKind Agent, PermissionMode Mode)
+    internal sealed record ModeChoice(AgentKind Agent, PermissionMode Mode)
     {
         public override string ToString() => PermissionModes.Label(Agent, Mode);
+
+        public string Description => (Agent, Mode) switch
+        {
+            (AgentKind.Codex, PermissionMode.Ask) => "Reads the project and asks before actions that need more access.",
+            (AgentKind.Codex, PermissionMode.AcceptEdits) => "Edits within the worktree and asks before going beyond the sandbox.",
+            (AgentKind.Codex, PermissionMode.Plan) => "Reads files without writing or asking to leave the sandbox.",
+            (_, PermissionMode.FullAccess) => "Runs with unrestricted access and skips approval prompts.",
+            (_, PermissionMode.Ask) => "Asks before tool actions that require approval.",
+            (_, PermissionMode.AcceptEdits) => "Accepts file edits automatically. Other tools can still require approval.",
+            (_, PermissionMode.Plan) => "Explores the project and proposes a plan in read-only mode.",
+            _ => "Lets Claude evaluate whether tool actions should proceed.",
+        };
     }
 
     private void ChatModeChanged(object? sender, SelectionChangedEventArgs args)

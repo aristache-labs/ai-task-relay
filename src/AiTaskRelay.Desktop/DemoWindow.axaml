@@ -23,6 +23,20 @@
     <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver">#2B463E</SolidColorBrush>
     <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed">#344F46</SolidColorBrush>
     <x:Double x:Key="ComboBoxThemeMinWidth">0</x:Double>
+    <DataTemplate x:Key="ComposerMenuSelection">
+      <TextBlock Text="{Binding Converter={x:Static local:ComposerMenu.Label}}" />
+    </DataTemplate>
+    <DataTemplate x:Key="ComposerMenuRow">
+      <Grid ColumnDefinitions="216,18" Margin="0,1">
+        <StackPanel Spacing="2">
+          <TextBlock FontWeight="SemiBold" Text="{Binding Converter={x:Static local:ComposerMenu.Label}}" />
+          <TextBlock Text="{Binding Converter={x:Static local:ComposerMenu.Description}}"
+                     FontSize="11" Foreground="#A4ACB5" TextWrapping="Wrap" />
+        </StackPanel>
+        <TextBlock Grid.Column="1" Text="✓" Foreground="#6FD6B2" HorizontalAlignment="Right"
+                   IsVisible="{Binding $parent[ComboBoxItem].IsSelected}" />
+      </Grid>
+    </DataTemplate>
   </Window.Resources>
   <Window.Styles>
     <Style Selector="Button">
@@ -411,12 +425,14 @@
                           IsVisible="{Binding IsVisible, ElementName=ChatPicker}" IsEnabled="{Binding IsEnabled, ElementName=ChatPicker}">
                     <StackPanel Orientation="Horizontal">
                       <TextBlock Text="Effort" Classes="muted" FontSize="12" VerticalAlignment="Center" />
-                      <ComboBox x:Name="ChatEffortSelector" Classes="compact"
-                            DisplayMemberBinding="{Binding Converter={x:Static local:EffortNames.Converter}}" AutomationProperties.Name="Effort for the active agent"
+                      <local:ComposerMenu x:Name="ChatEffortSelector" Classes="compact"
+                            SelectionBoxItemTemplate="{StaticResource ComposerMenuSelection}" ItemTemplate="{StaticResource ComposerMenuRow}"
+                            AutomationProperties.Name="Effort for the active agent"
                             SelectionChanged="ChatPickerChanged" PlaceholderText="Effort" />
                     </StackPanel>
                   </Border>
-                  <ComboBox x:Name="ChatModeSelector" Classes="compact" AutomationProperties.Name="Permissions for the active agent"
+                  <local:ComposerMenu x:Name="ChatModeSelector" Classes="compact" AutomationProperties.Name="Permissions for the active agent"
+                            SelectionBoxItemTemplate="{StaticResource ComposerMenuSelection}" ItemTemplate="{StaticResource ComposerMenuRow}"
                             IsVisible="{Binding IsVisible, ElementName=ChatPicker}" IsEnabled="{Binding IsEnabled, ElementName=ChatPicker}"
                             SelectionChanged="ChatModeChanged" PlaceholderText="Permissions" />
                 <Button x:Name="SwitchButton" Classes="switchAgent" Padding="7,4" FontSize="12" MinHeight="28"
