@@ -45,7 +45,7 @@ public static class PermissionModes
     /// </summary>
     public static (string Sandbox, string Approval) Codex(PermissionMode mode) => mode switch
     {
-        PermissionMode.Ask => ("read-only", "untrusted"),
+        PermissionMode.Ask => ("read-only", "on-request"),
         PermissionMode.Plan => ("read-only", "never"),
         PermissionMode.FullAccess => ("danger-full-access", "never"),
         _ => ("workspace-write", "on-request"),
