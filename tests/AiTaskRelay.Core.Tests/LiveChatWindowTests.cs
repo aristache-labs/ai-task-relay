@@ -102,20 +102,22 @@ public sealed class LiveChatWindowTests
 
                 await CheckMenu(efforts, "EFFORT FOR CODEX", "Less time spent reasoning.");
                 await CheckMenu(permissions, "CODEX PERMISSIONS", "Reads the project and asks before actions that need more access.");
+                await CheckMenu(models, "MODEL FOR CODEX", "gpt-6.1-sol");
+                await CheckMenu(Get<ComboBox>(window, "ViewSelector"), "TRANSCRIPT VIEW", "Conversation, Relay notes, and simple progress.", hasFooter: false);
                 var approveForMe = new DemoWindow.ModeChoice(AgentKind.Codex, PermissionMode.AcceptEdits);
                 var label = permissions.SelectionBoxItemTemplate!.Build(approveForMe) as TextBlock;
                 Assert.NotNull(label);
                 label.DataContext = approveForMe;
                 Assert.Equal("Approve for me", label.Text);
 
-                async Task CheckMenu(ComboBox menu, string heading, string description)
+                async Task CheckMenu(ComboBox menu, string heading, string rowText, bool hasFooter = true)
                 {
                     menu.IsDropDownOpen = true;
                     var popup = menu.GetVisualDescendants().OfType<Popup>().Single();
                     IEnumerable<TextBlock> Texts() => popup.Child!.GetVisualDescendants().OfType<TextBlock>();
-                    await Until(() => Texts().Any(text => text.Text == description));
+                    await Until(() => Texts().Any(text => text.Text == rowText));
                     Assert.Contains(Texts(), text => text.Text == heading);
-                    Assert.Contains(Texts(), text => text.Text == "Applies from the next message");
+                    Assert.Equal(hasFooter, Texts().Any(text => text.Text == "Applies from the next message" && text.IsEffectivelyVisible));
                     Assert.Single(Texts(), text => text.Text == "✓" && text.IsVisible);
                     menu.IsDropDownOpen = false;
                 }
@@ -131,6 +133,10 @@ public sealed class LiveChatWindowTests
 
             var approval = Get<Border>(window, "ApprovalCard");
             await Until(() => approval.IsVisible);
+            var transcript = Get<ListBox>(window, "ChatList");
+            await Until(() => transcript.ContainerFromIndex(0) is { Bounds.Height: > 0 });
+            var firstMessage = transcript.ContainerFromIndex(0)!;
+            Assert.InRange(firstMessage.TranslatePoint(default, transcript)!.Value.Y, 0, 20);
             Assert.Contains("tracked.txt", Get<TextBlock>(window, "ApprovalDetail").Text);
             Assert.False(Get<Button>(window, "SwitchButton").IsEnabled);
             Click(Get<Button>(window, "ApproveButton"));
@@ -144,9 +150,13 @@ public sealed class LiveChatWindowTests
             Click(switchAgent);
             var confirm = Get<Button>(window, "ConfirmButton");
             await Until(() => confirm.IsEnabled);
+            var payload = Get<SelectableTextBlock>(window, "PreviewText");
+            var lastReviewed = payload.Text;
+            Assert.StartsWith("Continue the existing task in this worktree.", lastReviewed);
             var previewModels = Get<ComboBox>(window, "DemoModelSelector");
             previewModels.SelectedItem = ((IEnumerable<ModelOption>)previewModels.ItemsSource!).Single(model => model.Id == "claude-sonnet-5-5");
             Assert.False(confirm.IsEnabled);
+            Assert.Equal(lastReviewed, payload.Text);
             Click(Get<Button>(window, "ReviewDemoSelectionButton"));
             await Until(() => confirm.IsEnabled);
             Click(confirm);
@@ -236,7 +246,8 @@ public sealed class LiveChatWindowTests
             Click(Get<Button>(window, "SettingsButton"));
             Get<TabControl>(window, "SettingsTabs").SelectedIndex = 1;
             Assert.True(Get<Grid>(window, "ChatAgentSettings").IsVisible);
-            Get<ComboBox>(window, "CodexPreferredModel").SelectedItem = "gpt-6.1-terra";
+            var preferredModel = Get<ComboBox>(window, "CodexPreferredModel");
+            preferredModel.SelectedItem = preferredModel.Items.OfType<ModelOption>().Single(model => model.Id == "gpt-6.1-terra");
             var levels = Get<Button>(window, "CodexLevels");
             Assert.Equal("All levels", levels.Content);
             foreach (var box in ((StackPanel)((Flyout)levels.Flyout!).Content!).Children.OfType<CheckBox>())

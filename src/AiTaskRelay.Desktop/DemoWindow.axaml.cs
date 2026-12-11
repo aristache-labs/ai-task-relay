@@ -559,6 +559,8 @@ public sealed partial class DemoWindow : Window
         else
         {
             _demoPreviewReceiver = preview.Receiver;
+            DemoModelSelector.Heading = $"MODEL FOR {preview.Receiver.ToString().ToUpperInvariant()}";
+            DemoEffortSelector.Heading = $"EFFORT FOR {preview.Receiver.ToString().ToUpperInvariant()}";
             var selection = PreviewSelection(preview.Receiver);
             var models = PreviewModels(preview.Receiver);
             var model = models.FirstOrDefault(option => option.Id == selection?.Model);
@@ -618,8 +620,7 @@ public sealed partial class DemoWindow : Window
 
         SelectForPreview(receiver, updated);
         _preview = null;
-        PreviewNote.Text = "The model or effort changed. Review the updated handoff before confirming.";
-        PreviewText.Text = "";
+        PreviewNote.Text = "The text below is from the previous review. Review the updated handoff before confirming.";
         ConfirmButton.IsVisible = false;
         ReviewDemoSelectionButton.IsVisible = true;
         SetControls(busy: false);
@@ -1007,6 +1008,8 @@ public sealed partial class DemoWindow : Window
 
     /// <summary>Which lines the transcript shows, like Claude Code's Transcript view. Your messages and agent replies always show.</summary>
     internal enum TranscriptView { Normal, Focus, Thinking, Verbose }
+
+    public static Array TranscriptViews { get; } = Enum.GetValues<TranscriptView>();
 
     /// <param name="Status">The progress line shown during a running turn, when the selected view includes it.</param>
     public sealed record ChatLine(string Author, string Text, bool IsUser, string? Status = null)

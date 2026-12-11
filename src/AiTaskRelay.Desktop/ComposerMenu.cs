@@ -18,12 +18,13 @@ public sealed class ComposerMenu : ComboBox
     };
 
     public string? Heading { get => _heading.Text; set => _heading.Text = value; }
+    public bool AppliesFromNextMessage { get; set; }
 
     public static readonly IValueConverter Label = new FuncValueConverter<object?, string?>(item => item switch
     {
         DemoWindow.ModeChoice mode => mode.ToString().Split(" · ", 2)[0],
         string effort => AgentPreference.Label(effort),
-        _ => null,
+        _ => item?.ToString(),
     });
 
     public static readonly IValueConverter Description = new FuncValueConverter<object?, string?>(item => item switch
@@ -33,7 +34,12 @@ public sealed class ComposerMenu : ComboBox
         "minimal" or "low" => "Less time spent reasoning.",
         "medium" => "Balances reasoning time and depth.",
         "high" or "xhigh" or "max" or "ultra" => "More time for deeper reasoning.",
-        _ => "Uses the provider’s default reasoning effort.",
+        ModelOption.NoEffortControl => "Uses the provider’s default reasoning effort.",
+        DemoWindow.TranscriptView.Normal => "Conversation, Relay notes, and simple progress.",
+        DemoWindow.TranscriptView.Focus => "Messages, replies, and handoffs.",
+        DemoWindow.TranscriptView.Thinking => "Detailed progress and available reasoning summaries.",
+        DemoWindow.TranscriptView.Verbose => "Detailed progress and individual tool and command entries.",
+        _ => null,
     });
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
@@ -49,6 +55,7 @@ public sealed class ComposerMenu : ComboBox
         frame.CornerRadius = new CornerRadius(8);
         var footer = new Border
         {
+            IsVisible = AppliesFromNextMessage,
             BorderThickness = new Thickness(0, 1, 0, 0),
             BorderBrush = Brush.Parse("#323840"),
             Margin = new Thickness(4, 4, 4, 0),

@@ -130,6 +130,7 @@ public sealed partial class DemoWindow
         _updatingChatPicker = true;
         _pickerFor = kind;
         ChatAgentLabel.Text = kind.ToString();
+        ChatModelSelector.Heading = $"MODEL FOR {kind.ToString().ToUpperInvariant()}";
         ChatEffortSelector.Heading = $"EFFORT FOR {kind.ToString().ToUpperInvariant()}";
         ChatModeSelector.Heading = $"{kind.ToString().ToUpperInvariant()} PERMISSIONS";
         ChatModelSelector.ItemsSource = models;
@@ -350,8 +351,8 @@ public sealed partial class DemoWindow
     {
         var preference = chat.Preference(kind);
         var all = chat.Listed(kind);
-        model.ItemsSource = all.Select(option => option.Id).ToList();
-        model.SelectedItem = preference.PreferredModel;
+        model.ItemsSource = all;
+        model.SelectedItem = all.FirstOrDefault(option => option.Id == preference.PreferredModel);
         enabled.IsChecked = preference.Enabled;
 
         // Every level any of this provider's models lists, in the provider's order; each is a checkbox in the button's flyout.
@@ -359,7 +360,7 @@ public sealed partial class DemoWindow
         var boxes = listed.Select(effort => new CheckBox { Content = AgentPreference.Label(effort), Tag = effort, IsChecked = preference.Allows(effort) }).ToList();
         foreach (var box in boxes)
             box.IsCheckedChanged += (_, _) => LevelsChanged(chat, kind, levels, boxes);
-        levels.Flyout = new Flyout { Content = new StackPanel { Spacing = 2, Children = { new TextBlock {
+        levels.Flyout = new Flyout { FlyoutPresenterClasses = { "pickerMenu" }, Content = new StackPanel { Spacing = 2, Children = { new TextBlock {
             Text = "Choose which levels appear in the picker. Availability varies by model.", TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 240,
             Classes = { "muted" } } } } };
         foreach (var box in boxes)
@@ -388,8 +389,8 @@ public sealed partial class DemoWindow
     {
         if (_updatingPreferences || Chat is not { } chat)
             return;
-        chat.SetPreference(AgentKind.Codex, chat.Preference(AgentKind.Codex) with { PreferredModel = CodexPreferredModel.SelectedItem as string, Enabled = CodexEnabled.IsChecked != false });
-        chat.SetPreference(AgentKind.Claude, chat.Preference(AgentKind.Claude) with { PreferredModel = ClaudePreferredModel.SelectedItem as string, Enabled = ClaudeEnabled.IsChecked != false });
+        chat.SetPreference(AgentKind.Codex, chat.Preference(AgentKind.Codex) with { PreferredModel = (CodexPreferredModel.SelectedItem as ModelOption)?.Id, Enabled = CodexEnabled.IsChecked != false });
+        chat.SetPreference(AgentKind.Claude, chat.Preference(AgentKind.Claude) with { PreferredModel = (ClaudePreferredModel.SelectedItem as ModelOption)?.Id, Enabled = ClaudeEnabled.IsChecked != false });
         _pickerFor = null;
     }
 }

@@ -29,8 +29,9 @@
     <DataTemplate x:Key="ComposerMenuRow">
       <Grid ColumnDefinitions="216,18" Margin="0,1">
         <StackPanel Spacing="2">
-          <TextBlock FontWeight="SemiBold" Text="{Binding Converter={x:Static local:ComposerMenu.Label}}" />
-          <TextBlock Text="{Binding Converter={x:Static local:ComposerMenu.Description}}"
+          <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Converter={x:Static local:ComposerMenu.Label}}" />
+          <TextBlock x:Name="MenuDescription" Text="{Binding Converter={x:Static local:ComposerMenu.Description}}"
+                     IsVisible="{Binding Text, ElementName=MenuDescription, Converter={x:Static ObjectConverters.IsNotNull}}"
                      FontSize="11" Foreground="#A4ACB5" TextWrapping="Wrap" />
         </StackPanel>
         <TextBlock Grid.Column="1" Text="✓" Foreground="#6FD6B2" HorizontalAlignment="Right"
@@ -69,6 +70,16 @@
       <Setter Property="BorderBrush" Value="#2C3238" />
       <Setter Property="CornerRadius" Value="6" />
       <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="ComboBox.richMenu">
+      <Setter Property="SelectionBoxItemTemplate" Value="{StaticResource ComposerMenuSelection}" />
+      <Setter Property="ItemTemplate" Value="{StaticResource ComposerMenuRow}" />
+    </Style>
+    <Style Selector="FlyoutPresenter.pickerMenu">
+      <Setter Property="Background" Value="#1B1F23" />
+      <Setter Property="BorderBrush" Value="#323840" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="10,8" />
     </Style>
     <Style Selector="ComboBox.compact">
       <Setter Property="MinHeight" Value="28" />
@@ -219,14 +230,10 @@
             <Border CornerRadius="6" Background="#1A2B26" BorderBrush="#3A6B5C" BorderThickness="1" Padding="10,4" VerticalAlignment="Center">
               <TextBlock x:Name="ActiveAgent" Text="●  No active run" Foreground="#6FD6B2" FontWeight="SemiBold" FontSize="12" />
             </Border>
-            <ComboBox x:Name="ViewSelector" Classes="compact" SelectedIndex="0" SelectionChanged="ViewChanged"
+            <local:ComposerMenu x:Name="ViewSelector" Classes="compact richMenu" Heading="TRANSCRIPT VIEW"
+                      ItemsSource="{x:Static local:DemoWindow.TranscriptViews}" SelectedIndex="0" SelectionChanged="ViewChanged"
                       AutomationProperties.Name="Transcript view"
-                      ToolTip.Tip="Choose how much activity appears in the conversation.">
-              <ComboBoxItem Content="Normal" ToolTip.Tip="Conversation, Relay notes, and simple progress." />
-              <ComboBoxItem Content="Focus" ToolTip.Tip="Messages, replies, and handoffs." />
-              <ComboBoxItem Content="Thinking" ToolTip.Tip="Detailed progress and any reasoning summaries the provider shares." />
-              <ComboBoxItem Content="Verbose" ToolTip.Tip="Detailed progress, provider summaries, and individual tool and command entries." />
-            </ComboBox>
+                      ToolTip.Tip="Choose how much activity appears in the conversation." />
             <Button x:Name="ChangesToggle" Click="ToggleChanges" AutomationProperties.Name="Changes &amp; checks">
               <StackPanel Orientation="Horizontal" Spacing="7">
                 <TextBlock Text="◫" />
@@ -247,12 +254,13 @@
         <local:TranscriptListBox x:Name="ChatList" Background="Transparent" BorderThickness="0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Shared conversation">
           <ListBox.ItemsPanel>
-            <ItemsPanelTemplate><VirtualizingStackPanel VerticalAlignment="Bottom" /></ItemsPanelTemplate>
+            <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
           </ListBox.ItemsPanel>
           <ListBox.Styles>
             <Style Selector="ListBoxItem">
               <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-              <Setter Property="Padding" Value="0,6"/>
+              <Setter Property="Margin" Value="0,1"/>
+              <Setter Property="Padding" Value="0,5"/>
               <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
             </Style>
             <!-- Rows are never selected; no hover or press highlight behind the message bubbles either. -->
@@ -372,12 +380,12 @@
                 <Grid x:Name="DemoSelectionPanel" ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="False">
                   <StackPanel Spacing="4">
                     <TextBlock x:Name="PreviewModelLabel" Text="Simulated model" Classes="muted" />
-                    <ComboBox x:Name="DemoModelSelector" HorizontalAlignment="Stretch" AutomationProperties.Name="Receiving agent model"
+                    <local:ComposerMenu x:Name="DemoModelSelector" Classes="richMenu" HorizontalAlignment="Stretch" AutomationProperties.Name="Receiving agent model"
                               SelectionChanged="DemoSelectionChanged" />
                   </StackPanel>
                   <StackPanel Grid.Column="1" Spacing="4">
                     <TextBlock Text="Effort" Classes="muted" />
-                    <ComboBox x:Name="DemoEffortSelector" DisplayMemberBinding="{Binding Converter={x:Static local:EffortNames.Converter}}"
+                    <local:ComposerMenu x:Name="DemoEffortSelector" Classes="richMenu"
                               HorizontalAlignment="Stretch" AutomationProperties.Name="Receiving agent effort" SelectionChanged="DemoSelectionChanged" />
                   </StackPanel>
                 </Grid>
@@ -417,7 +425,7 @@
                   <Border x:Name="ChatPicker" Classes="composerPicker" IsVisible="False" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                       <TextBlock Text="Model" Classes="muted" FontSize="12" VerticalAlignment="Center" />
-                      <ComboBox x:Name="ChatModelSelector" Classes="compact" MaxWidth="155"
+                      <local:ComposerMenu x:Name="ChatModelSelector" Classes="compact richMenu" MaxWidth="155" AppliesFromNextMessage="True"
                             AutomationProperties.Name="Model for the active agent" SelectionChanged="ChatPickerChanged" PlaceholderText="Model" />
                     </StackPanel>
                   </Border>
@@ -425,14 +433,12 @@
                           IsVisible="{Binding IsVisible, ElementName=ChatPicker}" IsEnabled="{Binding IsEnabled, ElementName=ChatPicker}">
                     <StackPanel Orientation="Horizontal">
                       <TextBlock Text="Effort" Classes="muted" FontSize="12" VerticalAlignment="Center" />
-                      <local:ComposerMenu x:Name="ChatEffortSelector" Classes="compact"
-                            SelectionBoxItemTemplate="{StaticResource ComposerMenuSelection}" ItemTemplate="{StaticResource ComposerMenuRow}"
+                      <local:ComposerMenu x:Name="ChatEffortSelector" Classes="compact richMenu" AppliesFromNextMessage="True"
                             AutomationProperties.Name="Effort for the active agent"
                             SelectionChanged="ChatPickerChanged" PlaceholderText="Effort" />
                     </StackPanel>
                   </Border>
-                  <local:ComposerMenu x:Name="ChatModeSelector" Classes="compact" AutomationProperties.Name="Permissions for the active agent"
-                            SelectionBoxItemTemplate="{StaticResource ComposerMenuSelection}" ItemTemplate="{StaticResource ComposerMenuRow}"
+                  <local:ComposerMenu x:Name="ChatModeSelector" Classes="compact richMenu" AppliesFromNextMessage="True" AutomationProperties.Name="Permissions for the active agent"
                             IsVisible="{Binding IsVisible, ElementName=ChatPicker}" IsEnabled="{Binding IsEnabled, ElementName=ChatPicker}"
                             SelectionChanged="ChatModeChanged" PlaceholderText="Permissions" />
                 <Button x:Name="SwitchButton" Classes="switchAgent" Padding="7,4" FontSize="12" MinHeight="28"
@@ -549,15 +555,15 @@
                     <TextBlock Grid.Column="3" Text="Permissions" Classes="label" TextWrapping="Wrap" />
                     <TextBlock Grid.Column="4" Text="On" Classes="label" />
                     <TextBlock Grid.Row="1" Text="Codex" VerticalAlignment="Center" />
-                    <ComboBox x:Name="CodexPreferredModel" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex preferred model" SelectionChanged="PreferenceChanged" />
+                    <local:ComposerMenu x:Name="CodexPreferredModel" Classes="richMenu" Heading="CODEX PREFERRED MODEL" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex preferred model" SelectionChanged="PreferenceChanged" />
                     <Button x:Name="CodexLevels" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex reasoning levels shown in the picker" />
-                    <ComboBox x:Name="CodexModeSetting" Grid.Row="1" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex permissions" SelectionChanged="ChatModeChanged" />
+                    <local:ComposerMenu x:Name="CodexModeSetting" Classes="richMenu" Heading="CODEX PERMISSIONS" AppliesFromNextMessage="True" Grid.Row="1" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex permissions" SelectionChanged="ChatModeChanged" />
                     <ToggleSwitch x:Name="CodexEnabled" Grid.Row="1" Grid.Column="4" OnContent="" OffContent=""
                                   AutomationProperties.Name="Enable Codex" IsCheckedChanged="PreferenceChanged" />
                     <TextBlock Grid.Row="2" Text="Claude" VerticalAlignment="Center" />
-                    <ComboBox x:Name="ClaudePreferredModel" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude preferred model" SelectionChanged="PreferenceChanged" />
+                    <local:ComposerMenu x:Name="ClaudePreferredModel" Classes="richMenu" Heading="CLAUDE PREFERRED MODEL" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude preferred model" SelectionChanged="PreferenceChanged" />
                     <Button x:Name="ClaudeLevels" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude reasoning levels shown in the picker" />
-                    <ComboBox x:Name="ClaudeModeSetting" Grid.Row="2" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude permissions" SelectionChanged="ChatModeChanged" />
+                    <local:ComposerMenu x:Name="ClaudeModeSetting" Classes="richMenu" Heading="CLAUDE PERMISSIONS" AppliesFromNextMessage="True" Grid.Row="2" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude permissions" SelectionChanged="ChatModeChanged" />
                     <ToggleSwitch x:Name="ClaudeEnabled" Grid.Row="2" Grid.Column="4" OnContent="" OffContent=""
                                   AutomationProperties.Name="Enable Claude" IsCheckedChanged="PreferenceChanged" />
                   </Grid>
@@ -566,8 +572,8 @@
                           Content="Bring Relay to the front when an agent asks for approval" />
                 <StackPanel x:Name="AgentStatusPanel" Spacing="8" IsVisible="False">
                   <TextBlock x:Name="AgentStatusText" TextWrapping="Wrap" FontFamily="Consolas" LineHeight="18" />
-                  <ComboBox x:Name="CodexExecutable" HorizontalAlignment="Stretch" IsVisible="False" AutomationProperties.Name="Codex executable" SelectionChanged="ExecutableChosen" />
-                  <ComboBox x:Name="ClaudeExecutable" HorizontalAlignment="Stretch" IsVisible="False" AutomationProperties.Name="Claude executable" SelectionChanged="ExecutableChosen" />
+                  <local:ComposerMenu x:Name="CodexExecutable" Classes="richMenu" Heading="CODEX EXECUTABLE" HorizontalAlignment="Stretch" IsVisible="False" AutomationProperties.Name="Codex executable" SelectionChanged="ExecutableChosen" />
+                  <local:ComposerMenu x:Name="ClaudeExecutable" Classes="richMenu" Heading="CLAUDE EXECUTABLE" HorizontalAlignment="Stretch" IsVisible="False" AutomationProperties.Name="Claude executable" SelectionChanged="ExecutableChosen" />
                   <WrapPanel ItemSpacing="8" LineSpacing="8">
                     <Button x:Name="RefreshCodexButton" Content="Refresh Codex" Click="RefreshCodex" />
                     <Button x:Name="RefreshClaudeButton" Content="Refresh Claude" Click="RefreshClaude" />
