@@ -20,8 +20,12 @@ if (args is ["handoff-smoke", ..var handoffFlags])
     return await HandoffSmoke.RunAsync(handoffFlags);
 
 if (args is ["edit-verify", ..var editFlags])
-    return await EditVerifyCommand.RunAsync(editFlags, Console.Out, () => new AiTaskRelay.Desktop.RealLiveBackend(editVerify: true),
-        EditVerifyCommand.ClaudePinBlock, EditVerifyCommand.ReadApprovalAsync);
+{
+    var creditAutoReloadOff = editFlags is [EditVerifyCommand.LiveFlag, EditVerifyCommand.CreditAutoReloadOffFlag];
+    return await EditVerifyCommand.RunAsync(creditAutoReloadOff ? [EditVerifyCommand.LiveFlag] : editFlags,
+        Console.Out, () => new AiTaskRelay.Desktop.RealLiveBackend(editVerify: creditAutoReloadOff),
+        creditAutoReloadOff ? null : EditVerifyCommand.LiveBlock, EditVerifyCommand.ReadApprovalAsync);
+}
 
 var direction = args is [var value] ? value : "";
 if (direction is not ("codex-to-claude" or "claude-to-codex"))

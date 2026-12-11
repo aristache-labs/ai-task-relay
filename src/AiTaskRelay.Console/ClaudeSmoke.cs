@@ -90,16 +90,21 @@ internal static class ClaudeSmoke
         var auth = await Tool(executablePath, ["auth", "status"], env);
         bool? loggedIn = null;
         string? method = null;
+        var teamFirstParty = false;
         try
         {
             using var document = JsonDocument.Parse(auth.Output);
             loggedIn = document.RootElement.TryGetProperty("loggedIn", out var l) && l.ValueKind is JsonValueKind.True or JsonValueKind.False ? l.GetBoolean() : null;
             method = document.RootElement.TryGetProperty("authMethod", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
+            teamFirstParty = document.RootElement.TryGetProperty("subscriptionType", out var plan) && plan.ValueEquals("team") &&
+                document.RootElement.TryGetProperty("apiProvider", out var provider) && provider.ValueEquals("firstParty");
         }
         catch (JsonException) { }
         Console.WriteLine($"auth status: exit={auth.Exit} signedIn={(loggedIn?.ToString() ?? "unknown")} method={method ?? "unknown"} (login context only; not the session's billing)");
         if (auth.Exit != 0 || loggedIn != true || method != "claude.ai")
             return StopNull("the login context is not a signed-in claude.ai subscription");
+        if (pinnedArguments is not null && !teamFirstParty)
+            return StopNull("the pinned diagnostic requires first-party Claude Team authentication");
 
         var evidence = new ClaudeDiagnosticEvidence(LaunchGate.ClaudeDiagnosticVersion, true, method, false, false, false);
         var arguments = pinnedArguments ?? ClaudeLaunchArguments.BuildDiagnostic();

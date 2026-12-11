@@ -50,9 +50,6 @@ internal sealed class RealLiveBackend(bool editVerify = false) : ILiveBackend
                 : new(true, "the dedicated Codex profile is present");
         }
 
-        if (editVerify && EditVerifyCommand.ClaudePinBlock is { } block)
-            return new(false, block);
-
         var claude = ExecutableResolver.Validate(_claudePath);
         if (claude.Path is null)
             return new(false, claude.Error ?? "the Claude executable was not found");
@@ -74,6 +71,9 @@ internal sealed class RealLiveBackend(bool editVerify = false) : ILiveBackend
                 .Where(line => line.StartsWith("BLOCK", StringComparison.Ordinal) || line.StartsWith("STOPPED", StringComparison.Ordinal)).ToList();
             return new(false, why.Count == 0 ? "a reviewed check did not pass" : string.Join(" ", why));
         }
+
+        if (editVerify && EditVerifyCommand.ReadClaudeWorkspaceEvidence() is not (not null, System.Text.Json.JsonValueKind.False))
+            return new(false, "The Claude profile does not match the reviewed Team workspace with usage credits off.");
 
         _claudeReady = ready;
         return new(true, "Claude 2.1.345, isolation flags present, no endpoint, proxy or key route in user settings, claude.ai login (login context only; not billing)");

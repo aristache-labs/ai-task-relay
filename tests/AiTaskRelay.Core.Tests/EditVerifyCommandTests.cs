@@ -12,21 +12,23 @@ public sealed class EditVerifyCommandTests
     public async Task DefaultDryRunDoesNotCreateABackendOrReadApproval()
     {
         using var output = new StringWriter();
-        Assert.Equal(0, await EditVerifyCommand.RunAsync([], output, UnexpectedBackend, EditVerifyCommand.ClaudePinBlock, UnexpectedApproval));
+        Assert.Equal(0, await EditVerifyCommand.RunAsync([], output, UnexpectedBackend, EditVerifyCommand.LiveBlock, UnexpectedApproval));
         Assert.Contains("--model claude-haiku-5-5 --effort low", output.ToString());
         Assert.Contains("Codex requested: gpt-6.1-sol / low", output.ToString());
         Assert.Contains(EditVerifySession.ClaudePrompt, output.ToString());
         Assert.Contains(EditVerifySession.ProposedDiff, output.ToString());
         Assert.Contains("id=<id-from-disk>", output.ToString());
+        Assert.Contains("Recorded live diagnostic RLY-05622B16: PASSED", output.ToString());
+        Assert.Contains("effective effort was unverified", output.ToString());
         Assert.Contains("No provider processes started, no requests sent", output.ToString());
     }
 
     [Fact]
-    public async Task UnverifiedClaudePinBlocksOptInBeforeAnyBackendOrApproval()
+    public async Task ClosedLiveGateBlocksOptInBeforeAnyBackendOrApproval()
     {
         using var output = new StringWriter();
-        Assert.Equal(1, await EditVerifyCommand.RunAsync(["--live"], output, UnexpectedBackend, EditVerifyCommand.ClaudePinBlock, UnexpectedApproval));
-        Assert.Contains("Live blocked:", output.ToString());
+        Assert.Equal(1, await EditVerifyCommand.RunAsync(["--live"], output, UnexpectedBackend, EditVerifyCommand.LiveBlock, UnexpectedApproval));
+        Assert.Contains("Live blocked: The edit-verify live gate remains closed", output.ToString());
     }
 
     [Theory]
@@ -57,7 +59,7 @@ public sealed class EditVerifyCommandTests
         var result = await EditVerifyCommand.RunAsync(["--live"], output, () => backend, null, () =>
         {
             var log = output.ToString();
-            var token = Regex.Matches(log, @"Enter (approve [A-F0-9]{16}) within")[^1].Groups[1].Value;
+            var token = Regex.Matches(log, @"Enter (approve [A-F0-9]{16}) within 10 minutes to approve\.")[^1].Groups[1].Value;
             stage++;
             if (stage == 1)
                 Assert.Empty(backend.Checks);
