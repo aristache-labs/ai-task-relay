@@ -14,6 +14,7 @@ public sealed class UsagePolicyTests
 
     [Theory]
     [InlineData(94, false, false)]
+    [InlineData(95, false, true)]
     [InlineData(96, false, true)]
     [InlineData(96, true, false)]
     [InlineData(98, true, true)]
@@ -23,10 +24,10 @@ public sealed class UsagePolicyTests
     [Fact]
     public void BigRecentTurnsRaiseTheThreshold()
     {
-        UsageWindow[] windows = [new(false, 90, null)];
+        UsageWindow[] windows = [new(false, 94, null)];
         Assert.Null(UsagePolicy.Low(AgentKind.Claude, windows, None, new(), Now));
-        var reason = UsagePolicy.Low(AgentKind.Claude, windows, _ => [6, 8], new(), Now);
-        Assert.Equal("Claude 5-hour limit 10% left, a turn needs about 10.5%", reason);
+        var reason = UsagePolicy.Low(AgentKind.Claude, windows, _ => [4, 6], new(), Now);
+        Assert.Equal("Claude 5-hour limit 6% left, a turn needs about 7.5%", reason);
     }
 
     [Fact]
@@ -79,5 +80,14 @@ public sealed class UsagePolicyTests
         Assert.True(windows[1].Weekly);
         Assert.Equal(39, windows[1].UsedPercent, 3);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1797404400), windows[1].ResetsAt);
+    }
+
+    [Fact]
+    public void UseElsewhereOnTheAccountDoesNotInflateTheEstimate()
+    {
+        // 21% used, and the rise since the last turn was 66% because another session used the same account.
+        Assert.Null(UsagePolicy.Low(AgentKind.Claude, [new(false, 21, null)], _ => [66], new(), Now));
+        Assert.Equal(10, UsagePolicy.Estimate([66]));
+        Assert.Equal(3, UsagePolicy.Estimate([1, 2, 60]));
     }
 }
