@@ -72,7 +72,8 @@ internal sealed class AgentProbe(ConnectProbe connect, RunTool run, Func<string,
             try
             {
                 var limits = await client.RequestAsync("account/rateLimits/read", new { }, cancel);
-                status = status with { Billing = (CodexRoute.DescribeLimits(limits) is { } used ? used + ". " : "") + CodexRoute.DescribeCredits(limits) };
+                status = status with { Billing = (CodexRoute.DescribeLimits(limits) is { } used ? used + ". " : "") + CodexRoute.DescribeCredits(limits),
+                    Limits = CodexRoute.Windows(limits) };
             }
             catch (ProviderRequestException) { status = status with { Billing = "not reported" }; }
             // Without its Windows sandbox, Codex runs a workspace-write thread as read-only, and the chat gate refuses it.

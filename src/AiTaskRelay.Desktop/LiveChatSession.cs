@@ -371,9 +371,16 @@ internal sealed class LiveChatSession : IRelaySession
     public string? LowUsage(AgentKind kind)
     {
         lock (_gate)
-            return _usage.TryGetValue(kind, out var windows)
+            return Usage(kind) is { Count: > 0 } windows
                 ? UsagePolicy.Low(kind, windows, weekly => _turnCosts.TryGetValue((kind, weekly), out var costs) ? costs : [], Reserve, DateTimeOffset.UtcNow)
                 : null;
+    }
+
+    /// <summary>The plan windows last reported for this agent: by its own turns in this chat, else by the startup status read.</summary>
+    public IReadOnlyList<UsageWindow>? Usage(AgentKind kind)
+    {
+        lock (_gate)
+            return _usage.TryGetValue(kind, out var windows) ? windows : _backend.Status(kind)?.Limits;
     }
 
     private void RecordUsage(AgentKind kind, IReadOnlyList<UsageWindow> windows)

@@ -23,7 +23,8 @@ internal sealed record AgentStatus(
     string? CatalogError,
     string? Blocker,
     string? NextAction,
-    string? WindowsSandbox = null)
+    string? WindowsSandbox = null,
+    IReadOnlyList<UsageWindow>? Limits = null)
 {
     internal bool CanChat => Blocker is null && Executable is not null && SignIn == SignInState.SignedIn && CatalogError is null && Models.Count > 0;
 
