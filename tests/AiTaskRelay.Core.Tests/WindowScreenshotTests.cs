@@ -27,6 +27,10 @@ public sealed class WindowScreenshotTests
             lines.Add(new("Codex", "I ran the checks. **Two problems:**\n\n- `cargo test` crashes with `0xc0000139`\n- the README is behind\n\n| Check | Result |\n|---|---|\n| no_mocks | Pass |\n| updater_check | **Fail** |", false));
             lines.Add(new("Relay", "Codex usage: 20,498 tokens in this conversation (10 output).", false));
             lines.Add(new("Relay", "Codex → Claude · confirmed handoff · claude-haiku-5-5 / low", false));
+            lines.Add(new("You", "update the readme", true));
+            lines.Add(new("Claude · thinking", "The README version is stale; check Cargo.toml first.", false));
+            lines.Add(new("Claude · tool", "Read `lumabar-clone/README.md`", false));
+            lines.Add(new("Claude", "I'll update the version line and the command count.", false, "Thinking 12s"));
             for (var tick = 0; tick < 30; tick++)
             {
                 Avalonia.Threading.Dispatcher.UIThread.RunJobs();

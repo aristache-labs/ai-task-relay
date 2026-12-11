@@ -168,4 +168,49 @@ public sealed class LiveChatWindowTests
             backend.Cleanup();
         }
     }
+
+    [AvaloniaFact]
+    public async Task TheReplyStreamsInsideTheChatAndTheViewChoosesWhichStepsShow()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var backend = new FakeChatBackend { Steps = true };
+        var window = new DemoWindow(backend, fixture.Worktree);
+        window.Show();
+        try
+        {
+            var send = Get<Button>(window, "SendButton");
+            await Until(() => send.IsEnabled && Get<ComboBox>(window, "ChatModelSelector").SelectedItem is not null);
+            Get<TextBox>(window, "Composer").Text = "Update the README";
+            Click(send);
+
+            var chat = Get<ListBox>(window, "ChatList");
+            DemoWindow.ChatLine? Live() => chat.Items.Cast<DemoWindow.ChatLine>().LastOrDefault(line => line.HasStatus);
+            await Until(() => Live() is { Text: "Partial " } live && live.Status!.StartsWith("Thinking ", StringComparison.Ordinal));
+            Assert.False(Get<Border>(window, "ActivityCard").IsVisible);
+            Assert.DoesNotContain(Lines(window), line => line.Contains("git status", StringComparison.Ordinal));
+
+            var view = Get<ComboBox>(window, "ViewSelector");
+            view.SelectedIndex = 3;
+            await Until(() => Lines(window).Contains("Codex · thinking: Check the README first."));
+            Assert.Contains("Codex · tool: Ran `git status`", Lines(window));
+            Assert.True(Live() is not null);
+            view.SelectedIndex = 2;
+            Assert.Contains("Codex · thinking: Check the README first.", Lines(window));
+            Assert.DoesNotContain("Codex · tool: Ran `git status`", Lines(window));
+
+            backend.Agents[0].Finish();
+            await Until(() => Live() is null && Lines(window).Contains("Codex: Partial Codex reply to: Update the README"));
+            view.SelectedIndex = 1;
+            Assert.Equal(["You: Update the README", "Codex: Partial Codex reply to: Update the README"],
+                Lines(window).Where(line => !line.StartsWith("Relay", StringComparison.Ordinal)));
+            Assert.DoesNotContain(Lines(window), line => line.StartsWith("Relay:", StringComparison.Ordinal) && !line.Contains(" → "));
+        }
+        finally
+        {
+            await Close(window);
+            backend.Cleanup();
+        }
+    }
 }

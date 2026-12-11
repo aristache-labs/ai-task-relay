@@ -110,7 +110,7 @@ public sealed partial class DemoWindow : Window
 
     private void ViewChanged(object? sender, SelectionChangedEventArgs args)
     {
-        if (ViewSelector.SelectedIndex < 0 || (TranscriptView)ViewSelector.SelectedIndex == _view)
+        if (ViewSelector is null || ViewSelector.SelectedIndex < 0 || (TranscriptView)ViewSelector.SelectedIndex == _view)
             return;
         _view = (TranscriptView)ViewSelector.SelectedIndex;
         _chat.Clear();
