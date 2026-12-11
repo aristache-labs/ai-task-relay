@@ -33,6 +33,17 @@ public sealed class TaskCoordinator
             return _task.Stage == TaskStage.Ready && Launch(adapter, _task.Request);
     }
 
+    /// <summary>A follow-up turn from the same agent after its previous run fully ended. A different agent must go through a confirmed handoff.</summary>
+    public bool Continue(IAgentAdapter adapter, string input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            throw new ArgumentException("A follow-up message is required.", nameof(input));
+        lock (_gate)
+            return !_writer.IsHeld && _task.Agent == adapter.Kind &&
+                _task.Stage is TaskStage.Completed or TaskStage.ReadyForHandoff or TaskStage.Interrupted or TaskStage.Failed &&
+                Launch(adapter, input);
+    }
+
     public void RecordCheck(Guid runId, string name, CheckStatus status)
     {
         lock (_gate)

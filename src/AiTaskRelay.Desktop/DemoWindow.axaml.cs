@@ -126,6 +126,11 @@ public sealed partial class DemoWindow : Window
 
     private async void PollLive()
     {
+        if (Chat is not null)
+        {
+            PollChat();
+            return;
+        }
         if (_polling || _closing || Live is not { } live)
             return;
         _polling = true;
@@ -166,6 +171,11 @@ public sealed partial class DemoWindow : Window
         if (_liveBackend is not null)
         {
             await InitializeLive();
+            return;
+        }
+        if (_chatBackend is not null)
+        {
+            await InitializeChat();
             return;
         }
 
@@ -292,7 +302,9 @@ public sealed partial class DemoWindow : Window
 
     private void Stop(object? sender, RoutedEventArgs args)
     {
-        if (Live is { } live)
+        if (Chat is { } chat)
+            chat.Interrupt();
+        else if (Live is { } live)
             live.Interrupt();
         else
             EndRun(disconnected: false);
@@ -346,8 +358,9 @@ public sealed partial class DemoWindow : Window
         _preview = await Task.Run(_session!.Preview);
         if (_preview is not { } preview)
             return;
-        PreviewTitle.Text = Live is null ? $"Continue with {preview.Receiver}" : $"Continue with {preview.Receiver} · live";
-        PreviewNote.Text = Live is null ? DemoPreviewNote
+        PreviewTitle.Text = Live is null && Chat is null ? $"Continue with {preview.Receiver}" : $"Continue with {preview.Receiver} · live";
+        PreviewNote.Text = Chat is not null ? $"Review what {preview.Receiver} will receive. Nothing is sent until you confirm. Any change to the worktree or the model and effort needs a fresh review."
+            : Live is null ? DemoPreviewNote
             : $"Review the exact text that will be sent to {preview.Receiver}. Nothing is sent until you confirm. Cancel sends nothing and starts no Claude process. Any change to the payload or worktree invalidates this preview.";
         PreviewRequested.IsVisible = Live is not null;
         if (Live is { } requestedFor)
@@ -355,14 +368,14 @@ public sealed partial class DemoWindow : Window
         else
         {
             _demoPreviewReceiver = preview.Receiver;
-            var selection = Demo.Selection(preview.Receiver);
-            var models = DemoModelOptions.For(preview.Receiver);
-            var model = models.Single(option => option.Id == selection.Model);
+            var selection = PreviewSelection(preview.Receiver);
+            var models = PreviewModels(preview.Receiver);
+            var model = models.FirstOrDefault(option => option.Id == selection?.Model);
             _updatingDemoSelectors = true;
             DemoModelSelector.ItemsSource = models;
             DemoModelSelector.SelectedItem = model;
-            DemoEffortSelector.ItemsSource = model.Efforts;
-            DemoEffortSelector.SelectedItem = selection.Effort;
+            DemoEffortSelector.ItemsSource = model?.Efforts;
+            DemoEffortSelector.SelectedItem = selection?.Effort;
             _updatingDemoSelectors = false;
             DemoSelectionPanel.IsVisible = true;
             ReviewDemoSelectionButton.IsVisible = false;
@@ -376,7 +389,7 @@ public sealed partial class DemoWindow : Window
     private void DemoSelectionChanged(object? sender, SelectionChangedEventArgs args)
     {
         if (_updatingDemoSelectors || _demoPreviewReceiver is not { } receiver ||
-            DemoModelSelector.SelectedItem is not DemoModelOption model)
+            DemoModelSelector.SelectedItem is not ModelOption model)
             return;
 
         var effort = DemoEffortSelector.SelectedItem as string;
@@ -392,10 +405,10 @@ public sealed partial class DemoWindow : Window
         if (effort is null)
             return;
         var updated = new RequestedSettings(model.Id, effort);
-        if (Demo.Selection(receiver) == updated)
+        if (PreviewSelection(receiver) == updated)
             return;
 
-        Demo.Select(receiver, updated);
+        SelectForPreview(receiver, updated);
         _preview = null;
         PreviewNote.Text = "The model or effort changed. Review the updated handoff before confirming.";
         PreviewText.Text = "";
@@ -418,6 +431,14 @@ public sealed partial class DemoWindow : Window
         {
             ClearPreview();
             await Task.Run(() => live.BeginHandoff(preview));
+            return;
+        }
+        if (Chat is { } chat)
+        {
+            var started = await Task.Run(() => chat.Confirm(preview));
+            ClearPreview();
+            if (!started)
+                ActivityText.Text = "The handoff changed or could not start. Nothing was sent. Open Switch agent to review a fresh preview.";
             return;
         }
         var previous = _record!.Agent;
@@ -464,6 +485,11 @@ public sealed partial class DemoWindow : Window
     {
         if (Composer.Text?.Trim() is not { Length: > 0 } text)
             return;
+        if (Chat is { } chat)
+        {
+            SendChat(chat, text);
+            return;
+        }
         RunAction(async () =>
         {
             await Add("You", text, true);
@@ -501,6 +527,7 @@ public sealed partial class DemoWindow : Window
 
     private void OpenSettings(object? sender, RoutedEventArgs args)
     {
+        ChatAgentSettings.IsVisible = false;
         // Read-only summary: every value shown here is changed where it already lives (handoff preview, rail buttons).
         SettingsGeneral.Text = (Live is null ? "Mode: Demo · simulated agents on a local fixture" : "Mode: Live") +
             $"\nHistory: {(_noSave ? "No-save · kept in memory only" : "Saved · encrypted local history")}";
@@ -518,6 +545,8 @@ public sealed partial class DemoWindow : Window
         SettingsPrivacy.Text = "Saved history is always encrypted with Windows CurrentUser DPAPI; there is no unencrypted mode.\n" +
             "No-save tasks write no Relay history files.\n" +
             "Use \"Delete Relay history…\" in the sidebar to remove the saved conversation and its recovery copies. Worktree files stay in place.";
+        if (Chat is { } chat)
+            ShowChatSettings(chat);
         SettingsKeyboard.Text = "Enter          Send message\nShift+Enter    New line\nTab            Move focus\nEsc            Close Settings";
         SettingsCard.IsVisible = true;
         CloseSettingsButton.Focus();
@@ -536,11 +565,17 @@ public sealed partial class DemoWindow : Window
         CloseSettings(sender, args);
         args.Handled = true;
     }
-    private void Approve(object? sender, RoutedEventArgs args) => DecideApproval("Approved for the simulated run.");
-    private void Deny(object? sender, RoutedEventArgs args) => DecideApproval("Denied for the simulated run.");
+    private void Approve(object? sender, RoutedEventArgs args) => DecideApproval("Approved for the simulated run.", true);
+    private void Deny(object? sender, RoutedEventArgs args) => DecideApproval("Denied for the simulated run.", false);
 
-    private void DecideApproval(string message)
+    private void DecideApproval(string message, bool approved)
     {
+        if (Chat is { } chat)
+        {
+            chat.Decide(approved);
+            ApprovalCard.IsVisible = false;
+            return;
+        }
         if (!ApprovalCard.IsVisible || !_streaming)
             return;
         ApprovalCard.IsVisible = false;
@@ -564,7 +599,9 @@ public sealed partial class DemoWindow : Window
     {
         (_record, _changes, _writerHeld) = await Task.Run(() => (_session!.Record, _session.Changes, _session.WriterHeld));
         ActiveAgent.Text = _record.Agent is null ? "●  No active run" : $"●  {_record.Agent} active";
-        RailAgent.Text = _record.Agent is null ? "No active run" : $"{_record.Agent} · {(Live is null ? "simulated" : "live")}";
+        RailAgent.Text = _record.Agent is null ? "No active run" : $"{_record.Agent} · {(Live is null && Chat is null ? "simulated" : "live")}";
+        if (Chat is { } live && live.Selection(live.Snapshot.Active) is { } chosen)
+            RailAgent.Text = $"{live.Snapshot.Active} · live\n{chosen.Model} / {chosen.Effort}";
         if (_record.Agent is not null && _session is DemoSession { ActiveAdapter: { Requested: { } settings } adapter })
             RailAgent.Text = $"{adapter.Kind} · simulated\n{settings.Model} / {settings.Effort}";
         CheckRows.Text = string.Join(Environment.NewLine, _record.Checks.TakeLast(4).Select(check => $"{check.Name}  ·  {check.Status}"));
@@ -575,7 +612,7 @@ public sealed partial class DemoWindow : Window
             RunRows.Text = LiveDiagnostics.Entries(runs.Diagnostics);
             CopyDiagnosticsButton.Content = "Copy diagnostics";
         }
-        ChangeSummary.Text = Live is null ? "MM  Staged and unstaged changes\n??   Untracked file" : "Synthetic fixture only. Any change here stops the test.";
+        ChangeSummary.Text = Chat is not null ? "Changes in the linked worktree. Your main checkout is untouched." : Live is null ? "MM  Staged and unstaged changes\n??   Untracked file" : "Synthetic fixture only. Any change here stops the test.";
     }
 
     private async Task Add(string author, string message, bool user = false)
@@ -618,6 +655,11 @@ public sealed partial class DemoWindow : Window
     private void SetControls(bool busy)
     {
         var enabled = !busy && !_closing && _error is null && _session is not null;
+        if (Chat is { } chatSession)
+        {
+            SetChatControls(chatSession, enabled);
+            return;
+        }
         if (Live is { } live)
         {
             // Live handoff test: Switch agent unlocks only after Windows confirmed Codex's job empty, and each provider turn needs its own confirmation.

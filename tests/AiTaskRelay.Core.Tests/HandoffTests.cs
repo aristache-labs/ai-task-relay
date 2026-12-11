@@ -31,6 +31,29 @@ public sealed class HandoffTests
         Assert.False(writer.IsHeld);
     }
 
+    [Fact]
+    public void FollowUpTurnNeedsTheSameAgentAndAFreeWriter()
+    {
+        using var fixture = new FixtureScenario();
+        var writer = new SimulatedWriterLease();
+        var relay = new TaskCoordinator(fixture.Worktree, writer, new MemoryTaskStore(), new TaskRecord("first"));
+        var codex = new FakeAgentAdapter(AgentKind.Codex);
+        Assert.False(relay.Continue(codex, "too early"));
+        Assert.True(relay.Start(codex));
+        var first = Assert.Single(codex.Runs);
+        Assert.False(relay.Continue(codex, "writer still held"));
+
+        relay.ObserveTurnEnd(first.Id, RunOutcome.Completed);
+        writer.ConfirmExit(first.Id);
+        Assert.True(relay.ObserveWriterExit());
+
+        Assert.False(relay.Continue(new FakeAgentAdapter(AgentKind.Claude), "other agent needs a handoff"));
+        Assert.True(relay.Continue(codex, "second"));
+        Assert.Equal("second", codex.Runs[^1].Input);
+        Assert.Equal(TaskStage.Running, relay.Task.Stage);
+        Assert.NotEqual(first.Id, relay.Task.RunId);
+    }
+
     [Theory]
     [InlineData(RunOutcome.ConfirmedQuota, TaskStage.ReadyForHandoff)]
     [InlineData(RunOutcome.TransientFailure, TaskStage.Failed)]

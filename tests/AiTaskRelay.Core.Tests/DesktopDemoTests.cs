@@ -187,7 +187,7 @@ public sealed class DesktopDemoTests
             var efforts = Get<ComboBox>(window, "DemoEffortSelector");
             var confirm = Get<Button>(window, "ConfirmButton");
             var review = Get<Button>(window, "ReviewDemoSelectionButton");
-            selector.SelectedItem = ((IEnumerable<DemoModelOption>)selector.ItemsSource!).Single(option => option.Id == model);
+            selector.SelectedItem = ((IEnumerable<ModelOption>)selector.ItemsSource!).Single(option => option.Id == model);
             Assert.False(confirm.IsEnabled);
             Assert.True(review.IsVisible);
             Click(review);
