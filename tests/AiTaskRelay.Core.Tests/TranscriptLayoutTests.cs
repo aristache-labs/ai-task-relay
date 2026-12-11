@@ -12,12 +12,35 @@ namespace AiTaskRelay.Core.Tests;
 public sealed class TranscriptLayoutTests
 {
     [Fact]
+    public void AFreshSessionGetsTheConversationBeforeTheNewMessage()
+    {
+        var task = new AiTaskRelay.Core.TaskRecord("Fix it")
+        {
+            Messages = [new("You", "Fix it", true), new("Claude", "Fixed a.cs", false), new("Relay", "Forked from Fix it", false)],
+        };
+        var prompt = AiTaskRelay.Core.Handoff.WithConversation(task, "Now b.cs");
+        Assert.Contains("User: Fix it\nClaude: Fixed a.cs", prompt.ReplaceLineEndings("\n"));
+        Assert.DoesNotContain("Forked from", prompt);
+        Assert.EndsWith("Now b.cs", prompt);
+    }
+
+    [Fact]
+    public void ForksAreListedUnderTheChatTheyCameFrom()
+    {
+        var now = DateTime.UtcNow;
+        var nested = ChatEntry.Nest([new("b", "B (fork)", now, "a"), new("c", "C", now), new("a", "A", now), new("d", "D (fork)", now, "gone")]);
+        Assert.Equal(["c", "a", "b", "d"], nested.Select(entry => entry.ChatId));
+        Assert.Equal([0, 0, 1, 0], nested.Select(entry => entry.Depth));
+    }
+
+    [Fact]
     public void CopyTakesTheWholeReplySinceYourLastMessage()
     {
         var last = new DemoWindow.ChatLine("Codex", "Done.", false);
         List<DemoWindow.ChatLine> lines =
         [
-            new("Codex", "Earlier reply", false), new("You", "Check it", true),
+            new("Codex", "Earlier reply", false), new("You", "Check it", true), new("Claude", "Claude's part", false),
+            new("Relay", "Claude → Codex · confirmed handoff", false),
             new("Codex · commentary", "Looking.", false), new("Codex · tool", "Read a.cs", false), last,
         ];
         Assert.Equal("Looking.\n\nDone.", DemoWindow.ResponseText(lines, last));

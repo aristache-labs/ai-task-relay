@@ -319,7 +319,8 @@ internal sealed class LiveChatSession : IRelaySession
                 started = _relay.Start(agent.Adapter);
             }
             else
-                started = _relay.Continue(agent.Adapter, text);
+                // No provider session to resume (a fork, or a chat saved before sessions were kept): send the conversation along.
+                started = _relay.Continue(agent.Adapter, _providerSessions.ContainsKey(_active) ? text : Handoff.WithConversation(_relay.Task, text));
             if (!started)
             {
                 if (_relay.Task.Agent is null)

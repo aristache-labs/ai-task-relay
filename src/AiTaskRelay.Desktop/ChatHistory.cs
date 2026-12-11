@@ -6,8 +6,29 @@ using AiTaskRelay.Platform.Windows;
 
 namespace AiTaskRelay.Desktop;
 
-/// <summary>A saved chat in the sidebar: its first message as the title, and when it last changed.</summary>
-internal sealed record ChatEntry(string ChatId, string Title, DateTime Updated);
+/// <summary>A saved chat in the sidebar: its first message as the title, when it last changed, and the chat it was forked from.</summary>
+internal sealed record ChatEntry(string ChatId, string Title, DateTime Updated, string? ParentId = null)
+{
+    /// <summary>How deep the sidebar nests it under the chat it was forked from.</summary>
+    public int Depth { get; init; }
+    public Avalonia.Thickness Indent => new(9 + Depth * 14, 4, 9, 4);
+
+    /// <summary>Each chat followed by its forks (and theirs), keeping the given order among siblings; a fork whose parent is not listed is top level.</summary>
+    internal static List<ChatEntry> Nest(IReadOnlyList<ChatEntry> entries)
+    {
+        var ids = entries.Select(entry => entry.ChatId).ToHashSet();
+        var nested = new List<ChatEntry>();
+        void Add(ChatEntry entry, int depth)
+        {
+            nested.Add(entry with { Depth = depth });
+            foreach (var child in entries.Where(child => child.ParentId == entry.ChatId))
+                Add(child, depth + 1);
+        }
+        foreach (var root in entries.Where(entry => entry.ParentId is null || !ids.Contains(entry.ParentId)))
+            Add(root, 0);
+        return nested;
+    }
+}
 
 /// <summary>
 /// The saved Live chats of one project folder. Each chat keeps the worktree it works in and its conversation, encrypted for this
@@ -16,7 +37,7 @@ internal sealed record ChatEntry(string ChatId, string Title, DateTime Updated);
 /// </summary>
 internal sealed class ChatHistory
 {
-    private sealed record Pointer(string ChatId, string WorktreePath, string? PrivateGitDirectory);
+    private sealed record Pointer(string ChatId, string WorktreePath, string? PrivateGitDirectory, string? ParentId = null);
 
     private const string Current = "current.json";
     private readonly string _folder;
@@ -48,12 +69,12 @@ internal sealed class ChatHistory
     }
 
     /// <summary>A new, empty chat for the project in <paramref name="worktree"/>, remembered as the one to reopen.</summary>
-    internal static ChatHistory Start(string root, string repository, GitWorktree worktree, IKeyProtector? protector = null)
+    internal static ChatHistory Start(string root, string repository, GitWorktree worktree, IKeyProtector? protector = null, string? parentId = null)
     {
         var folder = Folder(root, repository);
         Directory.CreateDirectory(folder);
         var history = new ChatHistory(folder, repository, Guid.NewGuid().ToString("N"), protector ?? new CurrentUserKeyProtector());
-        history.Remember(new Pointer(history.ChatId, worktree.Path, worktree.PrivateGitDirectory));
+        history.Remember(new Pointer(history.ChatId, worktree.Path, worktree.PrivateGitDirectory, parentId));
         MarkProject(folder, repository);
         return history;
     }
@@ -103,7 +124,7 @@ internal sealed class ChatHistory
             try
             {
                 if (new EncryptedTaskStore(chat, protector, keepRecovery: true).Load() is { } record)
-                    entries.Add(new(pointer.ChatId, Title(record), File.GetLastWriteTimeUtc(chat)));
+                    entries.Add(new(pointer.ChatId, pointer.ParentId is null ? Title(record) : $"{Title(record)} (fork)", File.GetLastWriteTimeUtc(chat), pointer.ParentId));
             }
             catch (Exception error) when (error is IOException or JsonException or CryptographicException or ArgumentException) { }
         }

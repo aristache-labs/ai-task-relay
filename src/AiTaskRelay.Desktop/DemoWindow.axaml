@@ -360,6 +360,21 @@
                       Background="Transparent" Foreground="#AEB6BF" FontSize="11" Padding="6,1" ToolTip.Tip="New project, import a project, or a new chat here" />
               <TextBlock x:Name="ProjectName" Text="relay-fixture" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </DockPanel>
+            <ItemsControl x:Name="PastChatsAbove">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Padding="{Binding Indent}"
+                          Click="OpenPastChat" ToolTip.Tip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
+                    <Button.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem Header="Delete chat…" Classes="danger" Click="AskDeletePastChat" />
+                      </ContextMenu>
+                    </Button.ContextMenu>
+                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="#AEB6BF" />
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <Button x:Name="RailTask" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="ReturnToTask"
                     AutomationProperties.Name="{Binding Text, ElementName=RailTaskTitle}"
                     Background="#1E2328" BorderThickness="2,0,0,0" BorderBrush="#6FD6B2" Padding="7,4"
@@ -379,7 +394,7 @@
             <ItemsControl x:Name="PastChats">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Padding="9,4"
+                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Padding="{Binding Indent}"
                           Click="OpenPastChat" ToolTip.Tip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
                     <Button.ContextMenu>
                       <ContextMenu>

@@ -481,7 +481,12 @@ public sealed partial class DemoWindow
             return;
         var all = await Task.Run(() => ChatHistory.List(root, current.Repository));
         RailTaskTitle.Text = all.FirstOrDefault(entry => entry.ChatId == current.ChatId)?.Title ?? "New chat";
-        PastChats.ItemsSource = all.Where(entry => entry.ChatId != current.ChatId).ToList();
+        // The open chat's row sits where the tree puts it, so a fork shows nested under the chat it came from.
+        var nested = ChatEntry.Nest(all.Any(entry => entry.ChatId == current.ChatId) ? all : [new(current.ChatId, "", DateTime.UtcNow), .. all]);
+        var at = nested.FindIndex(entry => entry.ChatId == current.ChatId);
+        PastChatsAbove.ItemsSource = nested[..at];
+        PastChats.ItemsSource = nested[(at + 1)..];
+        RailTask.Margin = new Avalonia.Thickness(nested[at].Depth * 14, 0, 0, 0);
         var others = (await Task.Run(() => ChatHistory.Projects(root)))
             .Where(path => !string.Equals(path, current.Repository, StringComparison.OrdinalIgnoreCase))
             .Select(path => new ProjectEntry(path, Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar)))).ToList();
@@ -539,30 +544,39 @@ public sealed partial class DemoWindow
             await clipboard.SetTextAsync(ResponseText(_lines, line));
     });
 
-    /// <summary>The whole reply <paramref name="line"/> ends: every agent text since the last message of yours, as Verbose splits it into sections.</summary>
+    /// <summary>The whole reply <paramref name="line"/> ends: the agent's text since your message, a Relay note or another agent's reply, which Verbose shows as several lines.</summary>
     internal static string ResponseText(List<ChatLine> lines, ChatLine line)
     {
         var end = lines.FindLastIndex(candidate => ReferenceEquals(candidate, line));
         if (end < 0)
             return line.Text;
         var start = end;
-        while (start > 0 && !lines[start - 1].IsUser)
+        // One section: the same agent's run of lines, ended by your message, a Relay note (a handoff) or another agent.
+        while (start > 0 && lines[start - 1] is { IsUser: false, IsNote: false } previous && previous.AgentName == line.AgentName)
             start--;
         return string.Join("\n\n", lines.Skip(start).Take(end - start + 1).Where(part => part.IsAgent && part.HasText).Select(part => part.Text));
     }
 
-    /// <summary>A new chat in the same project holding this chat's messages up to and including <paramref name="sender"/>'s.</summary>
-    /// <remarks>shortcut: the fork copies the transcript only; the agent starts a fresh provider session without it.</remarks>
+    /// <summary>
+    /// A saved chat nested under this one in the sidebar, holding its messages up to and including <paramref name="sender"/>'s
+    /// and a "Forked from" note; it continues with the same agent.
+    /// </summary>
+    /// <remarks>The agent gets a new provider session; its first turn carries the copied conversation (<see cref="Handoff.WithConversation"/>).</remarks>
     private void ForkFromMessage(object? sender, RoutedEventArgs args) => RunAction(async () =>
     {
-        if ((sender as Control)?.DataContext is not ChatLine { Index: >= 0 } line || _record is not { } record || _chatHistory is not { } current)
+        if ((sender as Control)?.DataContext is not ChatLine { Index: >= 0 } line || Chat?.Record is not { } record || _chatHistory is not { } current)
             return;
-        var kept = record.Messages.Take(line.Index + 1).ToArray();
-        await StartChatIn(current.Repository);
-        if (_chatHistory != current && Chat is { } chat)
-            foreach (var message in kept)
-                chat.AddMessage(message);
+        var title = RailTaskTitle.Text ?? "this chat";
+        var fork = record with
+        {
+            Messages = [.. record.Messages.Take(line.Index + 1), new TaskMessage("Relay", $"Forked from {title}").Stamped()],
+            ProviderSessions = ProviderSessionsEmpty, RunId = null, Outcome = null, Stage = TaskStage.ReadyForHandoff,
+        };
+        await StartChatIn(current.Repository, current.ChatId, fork);
     });
+
+    private static readonly System.Collections.Immutable.ImmutableDictionary<AgentKind, string> ProviderSessionsEmpty =
+        System.Collections.Immutable.ImmutableDictionary<AgentKind, string>.Empty;
 
     private MenuItem PickProject(string header, string title)
     {
@@ -577,7 +591,7 @@ public sealed partial class DemoWindow
     }
 
     /// <summary>A new chat in <paramref name="project"/>: a fresh linked worktree for a Git repository, the folder itself otherwise.</summary>
-    private async Task StartChatIn(string project)
+    private async Task StartChatIn(string project, string? parentId = null, TaskRecord? copied = null)
     {
         if (_chatsRoot is not { } root || _chatWorktree is not { } open || !CanLeaveChat())
             return;
@@ -595,7 +609,10 @@ public sealed partial class DemoWindow
             await Add("Relay", $"Could not open {project}: {error.Message}");
             return;
         }
-        await OpenChat(ChatHistory.Start(root, project, next), next);
+        var history = ChatHistory.Start(root, project, next, parentId: parentId);
+        if (copied is not null)
+            await Task.Run(() => history.Store.Save(copied));
+        await OpenChat(history, next);
     }
 
     private void OpenPastChat(object? sender, RoutedEventArgs args) => RunAction(async () =>
