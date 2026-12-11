@@ -214,7 +214,11 @@ public sealed class DesktopDemoTests
             await Until(() => Get<Button>(window, "StopButton").IsEnabled);
             Click(Get<Button>(window, "SettingsButton"));
             var card = Get<Border>(window, "SettingsCard");
+            var sidebar = Get<Border>(window, "ProjectSidebar");
+            var shell = Get<Grid>(window, "Shell");
             Assert.True(card.IsVisible);
+            await Until(() => card.Bounds.Width > 0 && card.Bounds.Width == shell.Bounds.Width);
+            Assert.False(sidebar.IsVisible);
             Assert.Equal(["General", "Agents", "Privacy", "Setup", "Keyboard"],
                 Get<TabControl>(window, "SettingsTabs").Items.Cast<TabItem>().Select(tab => (string)tab.Header!));
             Assert.Contains("No-save", Get<TextBlock>(window, "SettingsGeneral").Text);
@@ -225,6 +229,7 @@ public sealed class DesktopDemoTests
 
             card.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             Assert.False(card.IsVisible);
+            Assert.True(sidebar.IsVisible);
         }
         finally
         {

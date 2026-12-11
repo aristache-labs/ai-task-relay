@@ -96,6 +96,15 @@ public sealed partial class DemoWindow : Window
         Closing += CloseAfterCleanup;
     }
 
+    private void TitleBarPressed(object? sender, PointerPressedEventArgs args)
+    {
+        if (args.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
+            return;
+
+        args.Handled = true;
+        BeginMoveDrag(args);
+    }
+
     private void ResizeWorkspace(object? sender, SizeChangedEventArgs args)
     {
         var compact = args.NewSize.Width < 1200;
@@ -123,7 +132,7 @@ public sealed partial class DemoWindow : Window
 
     private void WorkspaceKeyDown(object? sender, KeyEventArgs args)
     {
-        if (args.Key != Key.K || args.KeyModifiers != KeyModifiers.Control || ModeConfirmCard.IsVisible)
+        if (args.Key != Key.K || args.KeyModifiers != KeyModifiers.Control || SettingsCard.IsVisible || ModeConfirmCard.IsVisible)
             return;
         SearchTasks(sender, args);
         args.Handled = true;
