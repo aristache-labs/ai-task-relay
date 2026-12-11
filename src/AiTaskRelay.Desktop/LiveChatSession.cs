@@ -121,6 +121,29 @@ internal sealed class LiveChatSession : IRelaySession
     internal string WorktreePath => _worktree.Path;
     internal bool PlainFolder => _worktree.PrivateGitDirectory is not null;
 
+    /// <summary>
+    /// The checkout's branch, the tree the chat's first changing turn started from, and the diff from it to now with every
+    /// line as context, for the Changes panel: only what changed during the chat, not what the checkout already differed by.
+    /// shortcut: the start tree is an unreferenced Git object, so `git gc` may prune it after two weeks; then the panel is empty.
+    /// </summary>
+    internal (string Branch, string? Start, string Patch) ChatPatch()
+    {
+        var branch = _worktree.Run("rev-parse", "--abbrev-ref", "HEAD").Trim();
+        var start = Record.Messages.Where(message => !message.IsUser && message.Author.EndsWith(" · changes", StringComparison.Ordinal))
+            .Select(message => ToolStep.Baseline(message.Text)).FirstOrDefault(tree => tree is not null);
+        return (branch, start, start is null ? "" : _worktree.DiffTrees(start, _worktree.SnapshotTree(), int.MaxValue / 2));
+    }
+
+    /// <summary>Puts one file back as it was in <paramref name="tree"/> (deleted if it lacked it); refused while a turn is running.</summary>
+    internal string? Discard(string fullPath, string tree)
+    {
+        if (Snapshot.Busy || _lease.IsHeld)
+            return "Stop the running turn before discarding changes.";
+        try { _worktree.RestorePath(tree, Path.GetRelativePath(_worktree.Path, fullPath)); }
+        catch (Exception error) when (error is IOException or ArgumentException) { return $"Could not discard: {error.Message}"; }
+        return null;
+    }
+
     public void AddMessage(TaskMessage message)
     {
         lock (_gate)

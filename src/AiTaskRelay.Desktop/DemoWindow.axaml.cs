@@ -160,7 +160,7 @@ public sealed partial class DemoWindow : Window
         var compact = args.NewSize.Width < 1200;
         SetSidebar(_sidebarOverride ?? !compact);
         Grid.SetColumn(ChangesPanel, compact ? 0 : 1);
-        ChangesPanel.Width = compact ? 340 : 360;
+        ChangesPanel.Width = compact ? 340 : 440;
         FileCount.IsVisible = args.NewSize.Width >= 900;
         PreviewScroll.MaxHeight = Math.Clamp(args.NewSize.Height - 310, 170, 425);
     }
@@ -767,7 +767,10 @@ public sealed partial class DemoWindow : Window
         ChangesPanel.IsVisible = !ChangesPanel.IsVisible;
         ChangesToggle.Classes.Set("drawerOpen", ChangesPanel.IsVisible);
         if (ChangesPanel.IsVisible)
+        {
             CloseChangesButton.Focus();
+            _ = RefreshDiffPanel(force: true);
+        }
         else
             ChangesToggle.Focus();
     }
@@ -963,6 +966,7 @@ public sealed partial class DemoWindow : Window
             RunRows.Text = LiveDiagnostics.Entries(runs.Diagnostics);
             CopyDiagnosticsButton.Content = "Copy diagnostics";
         }
+        _ = RefreshDiffPanel();
         ChangeSummary.Text = Chat is not null ? Chat.PlainFolder ? "Changes in this folder since Relay opened it, tracked in Relay's own history." : "Changes in the linked worktree. Your main checkout is untouched." : Live is null ? "MM  Staged and unstaged changes\n??   Untracked file" : "Synthetic fixture only. Any change here stops the test.";
     }
 

@@ -509,7 +509,7 @@ public sealed partial class DemoWindow
     {
         var flyout = new Flyout { Placement = PlacementMode.Right };
         var cancel = new Button { Content = "Cancel" };
-        var confirm = new Button { Content = "Delete chat", Foreground = Avalonia.Media.Brush.Parse("#F2A3A3") };
+        var confirm = new Button { Content = "Delete chat", Classes = { "danger" } };
         cancel.Click += (_, _) => flyout.Hide();
         confirm.Click += (_, _) =>
         {

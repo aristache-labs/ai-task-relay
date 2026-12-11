@@ -148,7 +148,7 @@ public sealed class GitWorktree(string path, string? privateGitDirectory = null)
     }
 
     /// <summary>A unified diff between two trees from <see cref="SnapshotTree"/>, paths relative to the worktree.</summary>
-    public string DiffTrees(string from, string to) => Run("-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--no-renames", "-U3", from, to);
+    public string DiffTrees(string from, string to, int context = 3) => Run("-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--no-renames", $"-U{context}", from, to);
 
     /// <summary>The path's entry in <paramref name="tree"/> (mode, type and content id), or "" when absent: equal entries mean equal files.</summary>
     public string PathEntry(string tree, string relativePath) => Run("ls-tree", tree, "--", Inside(relativePath).GitPath).Trim();

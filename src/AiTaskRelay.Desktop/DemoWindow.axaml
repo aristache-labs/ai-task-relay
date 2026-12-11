@@ -79,7 +79,62 @@
         </StackPanel>
       </Border>
     </DataTemplate>
-  </Window.Resources>
+    <DataTemplate x:Key="PanelFileTemplate">
+      <!-- One file of the Changes panel: folder dimmed, name bright, +/-; opens inline to its diff with old/new numbers. -->
+      <Border BorderBrush="#23282D" BorderThickness="0,0,0,1">
+        <StackPanel>
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <ToggleButton Classes="disclosure panelFile" IsChecked="{Binding Expanded, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Stretch" Padding="8,7,4,7" ToolTip.Tip="{Binding Full}"
+                          AutomationProperties.Name="{Binding Relative}">
+              <DockPanel>
+                <Panel DockPanel.Dock="Left" Width="14" Margin="0,0,4,0">
+                  <TextBlock Classes="chevron" Text="›" IsVisible="{Binding !Expanded}" />
+                  <TextBlock Classes="chevron" Text="⌄" IsVisible="{Binding Expanded}" Margin="0,-5,0,0" />
+                </Panel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="5" Margin="8,0,0,0">
+                  <TextBlock Classes="added" Text="{Binding AddedText}" FontSize="12.5" />
+                  <TextBlock Classes="removed" Text="{Binding RemovedText}" FontSize="12.5" />
+                </StackPanel>
+                <TextBlock FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                  <Run Text="{Binding Folder}" Foreground="#7D858F" /><Run Text="{Binding Name}" Foreground="#E3E7EB" />
+                </TextBlock>
+              </DockPanel>
+            </ToggleButton>
+            <Button Grid.Column="1" Classes="tool" Width="26" Height="26" Content="↗" Click="OpenPanelFile"
+                    AutomationProperties.Name="Open file" ToolTip.Tip="Open file" />
+            <Button Grid.Column="2" Classes="tool" Width="26" Height="26" Content="⋯" Click="PanelFileMenu" Margin="0,0,4,0"
+                    AutomationProperties.Name="More actions" ToolTip.Tip="More actions" />
+          </Grid>
+          <Border Background="#0E1114" IsVisible="{Binding Expanded}" BorderBrush="#23282D" BorderThickness="0,1,0,0">
+            <StackPanel>
+              <TextBlock Text="Binary file" Classes="muted" Margin="12,8" IsVisible="{Binding IsBinary}" />
+              <ScrollViewer MaxHeight="460" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Rows}" Margin="0,0,0,4">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Panel>
+                        <Button IsVisible="{Binding IsFold}" Click="UnfoldRows" Content="{Binding FoldText}" HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Left" Background="#171B1F" BorderThickness="0,1" BorderBrush="#23282D"
+                                CornerRadius="0" Padding="12,4" FontSize="12" Foreground="#8A929B"
+                                AutomationProperties.Name="Show unmodified lines" ToolTip.Tip="Show these lines" />
+                        <Grid IsVisible="{Binding IsLine}" ColumnDefinitions="3,38,38,10,*" Background="{Binding Line.Background}">
+                          <Border Background="{Binding Line.Bar}" />
+                          <TextBlock Grid.Column="1" Text="{Binding Old}" Foreground="#5E6670" FontFamily="Consolas" FontSize="12" HorizontalAlignment="Right" />
+                          <TextBlock Grid.Column="2" Text="{Binding New}" Foreground="#5E6670" FontFamily="Consolas" FontSize="12" HorizontalAlignment="Right" />
+                          <SelectableTextBlock Grid.Column="4" Text="{Binding Line.Text}" Foreground="{Binding Line.Foreground}"
+                                               FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" Margin="0,0,8,0" />
+                        </Grid>
+                      </Panel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+    </DataTemplate>  </Window.Resources>
   <Window.Styles>
     <Style Selector="Button">
       <Setter Property="Background" Value="Transparent" />
@@ -127,7 +182,54 @@
       <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="10,8" />
     </Style>
-    <Style Selector="ComboBox.compact">
+    <!-- Right-click menus and confirm popups share the composer pickers' look. -->
+    <Style Selector="ContextMenu, MenuFlyoutPresenter, FlyoutPresenter">
+      <Setter Property="Background" Value="#1B1F23" />
+      <Setter Property="BorderBrush" Value="#323840" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="4" />
+      <Setter Property="MinWidth" Value="0" />
+    </Style>
+    <Style Selector="FlyoutPresenter">
+      <Setter Property="Padding" Value="12,10" />
+    </Style>
+    <Style Selector="MenuItem">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="#D7DCE1" />
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="5" />
+    </Style>
+    <Style Selector="MenuItem:pointerover /template/ Border#PART_LayoutRoot">
+      <Setter Property="Background" Value="#262B31" />
+    </Style>
+    <Style Selector="MenuItem.danger">
+      <Setter Property="Foreground" Value="#F2A3A3" />
+    </Style>
+    <Style Selector="Separator">
+      <Setter Property="Background" Value="#2C3238" />
+      <Setter Property="Margin" Value="6,3" />
+    </Style>
+    <Style Selector="Button.danger">
+      <Setter Property="Background" Value="#3A2226" />
+      <Setter Property="Foreground" Value="#F2A3A3" />
+      <Setter Property="BorderBrush" Value="#5A3036" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#4A2A2F" />
+      <Setter Property="Foreground" Value="#F7B9B9" />
+    </Style>
+    <Style Selector="ToggleButton.panelFile, ToggleButton.panelFile:checked, ToggleButton.panelFile:pressed">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ToggleButton.panelFile /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.panelFile:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ToggleButton.panelFile:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1A1E22" />
+    </Style>    <Style Selector="ComboBox.compact">
       <Setter Property="MinHeight" Value="28" />
       <Setter Property="Padding" Value="6,3,1,3" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -255,7 +357,7 @@
                     ToolTip.Tip="{Binding Text, ElementName=RailAgent}">
               <Button.ContextMenu>
                 <ContextMenu x:Name="OpenChatMenu">
-                  <MenuItem Header="Delete chat…" Click="AskDeleteOpenChat" />
+                  <MenuItem Header="Delete chat…" Classes="danger" Click="AskDeleteOpenChat" />
                 </ContextMenu>
               </Button.ContextMenu>
               <DockPanel>
@@ -272,7 +374,7 @@
                           Click="OpenPastChat" ToolTip.Tip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
                     <Button.ContextMenu>
                       <ContextMenu>
-                        <MenuItem Header="Delete chat…" Click="AskDeletePastChat" />
+                        <MenuItem Header="Delete chat…" Classes="danger" Click="AskDeletePastChat" />
                       </ContextMenu>
                     </Button.ContextMenu>
                     <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="#AEB6BF" />
@@ -599,7 +701,7 @@
           </StackPanel>
         </Border>
       </Grid>
-      <Border x:Name="ChangesPanel" Grid.Row="1" Grid.Column="1" Width="360" HorizontalAlignment="Right"
+      <Border x:Name="ChangesPanel" Grid.Row="1" Grid.Column="1" Width="440" HorizontalAlignment="Right"
               Background="#121518" BorderBrush="#262B31" BorderThickness="1,0,0,0" IsVisible="False" KeyDown="ChangesKeyDown">
         <DockPanel>
           <Border DockPanel.Dock="Top" BorderBrush="#22272C" BorderThickness="0,0,0,1" Padding="16,4,8,4">
@@ -612,9 +714,33 @@
               </StackPanel>
             </DockPanel>
           </Border>
-          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel x:Name="DiffHeader" DockPanel.Dock="Top" IsVisible="False">
+            <Border BorderBrush="#22272C" BorderThickness="0,0,0,1" Padding="12,6,8,6">
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+                  <ToggleButton x:Name="DiffSearchToggle" Classes="disclosure" Width="28" Height="28" Padding="0"
+                                HorizontalContentAlignment="Center" Content="⌕" FontSize="15"
+                                AutomationProperties.Name="Filter files" ToolTip.Tip="Filter files" IsCheckedChanged="ToggleDiffSearch" />
+                  <Button Classes="tool" Width="28" Height="28" Content="⟳" Click="RefreshDiffClicked"
+                          AutomationProperties.Name="Refresh changes" ToolTip.Tip="Refresh" />
+                  <Button Classes="tool" Width="28" Height="28" Content="⋯" Click="DiffPanelMenu"
+                          AutomationProperties.Name="More change actions" ToolTip.Tip="More" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock x:Name="DiffBranch" Foreground="#E3E7EB" FontSize="13" MaxWidth="170" TextTrimming="CharacterEllipsis" />
+                  <TextBlock x:Name="DiffAdded" Classes="added" FontSize="12.5" />
+                  <TextBlock x:Name="DiffRemoved" Classes="removed" FontSize="12.5" />
+                </StackPanel>
+              </DockPanel>
+            </Border>
+            <TextBox x:Name="DiffFilter" IsVisible="{Binding IsChecked, ElementName=DiffSearchToggle}" Watermark="Filter files…"
+                     Margin="10,8,10,4" FontSize="12" TextChanged="DiffFilterChanged" AutomationProperties.Name="Filter changed files" />
+          </StackPanel>          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="12" Margin="16,12">
-              <TextBlock Text="CHECKS" Classes="label" />
+              <StackPanel x:Name="DiffSection" IsVisible="False" Margin="-16,-12,-16,0">
+                <TextBlock x:Name="DiffEmpty" Text="No changes yet." Classes="muted" Margin="16,12" />
+                <ItemsControl x:Name="DiffFiles" ItemTemplate="{StaticResource PanelFileTemplate}" />
+              </StackPanel>              <TextBlock Text="CHECKS" Classes="label" />
               <TextBlock x:Name="NoChecks" Text="No checks recorded yet." Classes="muted" />
               <ItemsControl x:Name="CheckRows">
                 <ItemsControl.ItemTemplate>

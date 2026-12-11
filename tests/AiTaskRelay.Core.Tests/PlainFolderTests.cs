@@ -106,6 +106,39 @@ public sealed class PlainFolderTests : IDisposable
     }
 
     [Fact]
+    public void TheChangesPanelShowsOnlyTheChatsChangesWithFoldsAndBothLineNumbers()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "panel")).FullName;
+        File.WriteAllText(Path.Combine(folder, "README.md"), string.Concat(Enumerable.Range(1, 20).Select(n => $"line {n}\n")));
+        File.WriteAllText(Path.Combine(folder, "before.txt"), "edited before the chat\n");
+        var tracked = GitWorktree.OpenPlainFolder(folder, Path.Combine(_root.FullName, "history-panel"));
+        File.WriteAllText(Path.Combine(folder, "before.txt"), "changed before the chat started\n");
+        var start = tracked.SnapshotTree();
+        File.WriteAllText(Path.Combine(folder, "README.md"), File.ReadAllText(Path.Combine(folder, "README.md")).Replace("line 10\n", "ten\n"));
+        File.WriteAllText(Path.Combine(folder, "new.txt"), "x\n");
+
+        var steps = ToolStep.FromPatch(folder, tracked.DiffTrees(start, tracked.SnapshotTree(), int.MaxValue / 2));
+        var readme = steps.Single(step => step.Contains("README.md", StringComparison.Ordinal)).Split('\n', 2);
+        var file = new PanelFile(Path.Combine(folder, "README.md"), "README.md", readme[1]) { Expanded = true };
+        var rows = file.Rows;
+        file.Unfold(rows[0]);
+
+        Assert.Equal(2, steps.Count);
+        Assert.DoesNotContain(steps, step => step.Contains("before.txt", StringComparison.Ordinal));
+        Assert.Equal((1, 1), (file.Added, file.Removed));
+        Assert.Equal([6, 7], rows.Where(row => row.IsFold).Select(row => row.Folded!.Count));
+        Assert.Contains(rows, row => row is { Old: "10", New: "", Line.Change: '-' });
+        Assert.Contains(rows, row => row is { Old: "", New: "10", Line.Change: '+' });
+        Assert.Contains(rows, row => row is { Old: "13", New: "13" });
+        Assert.Equal(rows.Count + 5, file.Rows.Count);
+
+        tracked.RestorePath(start, "README.md");
+        tracked.RestorePath(start, "new.txt");
+        Assert.Contains("line 10\n", File.ReadAllText(Path.Combine(folder, "README.md")));
+        Assert.False(File.Exists(Path.Combine(folder, "new.txt")));
+    }
+
+    [Fact]
     public void ReopeningMakesTheCurrentStateTheNewBaseline()
     {
         var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "project")).FullName;
