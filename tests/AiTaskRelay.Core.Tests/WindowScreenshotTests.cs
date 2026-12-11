@@ -29,7 +29,12 @@ public sealed class WindowScreenshotTests
             lines.Add(new("Relay", "Codex → Claude · confirmed handoff · claude-haiku-5-5 / low", false));
             lines.Add(new("You", "update the readme", true));
             lines.Add(new("Claude · thinking", "The README version is stale; check Cargo.toml first.", false));
-            lines.Add(new("Claude · tool", "Read `lumabar-clone/README.md`", false));
+            var read = new DemoWindow.ChatLine("Claude · tool", "Read `C:\\lumabar\\README.md`\n     1→# Lumabar\n     2→A status bar.", false);
+            var edit = new DemoWindow.ChatLine("Claude · tool", "Edit `C:\\lumabar\\latest.json`\n@@ -2,3 +2,3 @@\n   \"version\": \"1.2.35\",\n-  \"notes\": \"lumabar 1.2.35\",\n+  \"notes\": \"lumabar 1.2.35 (test edit)\",\n   \"pub_date\": \"2026-12-01\"", false);
+            var grouped = read with { Steps = [.. read.Steps, .. edit.Steps, ToolStep.Parse("Bash `dotnet test`\n$ dotnet test\nPassed!")], ToolExpanded = true };
+            grouped.Steps[1].Expanded = true;
+            lines.Add(grouped);
+            lines.Add(new("Claude · changes", string.Join(ToolStep.Separator, edit.Text, "Write `C:\\lumabar\\notes.md`\n@@ -0,0 +1,2 @@\n+# Notes\n+hi"), false));
             lines.Add(new("Claude", "I'll update the version line and the command count.", false, "Thinking 12s"));
             for (var tick = 0; tick < 30; tick++)
             {

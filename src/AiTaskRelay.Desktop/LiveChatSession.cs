@@ -52,6 +52,7 @@ internal sealed class LiveChatSession : IRelaySession
     private string _activity = "Working";
     private DateTime _activitySince = DateTime.UtcNow;
     private int _toolSteps;
+    private readonly List<string> _turnTools = [];
     private bool _hasReasoningSummary;
     private (ChatApproval Request, TaskCompletionSource<bool> Decision)? _approval;
     private string _status = "Nothing has been sent. Choose a model and effort, then send the first message.";
@@ -335,7 +336,10 @@ internal sealed class LiveChatSession : IRelaySession
                 return;
             }
             if (step == "tool")
+            {
                 _toolSteps++;
+                _turnTools.Add(text);
+            }
             if (step == "thinking")
                 _hasReasoningSummary = true;
             PublishReplyPart(kind, reply);
@@ -347,7 +351,8 @@ internal sealed class LiveChatSession : IRelaySession
     {
         if (reply.Length == _publishedReplyLength)
             return;
-        var part = reply.ToString(_publishedReplyLength, reply.Length - _publishedReplyLength);
+        // The adapter separates text blocks with "\n\n"; at the start of a part that is only a blank gap under the agent's name.
+        var part = reply.ToString(_publishedReplyLength, reply.Length - _publishedReplyLength).TrimStart('\r', '\n');
         if (!string.IsNullOrWhiteSpace(part))
         {
             AddMessage(new TaskMessage($"{kind} · commentary", part));
@@ -403,6 +408,7 @@ internal sealed class LiveChatSession : IRelaySession
         _publishedReplyLength = 0;
         (_activity, _activitySince) = ("Working", DateTime.UtcNow);
         _toolSteps = 0;
+        _turnTools.Clear();
         _hasReasoningSummary = false;
         _providerSessions.TryGetValue(kind, out var resume);
         return _backend.CreateAgent(kind, settings with { Mode = _modes.TryGetValue(kind, out var mode) ? mode : PermissionMode.Ask }, resume, new LiveChatContext(_lease,
@@ -486,6 +492,9 @@ internal sealed class LiveChatSession : IRelaySession
             }
             if (text.Length > 0)
                 _relay!.AppendMessage(new TaskMessage(kind.ToString(), text) { HasOrderedParts = ordered });
+            // Like Claude Code's end-of-turn card: every file this turn changed, with its diff.
+            if (ToolStep.Changed(string.Join(ToolStep.Separator, _turnTools)).Count > 0)
+                _relay!.AppendMessage(new TaskMessage($"{kind} · changes", string.Join(ToolStep.Separator, _turnTools)));
             if (agent.ProviderSession() is { Length: > 0 } session)
                 _providerSessions[kind] = session;
             _relay!.ObserveWriterExit();

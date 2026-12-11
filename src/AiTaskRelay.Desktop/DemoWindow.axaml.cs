@@ -918,6 +918,7 @@ public sealed partial class DemoWindow : Window
                 Text = previous.Text + "\n\n" + line.Text,
                 ToolCount = previous.ToolCount + 1,
                 EditCount = previous.EditCount + line.EditCount,
+                Steps = [.. previous.Steps, .. line.Steps],
             };
             _chat[index - 1] = grouped;
             return grouped;
@@ -1041,24 +1042,33 @@ public sealed partial class DemoWindow : Window
         public bool ToolExpanded { get; set; }
         public int EditCount { get; init; } = Text.StartsWith("Edit", StringComparison.Ordinal) ||
             Text.StartsWith("Write ", StringComparison.Ordinal) || Text.StartsWith("MultiEdit ", StringComparison.Ordinal) ? 1 : 0;
-        public string ToolHeading => $"{ToolCount} tool {(ToolCount == 1 ? "step" : "steps")}" +
-            (EditCount > 0 ? $" · {EditCount} {(EditCount == 1 ? "edit" : "edits")}" : "");
+        public IReadOnlyList<ToolStep> Steps { get; init; } =
+            IsUser ? [] : Author.EndsWith(" · tool", StringComparison.Ordinal) ? [ToolStep.Parse(Text)]
+            : Author.EndsWith(" · changes", StringComparison.Ordinal) ? ToolStep.Changed(Text) : [];
+        public bool IsChanges => !IsUser && Author.EndsWith(" · changes", StringComparison.Ordinal);
+        public string ChangesHeading => $"Changed {Steps.Count} {(Steps.Count == 1 ? "file" : "files")}";
+        public string ToolHeading => ToolStep.Summarize(Steps);
+        private int Added => Steps.Sum(step => step.Added);
+        private int Removed => Steps.Sum(step => step.Removed);
+        public bool HasChanges => Added + Removed > 0;
+        public string AddedText => $"+{Added}";
+        public string RemovedText => $"−{Removed}";
         public bool HasOrderedParts { get; init; }
         private bool IsCommentary => Author.EndsWith(" · commentary", StringComparison.Ordinal);
         public bool IsThinking => !IsUser && Author.EndsWith(" · thinking", StringComparison.Ordinal);
         public bool IsActivity => !IsUser && Author.EndsWith(" · activity", StringComparison.Ordinal);
-        public bool IsDetail => IsTool || IsThinking || IsActivity;
+        public bool IsDetail => IsTool || IsThinking || IsActivity || IsChanges;
         public bool HasDetailLabel => IsThinking || IsActivity;
         public string DetailLabel => $"{AgentName} · {(IsThinking ? "Reasoning summary" : "Turn activity")}";
         public bool HasStatus => Status is not null;
-        public bool HasText => !IsTool && Text.Length > 0;
-        internal bool ShownIn(TranscriptView view) => IsCommentary ? view == TranscriptView.Verbose : view switch
+        public bool HasText => !IsTool && !IsChanges && Text.Length > 0;
+        internal bool ShownIn(TranscriptView view) => IsChanges || (IsCommentary ? view == TranscriptView.Verbose : view switch
         {
             TranscriptView.Focus => !IsNote && !IsDetail || IsHandoff,
             TranscriptView.Normal => !IsDetail,
             TranscriptView.Thinking => !IsTool,
             _ => !HasOrderedParts,
-        };
+        });
         public string AccessibleName => $"{Author}: {Text}";
         // Layout from the Agent Relay prototype: your messages are bubbles on the right, agent replies are plain text under
         // the agent's name, and Relay's own notes are small muted lines; a handoff note is a centred pill.
@@ -1073,7 +1083,7 @@ public sealed partial class DemoWindow : Window
             _ => "",
         };
         public FontFamily TextFont => IsTool ? ToolFont : MessageFont;
-        public HorizontalAlignment Alignment => IsTool ? HorizontalAlignment.Stretch :
+        public HorizontalAlignment Alignment => IsTool || IsChanges ? HorizontalAlignment.Stretch :
             IsUser ? HorizontalAlignment.Right : IsHandoff ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         public double Width => IsUser ? 600 : double.PositiveInfinity;
         public double TextSize => IsNote || IsDetail ? 12.5 : 14;

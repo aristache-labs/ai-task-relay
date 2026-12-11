@@ -38,6 +38,45 @@
                    IsVisible="{Binding $parent[ComboBoxItem].IsSelected}" />
       </Grid>
     </DataTemplate>
+    <DataTemplate x:Key="ToolStepTemplate">
+                            <StackPanel>
+                              <ToggleButton Classes="disclosure" IsChecked="{Binding Expanded, Mode=TwoWay}"
+                                            ToolTip.Tip="{Binding FullTarget}" AutomationProperties.Name="{Binding FullTarget}">
+                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                  <TextBlock Classes="dim" Text="{Binding Verb}" FontSize="13" />
+                                  <TextBlock Text="{Binding Target}" Foreground="#E3E7EB" FontSize="13" MaxWidth="560"
+                                             TextTrimming="CharacterEllipsis" />
+                                  <TextBlock Classes="dim" Text="{Binding Note}" IsVisible="{Binding HasNote}" FontSize="13" />
+                                  <TextBlock Classes="added" Text="{Binding AddedText}" IsVisible="{Binding HasChanges}" FontSize="13" />
+                                  <TextBlock Classes="removed" Text="{Binding RemovedText}" IsVisible="{Binding HasChanges}" FontSize="13" />
+                                  <TextBlock Classes="chevron" Text="›" IsVisible="{Binding HasBody}" />
+                                </StackPanel>
+                              </ToggleButton>
+                              <Border Classes="code" IsVisible="{Binding Expanded}">
+                                <StackPanel>
+                                  <SelectableTextBlock Text="{Binding FullTarget}" FontFamily="Consolas" FontSize="12"
+                                                       Foreground="#C9CED4" Margin="12,8,12,6" TextWrapping="Wrap" />
+                                  <ScrollViewer MaxHeight="380" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasBody}">
+                                    <ItemsControl ItemsSource="{Binding ShownLines}" Margin="0,0,0,6">
+                                      <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                          <Grid ColumnDefinitions="52,18,*" Background="{Binding Background}">
+                                            <TextBlock Text="{Binding Number}" Foreground="#5E6670" FontFamily="Consolas" FontSize="12"
+                                                       HorizontalAlignment="Right" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Sign}" Foreground="{Binding Foreground}"
+                                                       FontFamily="Consolas" FontSize="12" HorizontalAlignment="Center" />
+                                            <SelectableTextBlock Grid.Column="2" Text="{Binding Text}" Foreground="{Binding Foreground}"
+                                                                 FontWeight="{Binding Weight}" FontFamily="Consolas" FontSize="12"
+                                                                 TextWrapping="Wrap" Margin="0,0,12,0" />
+                                          </Grid>
+                                        </DataTemplate>
+                                      </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                  </ScrollViewer>
+                                </StackPanel>
+                              </Border>
+                            </StackPanel>
+                          </DataTemplate>
   </Window.Resources>
   <Window.Styles>
     <Style Selector="Button">
@@ -287,12 +326,56 @@
               <Setter Property="HorizontalAlignment" Value="Center"/>
             </Style>
             <Style Selector="Border.toolStep">
-              <Setter Property="Background" Value="#181C20" />
+              <Setter Property="HorizontalAlignment" Value="Stretch" />
+            </Style>
+            <!-- Tool steps read like Claude Code's transcript: a muted summary line with a chevron, a card of steps, each opening to its code. -->
+            <Style Selector="ToggleButton.disclosure">
+              <Setter Property="Background" Value="Transparent" />
+              <Setter Property="BorderThickness" Value="0" />
+              <Setter Property="Padding" Value="0,3" />
+              <Setter Property="MinHeight" Value="0" />
+              <Setter Property="HorizontalAlignment" Value="Left" />
+              <Setter Property="Cursor" Value="Hand" />
+            </Style>
+            <Style Selector="ToggleButton.disclosure:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.disclosure:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.disclosure:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.disclosure:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+              <Setter Property="Background" Value="Transparent" />
+            </Style>
+            <Style Selector="ToggleButton.disclosure TextBlock.dim">
+              <Setter Property="Foreground" Value="#8E969F" />
+            </Style>
+            <Style Selector="ToggleButton.disclosure:pointerover TextBlock.dim">
+              <Setter Property="Foreground" Value="#C9CED4" />
+            </Style>
+            <Style Selector="ToggleButton.disclosure TextBlock.chevron">
+              <Setter Property="Foreground" Value="#8E969F" />
+              <Setter Property="FontSize" Value="15" />
+              <Setter Property="Margin" Value="2,-2,0,0" />
+              <Setter Property="RenderTransformOrigin" Value="50%,55%" />
+            </Style>
+            <Style Selector="ToggleButton.disclosure:checked TextBlock.chevron">
+              <Setter Property="RenderTransform" Value="rotate(90deg)" />
+            </Style>
+            <Style Selector="TextBlock.added">
+              <Setter Property="Foreground" Value="#6FD6B2" />
+            </Style>
+            <Style Selector="TextBlock.removed">
+              <Setter Property="Foreground" Value="#F2A3A3" />
+            </Style>
+            <Style Selector="Border.steps">
+              <Setter Property="Background" Value="#15181B" />
               <Setter Property="BorderBrush" Value="#262B31" />
               <Setter Property="BorderThickness" Value="1" />
+              <Setter Property="CornerRadius" Value="10" />
+              <Setter Property="Padding" Value="14,6" />
+              <Setter Property="Margin" Value="0,2,0,4" />
+            </Style>
+            <Style Selector="Border.code">
+              <Setter Property="Background" Value="#0F1214" />
+              <Setter Property="BorderBrush" Value="#23282D" />
+              <Setter Property="BorderThickness" Value="1" />
               <Setter Property="CornerRadius" Value="8" />
-              <Setter Property="Padding" Value="12,7" />
-              <Setter Property="HorizontalAlignment" Value="Stretch" />
+              <Setter Property="Margin" Value="0,4,0,8" />
+              <Setter Property="ClipToBounds" Value="True" />
             </Style>
           </ListBox.Styles>
           <ListBox.ItemTemplate>
@@ -301,10 +384,33 @@
                       Classes.toolStep="{Binding IsTool}"
                       HorizontalAlignment="{Binding Alignment}" MaxWidth="{Binding Width}">
                 <StackPanel Spacing="6">
-                  <Expander IsVisible="{Binding IsTool}" IsExpanded="{Binding ToolExpanded, Mode=TwoWay}"
-                            Header="{Binding ToolHeading}" HorizontalAlignment="Stretch">
-                    <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" />
-                  </Expander>
+                  <StackPanel IsVisible="{Binding IsTool}">
+                    <ToggleButton x:Name="ToolToggle" Classes="disclosure" IsChecked="{Binding ToolExpanded, Mode=TwoWay}"
+                                  AutomationProperties.Name="{Binding ToolHeading}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Classes="dim" Text="{Binding ToolHeading}" FontSize="13" />
+                        <TextBlock Classes="added" Text="{Binding AddedText}" IsVisible="{Binding HasChanges}" FontSize="13" />
+                        <TextBlock Classes="removed" Text="{Binding RemovedText}" IsVisible="{Binding HasChanges}" FontSize="13" />
+                        <TextBlock Classes="chevron" Text="›" />
+                      </StackPanel>
+                    </ToggleButton>
+                    <Border Classes="steps" IsVisible="{Binding #ToolToggle.IsChecked}">
+                      <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource ToolStepTemplate}" />
+                    </Border>
+                  </StackPanel>
+                  <Border Classes="steps" IsVisible="{Binding IsChanges}" Padding="0">
+                    <StackPanel>
+                      <Grid ColumnDefinitions="*,Auto" Margin="14,10">
+                        <TextBlock Text="{Binding ChangesHeading}" Foreground="#E3E7EB" FontSize="13" FontWeight="SemiBold" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasChanges}">
+                          <TextBlock Classes="added" Text="{Binding AddedText}" FontSize="13" />
+                          <TextBlock Classes="removed" Text="{Binding RemovedText}" FontSize="13" />
+                        </StackPanel>
+                      </Grid>
+                      <Border Height="1" Background="#262B31" />
+                      <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource ToolStepTemplate}" Margin="14,6" />
+                    </StackPanel>
+                  </Border>
                   <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsAgent}">
                     <TextBlock Text="{Binding AgentName}" FontSize="12" FontWeight="SemiBold" Foreground="#C9CED4" />
                     <TextBlock Text="{Binding AgentDetail}" FontSize="12" Foreground="#A4ACB5" />

@@ -16,7 +16,21 @@ public sealed class UsageTextTests
             status = "completed",
             changes = new[] { new { path = "README.md", diff = "--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n-old\n+new\n+++ title" } },
         });
-        Assert.Equal(("tool", "Edited 1 file · +2 −1\nREADME.md"), CodexAdapter.Describe(item, started: false));
+        Assert.Equal(("tool", "Edited 1 file · +2 −1\nREADME.md\n@@ -1 +1,2 @@\n-old\n+new\n+++ title"), CodexAdapter.Describe(item, started: false));
+    }
+
+    [Fact]
+    public void ClaudeEditStepCarriesTheNumberedPatchAndBashItsOutput()
+    {
+        var edit = JsonSerializer.SerializeToElement(new { type = "tool_use", id = "t1", name = "Edit", input = new { file_path = "C:\\a\\README.md", old_string = "old", new_string = "new" } });
+        var patch = JsonSerializer.SerializeToElement(new { structuredPatch = new[] { new { oldStart = 3, oldLines = 1, newStart = 3, newLines = 1, lines = new[] { "-old", "+new" } } } });
+        var ok = JsonSerializer.SerializeToElement(new { type = "tool_result", tool_use_id = "t1", content = "done" });
+        Assert.Equal("Edit `C:\\a\\README.md`\n@@ -3,1 +3,1 @@\n-old\n+new", ClaudeToolStep.Describe(edit, ok, patch));
+        Assert.Equal("Edit `C:\\a\\README.md`\n-old\n+new", ClaudeToolStep.Describe(edit, null, null));
+
+        var bash = JsonSerializer.SerializeToElement(new { type = "tool_use", id = "t2", name = "Bash", input = new { command = "git status" } });
+        var output = JsonSerializer.SerializeToElement(new { type = "tool_result", tool_use_id = "t2", content = new[] { new { type = "text", text = "clean\n" } } });
+        Assert.Equal("Bash `git status`\n$ git status\nclean", ClaudeToolStep.Describe(bash, output, null));
     }
 
     [Fact]

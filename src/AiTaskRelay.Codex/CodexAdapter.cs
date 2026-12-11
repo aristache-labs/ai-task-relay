@@ -37,7 +37,8 @@ public sealed class CodexAdapter(
         {
             "reasoning" when Joined(item, "summary") is { Length: > 0 } summary => ("thinking", summary),
             "commandExecution" => ("tool", $"Ran `{Text(item, "command")}`" +
-                (item.TryGetProperty("exitCode", out var exit) && exit.ValueKind == JsonValueKind.Number ? $" · exit {exit.GetInt32()}" : "")),
+                (item.TryGetProperty("exitCode", out var exit) && exit.ValueKind == JsonValueKind.Number ? $" · exit {exit.GetInt32()}" : "") +
+                $"\n$ {Text(item, "command")}" + (Text(item, "aggregatedOutput") is { Length: > 0 } output ? "\n" + output.TrimEnd() : "")),
             "fileChange" when item.TryGetProperty("changes", out var changes) && changes.ValueKind == JsonValueKind.Array =>
                 ("tool", DescribeChanges(changes, Text(item, "status"))),
             "webSearch" => ("tool", $"Searched the web: {Text(item, "query")}"),
@@ -73,7 +74,10 @@ public sealed class CodexAdapter(
                 heading += $" · +{additions} −{deletions}";
             }
         }
-        return paths.Length == 0 ? heading : $"{heading}\n{string.Join("\n", paths)}";
+        // Each file's path, then its hunks from the first "@@" (the ---/+++ header would read as a change).
+        var body = files.Select(file => (Text(file, "path") ?? "") + string.Concat((Text(file, "diff") ?? "").Replace("\r\n", "\n").Split('\n')
+            .SkipWhile(line => !line.StartsWith("@@ ", StringComparison.Ordinal)).Select(line => "\n" + line)));
+        return files.Length == 0 ? heading : $"{heading}\n{string.Join("\n", body)}";
     }
 
     private readonly SemaphoreSlim _send = new(1, 1);

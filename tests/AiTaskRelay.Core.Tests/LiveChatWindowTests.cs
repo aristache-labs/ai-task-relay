@@ -306,7 +306,8 @@ public sealed class LiveChatWindowTests
             await Until(() => Lines(window).Contains(tool) && Live()?.Status?.StartsWith("Thinking ", StringComparison.Ordinal) == true);
             Assert.Equal(hasSummary, Lines(window).Contains(summary));
             var tools = chat.Items.Cast<DemoWindow.ChatLine>().Single(line => line.IsTool);
-            Assert.Equal("2 tool steps · 1 edit", tools.ToolHeading);
+            Assert.Equal("Ran a command, edited 1 file", tools.ToolHeading);
+            Assert.Equal(["Ran", "Edited"], tools.Steps.Select(step => step.Verb));
             Assert.False(tools.ToolExpanded);
             if (hasSummary)
             {
@@ -336,7 +337,8 @@ public sealed class LiveChatWindowTests
             Assert.DoesNotContain(activity, Lines(window));
             Assert.Contains(Lines(window), line => line.StartsWith($"Relay: {agent} reported model", StringComparison.Ordinal));
             view.SelectedIndex = 1;
-            Assert.Equal(["You: Update the README", reply], Lines(window));
+            // The turn's "Changed files" card shows in every view, like Claude Code's.
+            Assert.Equal(["You: Update the README", reply, $"{agent} · changes: Ran `git status`{ToolStep.Separator}Edited 1 file · +1 −0\nREADME.md"], Lines(window));
         }
         finally
         {

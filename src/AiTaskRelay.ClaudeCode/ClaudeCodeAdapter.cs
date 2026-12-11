@@ -81,6 +81,7 @@ public sealed class ClaudeCodeAdapter(
             string? session = null;
             bool textStreamed = false, textBlockPending = false;
             (string? Id, JsonElement Input, Task<bool> Decision)? pending = null;
+            var toolUses = new Dictionary<string, JsonElement>();
             try
             {
                 await Send(new { type = "control_request", request_id = "initialize", request = new { subtype = "initialize" } });
@@ -204,11 +205,21 @@ public sealed class ClaudeCodeAdapter(
                                 if (Text(block, "type") is { } blockType && blockType.EndsWith("tool_use", StringComparison.Ordinal))
                                 {
                                     frameObserved?.Invoke("tool_use");
-                                    Activity?.Invoke("tool", Step(block));
+                                    // Shown once its result arrives, so the step can expand to what it read, ran or changed.
+                                    if (Text(block, "id") is { } useId)
+                                        toolUses[useId] = block.Clone();
+                                    else
+                                        Activity?.Invoke("tool", Step(block));
                                 }
                                 if (Text(block, "type") == "thinking" && Text(block, "thinking") is { Length: > 0 } thought)
                                     Activity?.Invoke("thinking", thought.Trim());
                             }
+                        if (type == "user" && frame.TryGetProperty("message", out var user) &&
+                            user.TryGetProperty("content", out var results) && results.ValueKind == JsonValueKind.Array)
+                            foreach (var block in results.EnumerateArray())
+                                if (Text(block, "type") == "tool_result" && Text(block, "tool_use_id") is { } resultId && toolUses.Remove(resultId, out var use))
+                                    Activity?.Invoke("tool", ClaudeToolStep.Describe(use, block,
+                                        frame.TryGetProperty("tool_use_result", out var structured) ? structured : null));
                         if (type == "rate_limit_event")
                         {
                             var limit = frame.GetProperty("rate_limit_info");
@@ -243,6 +254,9 @@ public sealed class ClaudeCodeAdapter(
             }
             finally
             {
+                // A call the turn ended before answering (interrupt, failure) still shows, with its input only.
+                foreach (var unanswered in toolUses.Values)
+                    Activity?.Invoke("tool", ClaudeToolStep.Describe(unanswered, null, null));
                 _active = false;
                 await _send.WaitAsync();
                 try
