@@ -603,9 +603,11 @@
                                        FontFamily="{Binding TextFont}" FontSize="{Binding TextSize}"
                                        LineHeight="{Binding TextLine}" Foreground="{Binding TextBrush}" Background="Transparent" Classes="message" />
                   <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding HasActions}">
-                    <Button Classes="cardAction" Content="⧉" Click="CopyMessage" Padding="6,2" FontSize="13"
+                    <Button Classes="cardAction" Content="⧉" Click="CopyMessage" Padding="0" Width="26" Height="24" FontSize="14"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                             ToolTip.Tip="Copy" AutomationProperties.Name="Copy message" />
-                    <Button Classes="cardAction" Content="⑂" Click="ForkFromMessage" Padding="6,2" FontSize="13"
+                    <Button Classes="cardAction" Content="⑂" Click="ForkFromMessage" Padding="0" Width="26" Height="24" FontSize="19"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                             ToolTip.Tip="Fork from here" AutomationProperties.Name="Fork from here" />
                     <TextBlock Classes="dim" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0">
                       <TextBlock.Text>
