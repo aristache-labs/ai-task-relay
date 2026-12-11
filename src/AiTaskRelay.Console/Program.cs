@@ -16,6 +16,9 @@ if (args is ["claude-smoke", ..var smokeFlags] && smokeFlags.All(flag => flag ==
 if (args is ["codex-smoke", ..var codexSmokeFlags] && codexSmokeFlags.All(flag => flag == CodexSmoke.ApprovalFlag))
     return await CodexSmoke.RunAsync(codexSmokeFlags.Length == 1);
 
+if (args is ["chat-smoke", var chatAgent, var chatModel, var chatEffort, ..var chatExe] && chatExe.Length <= 1 && Enum.TryParse<AgentKind>(chatAgent, true, out var chatKind))
+    return await ChatSmoke.RunAsync(chatKind, chatModel, chatEffort, chatExe.FirstOrDefault());
+
 if (args is ["handoff-smoke", ..var handoffFlags])
     return await HandoffSmoke.RunAsync(handoffFlags);
 

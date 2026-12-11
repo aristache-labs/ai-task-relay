@@ -42,6 +42,7 @@ internal sealed class ScriptedConnection(Func<JsonElement, IEnumerable<object>> 
 
 public sealed class AgentProbeTests : IDisposable
 {
+    private string SandboxStatus = "ready";
     private readonly DirectoryInfo _home = Directory.CreateTempSubdirectory("relay-probe-test-");
     private string Exe(string name)
     {
@@ -77,6 +78,7 @@ public sealed class AgentProbeTests : IDisposable
         {
             "initialize" => new { userAgent = "codex_cli_rs/0.167.0 (Windows)", codexHome = Path.Combine(_home.FullName, "relay-codex") },
             "account/read" => new { requiresOpenaiAuth = true, account = accountType is null ? null : new { type = accountType } },
+            "windowsSandbox/readiness" => new { status = SandboxStatus },
             "account/rateLimits/read" => new { credits = new { hasCredits = false, unlimited = false, balance = "0" } },
             "model/list" => (models ?? (_ => new { data = new[] { new { model = "gpt-6.1-sol", supportedReasoningEfforts = new[] { new { reasoningEffort = "low" } } } } }))(
                 frame.GetProperty("params").TryGetProperty("cursor", out var c) ? c.GetString() : null),
@@ -137,6 +139,12 @@ public sealed class AgentProbeTests : IDisposable
 
         var apiKey = await Probe(_ => new ScriptedConnection(frame => Codex(frame, accountType: "apiKey"))).StatusAsync(AgentKind.Codex, null);
         Assert.Equal(SignInState.WrongMethod, apiKey.SignIn);
+
+        SandboxStatus = "notConfigured";
+        var noSandbox = await Probe(_ => new ScriptedConnection(frame => Codex(frame))).StatusAsync(AgentKind.Codex, null);
+        Assert.False(noSandbox.CanChat);
+        Assert.Equal("Set up the Codex Windows sandbox", noSandbox.NextAction);
+        SandboxStatus = "ready";
 
         var newer = await Probe(_ => new ScriptedConnection(frame => Codex(frame)), codexVersion: "codex-cli 0.170.0").StatusAsync(AgentKind.Codex, null);
         Assert.False(newer.VersionVerified);

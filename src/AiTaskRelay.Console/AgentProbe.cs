@@ -71,9 +71,21 @@ internal sealed class AgentProbe(ConnectProbe connect, RunTool run, Func<string,
                 };
             try { status = status with { Billing = CodexRoute.DescribeCredits(await client.RequestAsync("account/rateLimits/read", new { }, cancel)) }; }
             catch (ProviderRequestException) { status = status with { Billing = "not reported" }; }
+            // Without its Windows sandbox, Codex runs a workspace-write thread as read-only, and the chat gate refuses it.
+            string sandbox;
+            try { sandbox = (await client.RequestAsync("windowsSandbox/readiness", new { }, cancel)).GetProperty("status").GetString() ?? "unknown"; }
+            catch (Exception error) when (error is ProviderRequestException or KeyNotFoundException or InvalidOperationException) { sandbox = "unknown"; }
+            status = status with { WindowsSandbox = sandbox };
             var models = await CodexCatalog.ListAsync(cursor =>
                 client.RequestAsync("model/list", cursor is null ? new { limit = 100 } : (object)new { limit = 100, cursor }, cancel));
-            return status with { Models = models, Blocker = models.Count == 0 ? "Codex reported no models." : null, NextAction = models.Count == 0 ? "Refresh models" : null };
+            if (models.Count == 0)
+                return status with { Models = models, Blocker = "Codex reported no models.", NextAction = "Refresh models" };
+            return sandbox == "ready" ? status with { Models = models }
+                : status with
+                {
+                    Models = models, Blocker = $"Codex's Windows sandbox is {sandbox}; Codex would run chat read-only, so Relay will not start it.",
+                    NextAction = "Set up the Codex Windows sandbox",
+                };
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or JsonException or ProviderRequestException or TimeoutException or OperationCanceledException)
         {

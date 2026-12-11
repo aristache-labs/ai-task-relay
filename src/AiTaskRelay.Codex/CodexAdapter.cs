@@ -160,7 +160,8 @@ public sealed class CodexAdapter(
                         : launch.Permit.Accepts(observed) ? null
                         : launch.Permit.Accepts(observed with { Billing = launch.Permit.Required.Billing })
                             ? "The billing route is not verified; the ChatGPT route alone does not establish it."
-                            : "The thread's provider, sandbox or approval policy does not match."))
+                            : $"The thread's provider, sandbox or approval policy does not match (reported provider={observed.Provider ?? "none"}, " +
+                              $"sandbox={Text(thread.GetProperty("sandbox"), "type") ?? "none"}, approval={(thread.TryGetProperty("approvalPolicy", out var policy) ? policy.ValueKind == JsonValueKind.String ? policy.GetString() : policy.ValueKind.ToString() : "none")})."))
                     return;
                 var threadId = thread.GetProperty("thread").GetProperty("id").GetString()!;
                 if (chat && launch.ResumeThreadId is { } expectedThread && threadId != expectedThread)

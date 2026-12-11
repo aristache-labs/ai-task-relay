@@ -22,7 +22,8 @@ internal sealed record AgentStatus(
     IReadOnlyList<ModelOption> Models,
     string? CatalogError,
     string? Blocker,
-    string? NextAction)
+    string? NextAction,
+    string? WindowsSandbox = null)
 {
     internal bool CanChat => Blocker is null && Executable is not null && SignIn == SignInState.SignedIn && CatalogError is null && Models.Count > 0;
 
@@ -36,6 +37,7 @@ internal sealed record AgentStatus(
         $"  Sign-in   {SignIn switch { SignInState.SignedIn => "signed in", SignInState.SignedOut => "not signed in", SignInState.WrongMethod => "signed in with an unsupported method", _ => "unknown" }}" +
         (AuthMethod is null ? "" : $" ({AuthMethod})") + Environment.NewLine +
         $"  Billing   {Billing} (information only){Environment.NewLine}" +
+        (WindowsSandbox is null ? "" : $"  Sandbox   Windows sandbox: {WindowsSandbox}{Environment.NewLine}") +
         $"  Models    {(CatalogError is not null ? "could not be read: " + CatalogError : $"{Models.Count} reported by the CLI")}" +
         (Blocker is null ? "" : $"{Environment.NewLine}  Blocked   {Blocker}{(NextAction is null ? "" : " → " + NextAction)}");
 }
