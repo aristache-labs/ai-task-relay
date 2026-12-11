@@ -153,7 +153,7 @@ public sealed class LiveChatSessionTests
             backend.Agents[0].Finish();
             await Until(() => !session.Snapshot.Busy);
 
-            session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "max"));
+            session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "xhigh"));
             var preview = session.Preview()!;
             Assert.Equal(AgentKind.Claude, preview.Receiver);
             Assert.True(session.Confirm(preview));
@@ -161,7 +161,7 @@ public sealed class LiveChatSessionTests
             var claude = backend.Agents[1];
             Assert.Equal(AgentKind.Claude, claude.Kind);
             Assert.Equal(preview.Text, claude.Run!.Input);
-            Assert.Equal(new RequestedSettings("claude-sonnet-5-5", "max"), claude.Settings);
+            Assert.Equal(new RequestedSettings("claude-sonnet-5-5", "xhigh"), claude.Settings);
             Assert.Null(claude.Resume);
             Assert.Equal(AgentKind.Claude, session.Snapshot.Active);
             claude.Finish();
@@ -254,13 +254,19 @@ public sealed class LiveChatSessionTests
         var (session, _, _) = opened;
         try
         {
-            session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "max"));
+            session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "xhigh"));
             session.SetPreference(AgentKind.Claude, new("claude-sonnet-5-5", new HashSet<string> { "low", "medium" }));
             Assert.Equal(new RequestedSettings("claude-sonnet-5-5", "low"), session.Selection(AgentKind.Claude));
             var offered = await session.ModelsAsync(AgentKind.Claude);
             Assert.All(offered, model => Assert.DoesNotContain("high", model.Efforts));
             Assert.Throws<ArgumentException>(() => session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "high")));
             Assert.Throws<ArgumentException>(() => session.Select(AgentKind.Codex, new("gpt-unlisted", "low")));
+
+            // Max is listed by the provider but hidden by default, like the providers' own apps; turning it on offers it.
+            session.SetPreference(AgentKind.Claude, AgentPreference.Unrestricted);
+            Assert.Throws<ArgumentException>(() => session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "max")));
+            session.SetPreference(AgentKind.Claude, new("claude-sonnet-5-5", new HashSet<string> { "low", "max" }));
+            session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "max"));
         }
         finally { Close(opened); }
     }

@@ -67,6 +67,7 @@ public sealed class ClaudeCodeAdapter(
             var approvalReplySent = false;
             var initialized = false;
             string? session = null;
+            bool textStreamed = false, textBlockPending = false;
             (string? Id, JsonElement Input, Task<bool> Decision)? pending = null;
             try
             {
@@ -162,9 +163,19 @@ public sealed class ClaudeCodeAdapter(
                         if (type == "stream_event")
                         {
                             var streamEvent = frame.GetProperty("event");
+                            // Claude sends one turn's reply as several text blocks (around tool calls); keep them apart as paragraphs.
+                            if (Text(streamEvent, "type") == "content_block_start" && streamEvent.TryGetProperty("content_block", out var started) &&
+                                Text(started, "type") == "text" && textStreamed)
+                                textBlockPending = true;
                             if (Text(streamEvent, "type") == "content_block_delta" &&
                                 Text(streamEvent.GetProperty("delta"), "type") == "text_delta")
+                            {
+                                if (textBlockPending)
+                                    messageDelta("\n\n");
+                                textBlockPending = false;
+                                textStreamed = true;
                                 messageDelta(streamEvent.GetProperty("delta").GetProperty("text").GetString()!);
+                            }
                         }
                         // Diagnostic observation only: report any tool-use block so a smoke test can fail on it.
                         if (type == "assistant" && frame.TryGetProperty("message", out var assistant) &&
