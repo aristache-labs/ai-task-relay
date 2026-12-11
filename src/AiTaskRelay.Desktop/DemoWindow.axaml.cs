@@ -729,7 +729,19 @@ public sealed partial class DemoWindow : Window
     public sealed record ChatLine(string Author, string Text, bool IsUser)
     {
         public string AccessibleName => $"{Author}: {Text}";
-        public HorizontalAlignment Alignment =>IsUser ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        public IBrush Accent => IsUser ? Brushes.LightSteelBlue : Brushes.MediumAquamarine;
+        // Layout from the Agent Relay prototype: your messages are bubbles on the right, agent replies are plain text under
+        // the agent's name, and Relay's own notes are small muted lines; a handoff note is a centred pill.
+        public bool IsNote => !IsUser && Author.StartsWith("Relay", StringComparison.Ordinal);
+        public bool IsHandoff => IsNote && Text.Contains(" → ", StringComparison.Ordinal);
+        public bool IsAgent => !IsUser && !IsNote;
+        public HorizontalAlignment Alignment => IsUser ? HorizontalAlignment.Right : IsHandoff ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+        public double Width => IsUser ? 600 : double.PositiveInfinity;
+        public double TextSize => IsNote ? 12 : 14;
+        public double TextLine => IsNote ? 17 : 21;
+        public IBrush TextBrush => IsNote ? NoteBrush : IsUser ? UserBrush : AgentBrush;
+
+        private static readonly IBrush NoteBrush = new SolidColorBrush(Color.Parse("#A4ACB5"));
+        private static readonly IBrush AgentBrush = new SolidColorBrush(Color.Parse("#DADDE1"));
+        private static readonly IBrush UserBrush = new SolidColorBrush(Color.Parse("#E7EAEE"));
     }
 }

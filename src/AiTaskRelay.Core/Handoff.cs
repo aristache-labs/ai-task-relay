@@ -28,7 +28,7 @@ internal static class Handoff
             text.AppendLine().AppendLine($"{reply.Author}'s last reply (findings so far; build on it, do not redo it)").AppendLine(ClipStart(reply.Text, 5_000));
         AddItems("Latest corrections", task.Corrections.TakeLast(4), 450);
         AddItems("Relevant decisions", task.Decisions.TakeLast(4), 350);
-        AddItems("Changed paths (Git status)", snapshot.Changes.Take(20).Select(path => JsonSerializer.Serialize(path)), 140);
+        AddItems("Changed files", snapshot.Changes.Take(20).Select(Describe), 160);
         if (snapshot.Changes.Count > 20)
             text.AppendLine($"- {snapshot.Changes.Count - 20} more paths. Inspect Git for the full list.");
         AddItems("Observed checks", task.Checks.TakeLast(12).Select(check => $"{check.Status}: {check.Name}"), 120);
@@ -46,6 +46,25 @@ internal static class Handoff
             foreach (var item in list)
                 text.Append("- ").AppendLine(Clip(item, limit));
         }
+    }
+
+    /// <summary>A Git status line (" M path", "?? path", "R  old -> new") as "modified: path". A path with control characters stays JSON-quoted so it cannot break the text.</summary>
+    internal static string Describe(string status)
+    {
+        var code = status.Length > 3 ? status[..2] : "";
+        var path = status.Length > 3 ? status[3..] : status;
+        var kind = code switch
+        {
+            "??" => "new",
+            _ when code.Contains('R') => "renamed",
+            _ when code.Contains('D') => "deleted",
+            _ when code.Contains('A') => "added",
+            _ when code.Contains('M') => "modified",
+            _ => "changed",
+        };
+        if (path.Length > 1 && path[0] == '"' && path[^1] == '"')
+            path = path[1..^1];
+        return $"{kind}: {(path.Any(char.IsControl) ? JsonSerializer.Serialize(path) : path)}";
     }
 
     private static string ClipStart(string value, int limit) =>

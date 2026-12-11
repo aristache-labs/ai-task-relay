@@ -17,7 +17,10 @@ namespace AiTaskRelay.Core.Tests;
 
 public static class DemoTestApp
 {
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
+    // RELAY_SCREENSHOT=<folder> renders real pixels (Skia) so WindowScreenshotTests can save pictures of the window; normal runs draw nothing.
+    public static AppBuilder BuildAvaloniaApp() => Environment.GetEnvironmentVariable("RELAY_SCREENSHOT") is { Length: > 0 }
+        ? AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+        : AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
 }
 
 public sealed class DesktopDemoTests

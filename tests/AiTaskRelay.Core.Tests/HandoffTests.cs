@@ -153,4 +153,12 @@ public sealed class HandoffTests
         Assert.DoesNotContain("Latest corrections", text);
         Assert.DoesNotContain("Relevant decisions", text);
     }
+
+    [Theory]
+    [InlineData(" M lumabar-clone/docs/design.md", "modified: lumabar-clone/docs/design.md")]
+    [InlineData("?? notes.txt", "new: notes.txt")]
+    [InlineData(" D old.txt", "deleted: old.txt")]
+    [InlineData("R  a.txt -> b.txt", "renamed: a.txt -> b.txt")]
+    [InlineData("?? \"has space.txt\"", "new: has space.txt")]
+    public void ChangedFilesReadAsPlainWords(string status, string expected) => Assert.Equal(expected, Handoff.Describe(status));
 }
