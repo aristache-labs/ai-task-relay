@@ -50,6 +50,12 @@ public sealed class CodexAdapter(
         return AgentStart.Started;
     }
 
+    /// <summary>
+    /// Chat only: called with each completed fileChange item, before Relay reads further. Returning false (the change was reverted)
+    /// interrupts the turn, so Codex cannot build on a change the operator rejected.
+    /// </summary>
+    public Func<JsonElement, Task<bool>>? ReviewChange { get; init; }
+
     public async Task<bool> InterruptAsync()
     {
         (string Thread, string Turn)? current;
@@ -122,7 +128,7 @@ public sealed class CodexAdapter(
                     await Request(4, "thread/resume", new
                     {
                         threadId = resumeId, cwd = run.WorktreePath, model = launch.Model, modelProvider = "openai",
-                        approvalPolicy = launch.Permit.Required.Approval, sandbox = launch.Permit.Required.Sandbox,
+                        approvalPolicy = launch.Permit.Required.Approval, sandbox = launch.Permit.Required.Sandbox, approvalsReviewer = "user",
                     });
                 else
                 await Request(4, "thread/start", diag
@@ -134,7 +140,8 @@ public sealed class CodexAdapter(
                     : new
                     {
                         cwd = run.WorktreePath, model = launch.Model, modelProvider = "openai",
-                        approvalPolicy = launch.Permit.Required.Approval, sandbox = launch.Permit.Required.Sandbox, ephemeral = !chat, config = (Dictionary<string, object>?)null,
+                        approvalPolicy = launch.Permit.Required.Approval, sandbox = launch.Permit.Required.Sandbox, ephemeral = !chat,
+                        approvalsReviewer = chat ? "user" : null, config = (Dictionary<string, object>?)null,
                     });
                 var thread = await Response(output, 4);
                 // The thread/start response reports the model. It reports an effort only as the thread's own value, which the turn's
@@ -166,6 +173,9 @@ public sealed class CodexAdapter(
                             ? "The billing route is not verified; the ChatGPT route alone does not establish it."
                             : $"The thread's provider, sandbox or approval policy does not match (reported provider={observed.Provider ?? "none"}, " +
                               $"sandbox={Text(thread.GetProperty("sandbox"), "type") ?? "none"}, approval={(thread.TryGetProperty("approvalPolicy", out var policy) ? policy.ValueKind == JsonValueKind.String ? policy.GetString() : policy.ValueKind.ToString() : "none")})."))
+                    return;
+                // Approvals must reach the operator, never Codex's automatic reviewer.
+                if (chat && Refuse(Text(thread, "approvalsReviewer") == "user" ? null : "The thread routes approvals to an automatic reviewer, not to you."))
                     return;
                 var threadId = thread.GetProperty("thread").GetProperty("id").GetString()!;
                 if (chat && launch.ResumeThreadId is { } expectedThread && threadId != expectedThread)
@@ -225,6 +235,10 @@ public sealed class CodexAdapter(
                         if (!TextOnlyItems.Contains(itemKind))
                             await ToolObserved(itemKind, threadId, turnId);
                     }
+                    if (ReviewChange is { } review && launch.Permit.Chat && method == "item/completed" && Text(parameters, "turnId") == turnId &&
+                        parameters.TryGetProperty("item", out var changed) && Text(changed, "type") == "fileChange" && Text(changed, "status") == "completed" &&
+                        !await review(changed.Clone()))
+                        await InterruptAsync();
                     if (method == "item/agentMessage/delta" && Text(parameters, "turnId") == turnId)
                         messageDelta(parameters.GetProperty("delta").GetString()!);
                     if (method == "error" && Text(parameters, "turnId") == turnId)

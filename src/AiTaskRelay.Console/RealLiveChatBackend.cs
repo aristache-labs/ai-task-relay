@@ -77,7 +77,12 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
                 if (adapter?.Refusal is { } refusal)
                     context.Note($"Codex stopped before the turn: {refusal}");
                 context.TurnEnded(run, outcome);
-            });
+            })
+        {
+            ReviewChange = settings.Mode == PermissionMode.Ask && context.Worktree is { } worktree
+                ? new CodexEditReview(new GitWorktree(worktree), context.Approve).ReviewAsync
+                : null,
+        };
         return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.ThreadId, () => adapter.ReportedModel);
     }
 

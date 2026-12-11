@@ -343,7 +343,7 @@ internal sealed class LiveChatSession : IRelaySession
             delta => { lock (_gate) { reply.Append(delta); _version++; } },
             (run, outcome) => _relay?.ObserveTurnEnd(run, outcome),
             AskAsync,
-            note => AddMessage(new TaskMessage("Relay", note))));
+            note => AddMessage(new TaskMessage("Relay", note)), _worktree.Path));
     }
 
     private bool Begin(LiveChatAgent agent, string status)

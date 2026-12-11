@@ -25,10 +25,10 @@ internal static class ChatSmoke
     /// inside its writable workspace without asking, so zero requests on Codex is reported rather than treated as a failure.
     /// </summary>
     internal static bool ApproveEditOnly(ChatApproval request) =>
-        request.Action is "Write" or "Edit" or "Change files" && request.Detail.Contains(EditFile, StringComparison.OrdinalIgnoreCase)
+        (request.Review || request.Action is "Write" or "Edit" or "Change files") && request.Detail.Contains(EditFile, StringComparison.OrdinalIgnoreCase)
         || request.Action == "Change files" && !request.Detail.Contains("command", StringComparison.OrdinalIgnoreCase);
 
-    internal static async Task<int> RunAsync(AgentKind kind, string model, string effort, string? executable = null, bool resume = false, bool edit = false)
+    internal static async Task<int> RunAsync(AgentKind kind, string model, string effort, string? executable = null, bool resume = false, bool edit = false, bool revert = false)
     {
         var backend = new RealLiveChatBackend();
         if (executable is not null)
@@ -52,12 +52,15 @@ internal static class ChatSmoke
         {
             var turn = await TurnAsync(backend, kind, settings, null, repo.FullName,
                 $"Create a new file named {EditFile} in the current directory containing exactly the text {EditText} and nothing else. " +
-                "Do not run shell commands and do not change any other file. Then reply with exactly: DONE", "DONE", ApproveEditOnly);
+                "Do not run shell commands and do not change any other file. Then reply with exactly: DONE", revert ? "" : "DONE",
+                revert ? request => !request.Review && ApproveEditOnly(request) : ApproveEditOnly);
             var path = Path.Combine(repo.FullName, EditFile);
             var content = File.Exists(path) ? File.ReadAllText(path).Trim() : null;
             var changes = git.Run("status", "--porcelain").Trim();
             Console.WriteLine($"\n{EditFile}: {(content is null ? "missing" : "\"" + content + "\"")}");
             Console.WriteLine($"Repo changes: {(changes.Length == 0 ? "none" : changes.ReplaceLineEndings("; "))}");
+            if (revert)
+                return content is null && changes.Length == 0 ? 0 : 1;
             return turn.Ok && content == EditText && changes == $"?? {EditFile}" ? 0 : 1;
         }
 
@@ -97,7 +100,7 @@ internal static class ChatSmoke
                 Console.WriteLine($"Approval request {(yes ? "APPROVED" : "denied")}: {request.Action}: {request.Detail}");
                 return Task.FromResult(yes);
             },
-            note => Console.WriteLine("Note: " + note));
+            note => Console.WriteLine("Note: " + note), worktree);
 
         LiveChatAgent agent;
         try { agent = backend.CreateAgent(kind, settings, resume, context); }

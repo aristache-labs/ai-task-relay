@@ -101,7 +101,9 @@ public sealed partial class DemoWindow
         ApprovalDetail.IsVisible = approval is not null;
         if (approval is null)
             return;
-        ApprovalTitle.Text = $"{approval.Agent} wants to: {approval.Action}";
+        ApprovalTitle.Text = approval.Review ? $"{approval.Agent}: {approval.Action}" : $"{approval.Agent} wants to: {approval.Action}";
+        ApproveButton.Content = approval.Review ? "Keep" : "Approve";
+        DenyButton.Content = approval.Review ? "Revert" : "Deny";
         ApprovalDetail.Text = approval.Detail;
     }
 

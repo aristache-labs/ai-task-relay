@@ -4,10 +4,12 @@ using AiTaskRelay.Platform.Windows;
 namespace AiTaskRelay.Desktop;
 
 /// <summary>An edit or command the agent asked to run. Shown to the operator; nothing runs until they approve.</summary>
-internal sealed record ChatApproval(AgentKind Agent, string Action, string Detail);
+/// <param name="Review">True for a change already made that the operator keeps or reverts; false for a request made before acting.</param>
+internal sealed record ChatApproval(AgentKind Agent, string Action, string Detail, bool Review = false);
 
 internal sealed record LiveChatContext(
-    WindowsWriterLease Lease, Action<string> Delta, Action<Guid, RunOutcome> TurnEnded, Func<ChatApproval, Task<bool>> Approve, Action<string> Note);
+    WindowsWriterLease Lease, Action<string> Delta, Action<Guid, RunOutcome> TurnEnded, Func<ChatApproval, Task<bool>> Approve, Action<string> Note,
+    string? Worktree = null);
 
 /// <summary>One provider turn. ProviderSession is the id the next turn of the same provider resumes; ReportedModel comes only from this turn's connection.</summary>
 internal sealed record LiveChatAgent(
