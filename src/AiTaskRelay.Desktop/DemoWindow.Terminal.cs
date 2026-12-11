@@ -10,16 +10,40 @@ using Avalonia.Threading;
 namespace AiTaskRelay.Desktop;
 
 /// <summary>
-/// The terminal panel: runs one PowerShell command at a time in the project folder and shows its output live.
-/// shortcut: each command is its own process, so `cd` and variables do not carry to the next one, and full-screen programs
-/// (vim, less) do not work; a real terminal needs ConPTY and a terminal control.
+/// The terminal panel: PowerShell in the chat's folder, typed into on its own prompt line like a console. Each chat has its own
+/// terminal (output, folder, history, running command); switching chats switches terminals, and a command keeps running behind.
+/// Ctrl+C copies a selection or stops the running command, Ctrl+L clears, Up/Down recall earlier commands.
+/// shortcut: each command is its own process that reports its final folder, so `cd` carries over but variables and functions do
+/// not, and full-screen programs (vim, less) do not work; a real terminal needs ConPTY and a terminal control.
 /// </summary>
 public sealed partial class DemoWindow
 {
     private const int TerminalLimit = 200_000;
-    private readonly StringBuilder _terminalText = new();
-    private Process? _terminalProcess;
+    private const string FolderMarker = "\u0001RELAY-CWD:";
+    private readonly Dictionary<string, TerminalSession> _terminals = [];
     private bool _sideResized;
+
+    private sealed class TerminalSession(string folder)
+    {
+        public StringBuilder Text { get; } = new();
+        public string Folder { get; set; } = folder;
+        public Process? Process { get; set; }
+        public List<string> History { get; } = [];
+        public int Recall { get; set; }
+    }
+
+    private TerminalSession Terminal
+    {
+        get
+        {
+            var key = _chatHistory?.ChatId ?? "";
+            if (!_terminals.TryGetValue(key, out var terminal))
+                _terminals[key] = terminal = new(LinkActions.BaseFolder ?? Environment.CurrentDirectory);
+            return terminal;
+        }
+    }
+
+    private void SetUpTerminal() => TerminalInput.AddHandler(KeyDownEvent, TerminalKeyDown, RoutingStrategies.Tunnel);
 
     /// <summary>Shows the right side when either panel is open, splitting it between them when both are.</summary>
     private void LayoutSidePanels()
@@ -44,7 +68,16 @@ public sealed partial class DemoWindow
         TerminalPanel.IsVisible = show;
         TerminalToggle.Classes.Set("drawerOpen", show);
         LayoutSidePanels();
-        if (show)
+        if (!show)
+            return;
+        RenderTerminal();
+        TerminalInput.Focus();
+    }
+
+    // A click in the terminal's empty space puts the caret on the prompt line, unless it ended a text selection.
+    private void FocusTerminal(object? sender, PointerReleasedEventArgs args)
+    {
+        if (string.IsNullOrEmpty(TerminalOutput.SelectedText))
             TerminalInput.Focus();
     }
 
@@ -57,32 +90,74 @@ public sealed partial class DemoWindow
     private void RunCode(object? sender, RoutedEventArgs args)
     {
         if ((sender as Control)?.DataContext is MarkdownText.Block block)
-            RunInTerminal(block.Text);
-    }
-
-    private void TerminalInputKeyDown(object? sender, KeyEventArgs args)
-    {
-        if (args.Key != Key.Enter || string.IsNullOrWhiteSpace(TerminalInput.Text))
-            return;
-        args.Handled = true;
-        RunInTerminal(TerminalInput.Text);
-        TerminalInput.Text = "";
-    }
-
-    private void RunInTerminal(string command)
-    {
-        ShowTerminal(true);
-        if (_terminalProcess is not null)
         {
-            AppendTerminal("A command is still running. Stop it first.\n");
+            ShowTerminal(true);
+            RunInTerminal(Terminal, block.Text);
+        }
+    }
+
+    private void TerminalKeyDown(object? sender, KeyEventArgs args)
+    {
+        var terminal = Terminal;
+        var control = args.KeyModifiers == KeyModifiers.Control;
+        switch (args.Key)
+        {
+            case Key.Enter when args.KeyModifiers == KeyModifiers.None:
+                var command = TerminalInput.Text ?? "";
+                TerminalInput.Text = "";
+                if (command.Trim().Length > 0)
+                {
+                    terminal.History.Remove(command);
+                    terminal.History.Add(command);
+                }
+                terminal.Recall = terminal.History.Count;
+                RunInTerminal(terminal, command);
+                break;
+            case Key.C when control && TerminalInput.SelectionEnd != TerminalInput.SelectionStart:
+                return; // the line's own copy
+            case Key.C when control && !string.IsNullOrEmpty(TerminalOutput.SelectedText):
+                _ = Clipboard?.SetTextAsync(TerminalOutput.SelectedText);
+                break;
+            case Key.C when control:
+                if (terminal.Process is not null)
+                    StopTerminalProcess(terminal);
+                else
+                    Append(terminal, $"{Prompt(terminal)}{TerminalInput.Text}^C\n");
+                TerminalInput.Text = "";
+                break;
+            case Key.L when control:
+                terminal.Text.Clear();
+                RenderTerminal();
+                break;
+            case Key.Up or Key.Down when args.KeyModifiers == KeyModifiers.None && terminal.History.Count > 0:
+                terminal.Recall = Math.Clamp(terminal.Recall + (args.Key == Key.Up ? -1 : 1), 0, terminal.History.Count);
+                TerminalInput.Text = terminal.Recall < terminal.History.Count ? terminal.History[terminal.Recall] : "";
+                TerminalInput.CaretIndex = TerminalInput.Text.Length;
+                break;
+            default:
+                return;
+        }
+        args.Handled = true;
+    }
+
+    private static string Prompt(TerminalSession terminal) => $"PS {terminal.Folder}> ";
+
+    private void RunInTerminal(TerminalSession terminal, string command)
+    {
+        if (terminal.Process is not null)
+        {
+            Append(terminal, "A command is still running. Press Ctrl+C to stop it.\n");
             return;
         }
-        var folder = LinkActions.BaseFolder ?? Environment.CurrentDirectory;
-        AppendTerminal($"PS {folder}> {command}\n");
+        Append(terminal, Prompt(terminal) + command + "\n");
+        if (command.Trim().Length == 0)
+            return;
+        if (!Directory.Exists(terminal.Folder))
+            terminal.Folder = LinkActions.BaseFolder ?? Environment.CurrentDirectory;
         // The system PowerShell by full path, so a powershell.exe planted in the project is never the one started.
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
         {
-            WorkingDirectory = folder,
+            WorkingDirectory = terminal.Folder,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             RedirectStandardInput = true,
@@ -91,18 +166,22 @@ public sealed partial class DemoWindow
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var argument in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + command })
+        var script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; try {\n" + command +
+            $"\n}} finally {{ [Console]::Out.WriteLine('{FolderMarker}' + (Get-Location).ProviderPath) }}";
+        foreach (var argument in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script })
             start.ArgumentList.Add(argument);
         var process = new Process { StartInfo = start, EnableRaisingEvents = true };
-        process.OutputDataReceived += (_, data) => { if (data.Data is { } line) Dispatcher.UIThread.Post(() => AppendTerminal(line + "\n")); };
-        process.ErrorDataReceived += (_, data) => { if (data.Data is { } line) Dispatcher.UIThread.Post(() => AppendTerminal(line + "\n")); };
+        process.OutputDataReceived += (_, data) => Post(terminal, data.Data);
+        process.ErrorDataReceived += (_, data) => Post(terminal, data.Data);
         process.Exited += (_, _) => Dispatcher.UIThread.Post(() =>
         {
-            AppendTerminal($"[exit {process.ExitCode}]\n\n");
+            var code = process.ExitCode;
             process.Dispose();
-            if (_terminalProcess == process)
-                _terminalProcess = null;
-            StopTerminalButton.IsEnabled = false;
+            terminal.Process = null;
+            if (code != 0)
+                Append(terminal, $"[exit {code}]\n");
+            else
+                RenderTerminal();
         });
         try
         {
@@ -113,35 +192,69 @@ public sealed partial class DemoWindow
         }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            AppendTerminal($"Could not start PowerShell: {error.Message}\n\n");
+            Append(terminal, $"Could not start PowerShell: {error.Message}\n");
             process.Dispose();
             return;
         }
-        _terminalProcess = process;
-        StopTerminalButton.IsEnabled = true;
+        terminal.Process = process;
+        RenderTerminal();
     }
 
-    private void StopTerminal(object? sender, RoutedEventArgs args) => StopTerminalProcess();
+    private void Post(TerminalSession terminal, string? line)
+    {
+        if (line is null)
+            return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (line.StartsWith(FolderMarker, StringComparison.Ordinal))
+                terminal.Folder = line[FolderMarker.Length..];
+            else
+                Append(terminal, line + "\n");
+        });
+    }
 
+    private void StopTerminal(object? sender, RoutedEventArgs args) => StopTerminalProcess(Terminal);
+
+    private static void StopTerminalProcess(TerminalSession terminal)
+    {
+        try { terminal.Process?.Kill(entireProcessTree: true); }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        terminal.Text.Append("^C\n");
+    }
+
+    /// <summary>Stops every chat's running command, when the window closes.</summary>
     private void StopTerminalProcess()
     {
-        try { _terminalProcess?.Kill(entireProcessTree: true); }
-        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        foreach (var terminal in _terminals.Values.Where(terminal => terminal.Process is not null))
+            StopTerminalProcess(terminal);
     }
 
     private void ClearTerminal(object? sender, RoutedEventArgs args)
     {
-        _terminalText.Clear();
-        TerminalOutput.Text = "";
+        Terminal.Text.Clear();
+        RenderTerminal();
     }
 
-    private void AppendTerminal(string text)
+    private void Append(TerminalSession terminal, string text)
     {
-        _terminalText.Append(text);
-        if (_terminalText.Length > TerminalLimit)
-            _terminalText.Remove(0, _terminalText.Length - TerminalLimit);
+        terminal.Text.Append(text);
+        if (terminal.Text.Length > TerminalLimit)
+            terminal.Text.Remove(0, terminal.Text.Length - TerminalLimit);
+        RenderTerminal();
+    }
+
+    /// <summary>Shows the open chat's terminal; output from another chat's terminal is kept until that chat is opened.</summary>
+    private void RenderTerminal()
+    {
+        if (!TerminalPanel.IsVisible)
+            return;
+        var terminal = Terminal;
         var follow = TerminalScroll.Offset.Y + TerminalScroll.Viewport.Height >= TerminalScroll.Extent.Height - 40;
-        TerminalOutput.Text = _terminalText.ToString();
+        TerminalOutput.Text = terminal.Text.ToString().TrimEnd('\n');
+        TerminalOutput.IsVisible = terminal.Text.Length > 0;
+        var running = terminal.Process is not null;
+        TerminalPrompt.Text = running ? "" : Prompt(terminal).TrimEnd();
+        StopTerminalButton.IsEnabled = running;
         if (follow)
             Dispatcher.UIThread.Post(TerminalScroll.ScrollToEnd, DispatcherPriority.Background);
     }

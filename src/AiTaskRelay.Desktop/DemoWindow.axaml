@@ -162,6 +162,10 @@
       <Setter Property="Background" Value="#22272C" />
       <Setter Property="BorderBrush" Value="#3A4048" />
     </Style>
+    <Style Selector="TextBox.terminalLine /template/ Border#PART_BorderElement, TextBox.terminalLine:focus /template/ Border#PART_BorderElement, TextBox.terminalLine:pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
     <Style Selector="TextBox.composer:focus /template/ Border#PART_BorderElement">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -616,7 +620,7 @@
                           <Border Classes="code" IsVisible="{Binding IsCode}" Padding="12,8,6,8">
                             <Grid ColumnDefinitions="*,Auto">
                               <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12.5"
-                                                   Foreground="#C9CED4" VerticalAlignment="Center" />
+                                                   Foreground="#C9CED4" VerticalAlignment="Center" Background="Transparent" Classes="message" />
                               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Top">
                                 <Button Classes="cardAction" Click="CopyCode" Padding="0" Width="26" Height="24"
                                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
@@ -921,11 +925,19 @@
                   <TextBlock Text="Terminal" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </DockPanel>
               </Border>
-              <TextBox x:Name="TerminalInput" DockPanel.Dock="Bottom" Watermark="PowerShell command, Enter to run" FontFamily="Consolas" FontSize="12.5"
-                       Margin="8" KeyDown="TerminalInputKeyDown" AutomationProperties.Name="Terminal command" />
-              <ScrollViewer x:Name="TerminalScroll" HorizontalScrollBarVisibility="Disabled">
-                <SelectableTextBlock x:Name="TerminalOutput" FontFamily="Consolas" FontSize="12" LineHeight="17" TextWrapping="Wrap"
-                                     Foreground="#C9CED4" Margin="14,10" />
+              <!-- One terminal surface: the output, then the prompt and the line you type, like a console. -->
+              <ScrollViewer x:Name="TerminalScroll" HorizontalScrollBarVisibility="Disabled" Background="#0F1214">
+                <StackPanel Margin="14,10" Background="Transparent" PointerReleased="FocusTerminal">
+                  <SelectableTextBlock x:Name="TerminalOutput" FontFamily="Consolas" FontSize="12.5" LineHeight="18" TextWrapping="Wrap"
+                                       Foreground="#C9CED4" Background="Transparent" />
+                  <DockPanel>
+                    <TextBlock x:Name="TerminalPrompt" DockPanel.Dock="Left" FontFamily="Consolas" FontSize="12.5" Foreground="#C9CED4"
+                               VerticalAlignment="Top" Margin="0,0,6,0" />
+                    <TextBox x:Name="TerminalInput" Classes="terminalLine" FontFamily="Consolas" FontSize="12.5" Foreground="#E3E7EB"
+                             Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0" TextWrapping="Wrap"
+                             CaretBrush="#E3E7EB" AutomationProperties.Name="Terminal command line" />
+                  </DockPanel>
+                </StackPanel>
               </ScrollViewer>
             </DockPanel>
           </Border>

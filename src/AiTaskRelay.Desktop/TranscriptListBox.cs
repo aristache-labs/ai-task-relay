@@ -103,7 +103,7 @@ public sealed class TranscriptItem : ListBoxItem
     // clamped to its nearest character, like a press on the text itself.
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || MessageText() is not { } block)
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || MessageText(e) is not { } block)
             return;
         _selecting = block;
         _anchor = PositionAt(block, e);
@@ -127,8 +127,14 @@ public sealed class TranscriptItem : ListBoxItem
         e.Pointer.Capture(null);
     }
 
-    private SelectableTextBlock? MessageText() =>
-        this.GetVisualDescendants().OfType<SelectableTextBlock>().LastOrDefault(block => block.Classes.Contains("message") && block.IsEffectivelyVisible);
+    // The text block nearest the press (a reply can be several: prose and code blocks), by vertical distance.
+    private SelectableTextBlock? MessageText(PointerEventArgs e) =>
+        this.GetVisualDescendants().OfType<SelectableTextBlock>().Where(block => block.Classes.Contains("message") && block.IsEffectivelyVisible)
+            .MinBy(block =>
+            {
+                var y = e.GetPosition(block).Y;
+                return y < 0 ? -y : y > block.Bounds.Height ? y - block.Bounds.Height : 0;
+            });
 
     private static int PositionAt(SelectableTextBlock block, PointerEventArgs e)
     {

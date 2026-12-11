@@ -99,6 +99,7 @@ public sealed partial class DemoWindow : Window
         _agoTimer.Tick += (_, _) => Clock.Tick();
         _agoTimer.Start();
         LinkActions.OpenChat = OpenChatById;
+        SetUpTerminal();
         Opened += (_, _) =>
         {
             if (_startupError is null)

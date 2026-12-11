@@ -111,6 +111,31 @@ public sealed class TranscriptLayoutTests
     }
 
     [AvaloniaFact]
+    public async Task TheTerminalRunsTypedCommandsAndKeepsTheFolderAcrossThem()
+    {
+        var window = new DemoWindow(noSave: true) { Width = 1400, Height = 800 };
+        window.Show();
+        try
+        {
+            Click(Get<Button>(window, "TerminalToggle"));
+            var input = Get<TextBox>(window, "TerminalInput");
+            var output = Get<SelectableTextBlock>(window, "TerminalOutput");
+            void Type(string command)
+            {
+                input.Text = command;
+                input.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter, Route = Avalonia.Interactivity.RoutingStrategies.Tunnel });
+            }
+            Type("cd $env:SystemRoot");
+            await Until(() => Get<TextBlock>(window, "TerminalPrompt").Text?.Contains(Environment.GetEnvironmentVariable("SystemRoot")!, StringComparison.OrdinalIgnoreCase) == true);
+            Type("Write-Output relay-terminal-ok");
+            await Until(() => output.Text?.Contains("\nrelay-terminal-ok") == true);
+            Assert.True(Get<Grid>(window, "SidePanels").IsVisible);
+            Assert.False(Get<Border>(window, "ChangesPanel").IsVisible);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task CompactWorkspaceKeepsItsComposerWidthWhenTheDrawerOpens()
     {
         var window = new DemoWindow(noSave: true) { Width = 1024, Height = 720 };
