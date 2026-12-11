@@ -5,7 +5,8 @@ using AiTaskRelay.Platform.Windows;
 namespace AiTaskRelay.Desktop;
 
 /// <summary>What the window shows for Live chat. Streaming is the active turn's text so far; Approval is the request awaiting the operator.</summary>
-internal sealed record ChatSnapshot(int Version, AgentKind Active, bool Busy, string Streaming, ChatApproval? Approval, string Status);
+internal sealed record ChatSnapshot(int Version, AgentKind Active, bool Busy, string Streaming, ChatApproval? Approval, string Status,
+    string Activity = "Working", DateTime ActivitySince = default);
 
 /// <summary>
 /// Live chat with real providers in a linked worktree. One agent writes at a time: each turn runs in its own Windows Job Object, and the
@@ -47,6 +48,8 @@ internal sealed class LiveChatSession : IRelaySession
     private AgentKind _active;
     private LiveChatAgent? _current;
     private StringBuilder? _streaming;
+    private string _activity = "Working";
+    private DateTime _activitySince = DateTime.UtcNow;
     private (ChatApproval Request, TaskCompletionSource<bool> Decision)? _approval;
     private string _status = "Nothing has been sent. Choose a model and effort, then send the first message.";
     private int _version;
@@ -87,7 +90,7 @@ internal sealed class LiveChatSession : IRelaySession
         get
         {
             lock (_gate)
-                return new(_version, _active, _current is not null, _streaming?.ToString() ?? "", _approval?.Request, _status);
+                return new(_version, _active, _current is not null, _streaming?.ToString() ?? "", _approval?.Request, _status, _activity, _activitySince);
         }
     }
 
@@ -247,6 +250,8 @@ internal sealed class LiveChatSession : IRelaySession
         }
     }
 
+    public HandoffShare Share { get; set; } = new();
+
     /// <summary>The handoff the other agent would receive. Only after the current agent's job is empty.</summary>
     public HandoffPreview? Preview()
     {
@@ -255,6 +260,7 @@ internal sealed class LiveChatSession : IRelaySession
             if (_relay?.Task.Agent is not { } from || _current is not null)
                 return null;
             var receiver = Other(from);
+            _relay.Share = Share;
             return Preference(receiver).Enabled && _selections.ContainsKey(receiver) ? _relay.Preview(receiver) : null;
         }
     }
@@ -294,6 +300,18 @@ internal sealed class LiveChatSession : IRelaySession
     }
 
     /// <summary>The operator's answer to the pending edit or command. A stale answer changes nothing.</summary>
+    private void Step(AgentKind kind, string step, string text)
+    {
+        if (step == "status")
+            lock (_gate)
+            {
+                (_activity, _activitySince) = (text, DateTime.UtcNow);
+                _version++;
+            }
+        else
+            AddMessage(new TaskMessage($"{kind} · {step}", text));
+    }
+
     internal void Decide(bool approved)
     {
         TaskCompletionSource<bool>? decision;
@@ -339,12 +357,13 @@ internal sealed class LiveChatSession : IRelaySession
     {
         var reply = new StringBuilder();
         _streaming = reply;
+        (_activity, _activitySince) = ("Working", DateTime.UtcNow);
         _providerSessions.TryGetValue(kind, out var resume);
         return _backend.CreateAgent(kind, settings with { Mode = _modes.TryGetValue(kind, out var mode) ? mode : PermissionMode.Ask }, resume, new LiveChatContext(_lease,
             delta => { lock (_gate) { reply.Append(delta); _version++; } },
             (run, outcome) => _relay?.ObserveTurnEnd(run, outcome),
             AskAsync,
-            note => AddMessage(new TaskMessage("Relay", note)), _worktree));
+            note => AddMessage(new TaskMessage("Relay", note)), _worktree, (step, text) => Step(kind, step, text)));
     }
 
     private bool Begin(LiveChatAgent agent, string status)

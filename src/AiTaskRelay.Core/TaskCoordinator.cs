@@ -119,6 +119,9 @@ public sealed class TaskCoordinator
         }
     }
 
+    /// <summary>What the next preview shares. A preview already shown keeps what it had; change this and preview again.</summary>
+    public HandoffShare Share { get; set; } = new();
+
     public HandoffPreview? Preview(AgentKind receiver)
     {
         lock (_gate)
@@ -128,7 +131,7 @@ public sealed class TaskCoordinator
                 return null;
 
             var snapshot = _worktree.Snapshot();
-            var preview = new HandoffPreview(Guid.NewGuid(), receiver, Handoff.Build(_task, snapshot));
+            var preview = new HandoffPreview(Guid.NewGuid(), receiver, Handoff.Build(_task, snapshot, Share));
             _pending = (preview, snapshot.Fingerprint);
             return preview;
         }

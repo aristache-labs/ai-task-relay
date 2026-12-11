@@ -79,6 +79,7 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
                 context.TurnEnded(run, outcome);
             })
         {
+            Activity = context.Activity,
             ReviewChange = settings.Mode == PermissionMode.Ask && context.Worktree is { } worktree
                 ? new CodexEditReview(worktree, context.Approve).ReviewAsync
                 : null,
@@ -104,7 +105,7 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
                     reported = frame["session-model=".Length..];
                 if (frame.StartsWith("usage=", StringComparison.Ordinal))
                     usage = frame["usage=".Length..] + ".";
-            });
+            }) { Activity = context.Activity };
         return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.SessionId, () => reported, () => usage);
     }
 

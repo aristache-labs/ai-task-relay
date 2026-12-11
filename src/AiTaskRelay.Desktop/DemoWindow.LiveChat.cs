@@ -69,13 +69,17 @@ public sealed partial class DemoWindow
         try
         {
             var snapshot = chat.Snapshot;
+            ShowLive(snapshot.Active, snapshot.Busy, snapshot.Streaming, snapshot.Activity, snapshot.ActivitySince);
             if (snapshot.Version == _liveSeen)
                 return;
             _liveSeen = snapshot.Version;
             await Refresh();
             SyncMessages();
             ActivityLabel.Text = snapshot.Busy ? $"{snapshot.Active.ToString().ToUpperInvariant()} · LIVE" : "LIVE";
-            ActivityText.Text = snapshot.Busy && snapshot.Streaming.Length > 0 ? snapshot.Streaming : snapshot.Status;
+            ActivityText.Text = snapshot.Status;
+            // The reply streams inside the chat; this card only carries what needs attention, not routine "finished" lines.
+            ActivityCard.IsVisible = !snapshot.Busy && !snapshot.Status.EndsWith(" finished. Send a follow-up or switch agent.", StringComparison.Ordinal) &&
+                !snapshot.Status.EndsWith(" stopped. Send a follow-up or switch agent.", StringComparison.Ordinal);
             ShowChatApproval(snapshot.Approval);
             if (_pickerFor != snapshot.Active)
                 await FillChatPicker();
@@ -86,6 +90,7 @@ public sealed partial class DemoWindow
         {
             if (!_closing && _session is not null)
             {
+                ActivityCard.IsVisible = true;
                 ActivityLabel.Text = "LIVE · PAUSED";
                 ActivityText.Text = error.Message;
             }

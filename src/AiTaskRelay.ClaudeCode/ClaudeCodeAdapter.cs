@@ -16,6 +16,18 @@ public sealed class ClaudeCodeAdapter(
     Action<string>? frameObserved = null) : IAgentAdapter
 {
     private readonly SemaphoreSlim _send = new(1, 1);
+
+    /// <summary>Live chat only: what Claude is doing ("status") and each finished step ("thinking" or "tool"), for the transcript.</summary>
+    public Action<string, string>? Activity { get; init; }
+
+    internal static string Step(JsonElement block)
+    {
+        var name = Text(block, "name") ?? "a tool";
+        if (!block.TryGetProperty("input", out var input) || input.ValueKind != JsonValueKind.Object)
+            return name;
+        var target = Text(input, "command") ?? Text(input, "file_path") ?? Text(input, "pattern") ?? Text(input, "path") ?? Text(input, "url") ?? Text(input, "description");
+        return target is null ? name : $"{name} `{(target.Length > 160 ? target[..160] + "…" : target)}`";
+    }
     // Test seam: lets a test hold the transport writer to stage the decision-versus-cancellation race.
     internal SemaphoreSlim WriterGate => _send;
     private StreamWriter? _input;
@@ -167,6 +179,13 @@ public sealed class ClaudeCodeAdapter(
                             if (Text(streamEvent, "type") == "content_block_start" && streamEvent.TryGetProperty("content_block", out var started) &&
                                 Text(started, "type") == "text" && textStreamed)
                                 textBlockPending = true;
+                            if (Text(streamEvent, "type") == "content_block_start" && streamEvent.TryGetProperty("content_block", out var opened))
+                                switch (Text(opened, "type"))
+                                {
+                                    case "thinking": Activity?.Invoke("status", "Thinking"); break;
+                                    case "tool_use": Activity?.Invoke("status", $"Using {Text(opened, "name") ?? "a tool"}"); break;
+                                    case "text": Activity?.Invoke("status", "Writing"); break;
+                                }
                             if (Text(streamEvent, "type") == "content_block_delta" &&
                                 Text(streamEvent.GetProperty("delta"), "type") == "text_delta")
                             {
@@ -181,8 +200,15 @@ public sealed class ClaudeCodeAdapter(
                         if (type == "assistant" && frame.TryGetProperty("message", out var assistant) &&
                             assistant.TryGetProperty("content", out var blocks) && blocks.ValueKind == JsonValueKind.Array)
                             foreach (var block in blocks.EnumerateArray())
+                            {
                                 if (Text(block, "type") is { } blockType && blockType.EndsWith("tool_use", StringComparison.Ordinal))
+                                {
                                     frameObserved?.Invoke("tool_use");
+                                    Activity?.Invoke("tool", Step(block));
+                                }
+                                if (Text(block, "type") == "thinking" && Text(block, "thinking") is { Length: > 0 } thought)
+                                    Activity?.Invoke("thinking", thought.Trim());
+                            }
                         if (type == "rate_limit_event")
                         {
                             var limit = frame.GetProperty("rate_limit_info");

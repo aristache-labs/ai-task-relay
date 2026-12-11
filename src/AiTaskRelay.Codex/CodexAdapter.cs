@@ -16,6 +16,41 @@ public sealed class CodexAdapter(
     Action<Guid, RunOutcome> turnEnded,
     Action<string>? diagnostic = null) : IAgentAdapter
 {
+    /// <summary>Live chat only: what the agent is doing ("status") and each finished step ("thinking" or "tool"), for the transcript.</summary>
+    public Action<string, string>? Activity { get; init; }
+
+    internal static (string Kind, string Text)? Describe(JsonElement item, bool started)
+    {
+        var kind = Text(item, "type");
+        if (started)
+            return kind switch
+            {
+                "reasoning" => ("status", "Thinking"),
+                "commandExecution" => ("status", "Running a command"),
+                "fileChange" => ("status", "Editing files"),
+                "webSearch" => ("status", "Searching the web"),
+                "mcpToolCall" or "dynamicToolCall" => ("status", "Using a tool"),
+                "agentMessage" => ("status", "Writing"),
+                _ => null,
+            };
+        return kind switch
+        {
+            "reasoning" when Joined(item, "summary") is { Length: > 0 } summary => ("thinking", summary),
+            "commandExecution" => ("tool", $"Ran `{Text(item, "command")}`" +
+                (item.TryGetProperty("exitCode", out var exit) && exit.ValueKind == JsonValueKind.Number ? $" · exit {exit.GetInt32()}" : "")),
+            "fileChange" when item.TryGetProperty("changes", out var changes) && changes.ValueKind == JsonValueKind.Array =>
+                ("tool", "Changed " + string.Join(", ", changes.EnumerateArray().Select(change => Text(change, "path")).OfType<string>().Take(6))),
+            "webSearch" => ("tool", $"Searched the web: {Text(item, "query")}"),
+            "mcpToolCall" => ("tool", $"Used {Text(item, "server")}.{Text(item, "tool")}"),
+            "dynamicToolCall" => ("tool", $"Used {Text(item, "tool")}"),
+            _ => null,
+        };
+
+        static string? Joined(JsonElement item, string name) => item.TryGetProperty(name, out var parts) && parts.ValueKind == JsonValueKind.Array
+            ? string.Join("\n\n", parts.EnumerateArray().Select(part => part.ValueKind == JsonValueKind.String ? part.GetString() : Text(part, "text")).OfType<string>()).Trim()
+            : null;
+    }
+
     private readonly SemaphoreSlim _send = new(1, 1);
     private StreamWriter? _input;
     private (string Thread, string Turn)? _turn;
@@ -250,6 +285,9 @@ public sealed class CodexAdapter(
                         if (!TextOnlyItems.Contains(itemKind))
                             await ToolObserved(itemKind, threadId, turnId);
                     }
+                    if (Activity is { } activity && method is "item/started" or "item/completed" && Text(parameters, "turnId") == turnId &&
+                        parameters.TryGetProperty("item", out var step) && Describe(step, method == "item/started") is { } described)
+                        activity(described.Kind, described.Text);
                     if (ReviewChange is { } review && launch.Permit.Chat && method == "item/completed" && Text(parameters, "turnId") == turnId &&
                         parameters.TryGetProperty("item", out var changed) && Text(changed, "type") == "fileChange" && Text(changed, "status") == "completed" &&
                         !await review(changed.Clone()))

@@ -83,6 +83,13 @@
             <Border CornerRadius="6" Background="#1A2B26" BorderBrush="#3A6B5C" BorderThickness="1" Padding="10,4" VerticalAlignment="Center">
               <TextBlock x:Name="ActiveAgent" Foreground="#6FD6B2" FontWeight="SemiBold" FontSize="12" />
             </Border>
+            <ComboBox x:Name="ViewSelector" SelectedIndex="0" MinWidth="104" VerticalAlignment="Center" SelectionChanged="ViewChanged"
+                      ToolTip.Tip="Transcript view. Normal: replies and Relay notes. Focus: only your messages and the replies. Thinking: adds the agents' reasoning. Verbose: adds every command and tool step.">
+              <ComboBoxItem Content="Normal" />
+              <ComboBoxItem Content="Focus" />
+              <ComboBoxItem Content="Thinking" />
+              <ComboBoxItem Content="Verbose" />
+            </ComboBox>
             <Button x:Name="ChangesToggle" Content="Changes &amp; Checks" Click="ToggleChanges" />
           </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="11" VerticalAlignment="Center">
@@ -133,7 +140,11 @@
                       HorizontalAlignment="{Binding Alignment}" MaxWidth="{Binding Width}">
                 <StackPanel Spacing="6">
                   <TextBlock Text="{Binding Author}" IsVisible="{Binding IsAgent}" FontSize="12" FontWeight="SemiBold" Foreground="#C9CED4" />
-                  <SelectableTextBlock local:MarkdownText.Text="{Binding Text}" TextWrapping="Wrap"
+                  <StackPanel Orientation="Horizontal" Spacing="7" IsVisible="{Binding HasStatus}">
+                    <TextBlock Text="●" Foreground="#E0875A" FontSize="10" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Status}" Foreground="#A4ACB5" FontSize="12.5" />
+                  </StackPanel>
+                  <SelectableTextBlock local:MarkdownText.Text="{Binding Text}" TextWrapping="Wrap" IsVisible="{Binding HasText}"
                                        FontSize="{Binding TextSize}" LineHeight="{Binding TextLine}" Foreground="{Binding TextBrush}" />
                 </StackPanel>
               </Border>
@@ -174,6 +185,14 @@
                           SelectionChanged="DemoSelectionChanged" />
               </StackPanel>
             </Grid>
+            <WrapPanel x:Name="SharePanel" ItemSpacing="14" LineSpacing="4" IsVisible="False">
+              <TextBlock Text="Share:" Classes="muted" VerticalAlignment="Center" />
+              <CheckBox x:Name="ShareRequest" Content="Request" IsChecked="True" IsCheckedChanged="ShareChanged" />
+              <CheckBox x:Name="ShareFindings" Content="Last reply (findings)" IsChecked="True" IsCheckedChanged="ShareChanged" />
+              <CheckBox x:Name="ShareFiles" Content="Changed files" IsChecked="True" IsCheckedChanged="ShareChanged" />
+              <CheckBox x:Name="ShareChecks" Content="Check results" IsChecked="True" IsCheckedChanged="ShareChanged" />
+              <CheckBox x:Name="ShareTranscript" Content="Full transcript" IsChecked="False" IsCheckedChanged="ShareChanged" />
+            </WrapPanel>
             <TextBlock x:Name="PreviewRequested" IsVisible="False" Foreground="#EAC784" FontWeight="SemiBold" TextWrapping="Wrap" />
             <ScrollViewer MaxHeight="215" HorizontalScrollBarVisibility="Disabled">
               <SelectableTextBlock x:Name="PreviewText" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" LineHeight="17" />

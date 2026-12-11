@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace AiTaskRelay.Desktop;
 
@@ -94,9 +95,54 @@ public sealed partial class DemoWindow : Window
     public void SeedHistory(int count)
     {
         for (var index = 0; index < count; index++)
-            _chat.Add(new ChatLine(index % 2 == 0 ? "Codex · simulated" : "Claude · simulated",
-                $"Fixture history {index + 1:N0}. Keep the staged edit and review the current check.", false));
+        {
+            var line = new ChatLine(index % 2 == 0 ? "Codex · simulated" : "Claude · simulated",
+                $"Fixture history {index + 1:N0}. Keep the staged edit and review the current check.", false);
+            _lines.Add(line);
+            _chat.Add(line);
+        }
     }
+
+    private readonly List<ChatLine> _lines = [];
+    private int _shown;
+    private ChatLine? _live;
+    private TranscriptView _view = TranscriptView.Normal;
+
+    private void ViewChanged(object? sender, SelectionChangedEventArgs args)
+    {
+        if (ViewSelector.SelectedIndex < 0 || (TranscriptView)ViewSelector.SelectedIndex == _view)
+            return;
+        _view = (TranscriptView)ViewSelector.SelectedIndex;
+        _chat.Clear();
+        foreach (var line in _lines.Where(line => line.ShownIn(_view)))
+            _chat.Add(line);
+        if (_live is not null)
+            _chat.Add(_live);
+        if (_chat.Count > 0)
+            ChatList.ScrollIntoView(_chat[^1]);
+    }
+
+    /// <summary>The running turn's reply grows inside the transcript, under a "Thinking 12s" style line, until the turn ends.</summary>
+    private void ShowLive(AgentKind agent, bool busy, string text, string activity, DateTime since)
+    {
+        var line = busy ? new ChatLine(agent.ToString(), text, false, $"{activity} {Math.Max(0, (int)(DateTime.UtcNow - since).TotalSeconds)}s") : null;
+        if (line == _live)
+            return;
+        var grew = line is not null && line.Text != _live?.Text;
+        if (_live is not null && line is not null)
+            _chat[^1] = line;
+        else if (_live is not null)
+            _chat.Remove(_live);
+        else
+            _chat.Add(line!);
+        _live = line;
+        if (line is not null && (grew || _chat.Count == 1) && NearBottom())
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => ChatList.ScrollIntoView(line), Avalonia.Threading.DispatcherPriority.Background);
+    }
+
+    // Follow the stream only when the reader is already at the end, so scrolling up to read is not undone.
+    private bool NearBottom() => ChatList.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is not { } viewer ||
+        viewer.Offset.Y + viewer.Viewport.Height >= viewer.Extent.Height - 80;
 
     private async Task InitializeLive()
     {
@@ -162,7 +208,7 @@ public sealed partial class DemoWindow : Window
 
     private void SyncMessages()
     {
-        for (var index = _chat.Count; _record is not null && index < _record.Messages.Length; index++)
+        for (var index = _shown; _record is not null && index < _record.Messages.Length; index++)
             ShowMessage(_record.Messages[index]);
     }
 
@@ -275,6 +321,9 @@ public sealed partial class DemoWindow : Window
         _record = null;
         _error = null;
         _chat.Clear();
+        _lines.Clear();
+        _shown = 0;
+        _live = null;
         Composer.Text = "";
         CheckRows.Text = FileRows.Text = ChangeSummary.Text = "";
         ActiveAgent.Text = RailAgent.Text = "No active run";
@@ -363,6 +412,7 @@ public sealed partial class DemoWindow : Window
             : Live is null ? DemoPreviewNote
             : $"Review the exact text that will be sent to {preview.Receiver}. Nothing is sent until you confirm. Cancel sends nothing and starts no Claude process. Any change to the payload or worktree invalidates this preview.";
         PreviewRequested.IsVisible = Live is not null;
+        SharePanel.IsVisible = Live is null;
         if (Live is { } requestedFor)
             PreviewRequested.Text = requestedFor.Requested(preview.Receiver).Describe(preview.Receiver) + " The values the session reports are shown in Changes & Checks once it starts.";
         else
@@ -385,6 +435,20 @@ public sealed partial class DemoWindow : Window
         PreviewCard.IsVisible = true;
         ConfirmButton.Focus();
     });
+
+    /// <summary>A share checkbox changed: withdraw the shown preview and show a fresh one built with the new choice.</summary>
+    private void ShareChanged(object? sender, RoutedEventArgs args)
+    {
+        if (_session is null)
+            return;
+        _session.Share = new HandoffShare(ShareRequest.IsChecked == true, ShareFindings.IsChecked == true, ShareFiles.IsChecked == true,
+            ShareChecks.IsChecked == true, ShareTranscript.IsChecked == true);
+        if (_preview is not { } shown || !PreviewCard.IsVisible)
+            return;
+        _session.Cancel(shown.Id);
+        _preview = null;
+        Switch(sender, args);
+    }
 
     private void DemoSelectionChanged(object? sender, SelectionChangedEventArgs args)
     {
@@ -625,7 +689,14 @@ public sealed partial class DemoWindow : Window
     private void ShowMessage(TaskMessage entry)
     {
         var line = new ChatLine(entry.Author, entry.Text, entry.IsUser);
-        _chat.Add(line);
+        _lines.Add(line);
+        _shown++;
+        if (!line.ShownIn(_view))
+            return;
+        if (_live is not null)
+            _chat.Insert(_chat.Count - 1, line);
+        else
+            _chat.Add(line);
         // Scrolling a just-added item into view before it is measured can leave virtualized rows drawn on top of each other.
         Avalonia.Threading.Dispatcher.UIThread.Post(() => ChatList.ScrollIntoView(line), Avalonia.Threading.DispatcherPriority.Background);
     }
@@ -726,19 +797,33 @@ public sealed partial class DemoWindow : Window
         }
     }
 
-    public sealed record ChatLine(string Author, string Text, bool IsUser)
+    /// <summary>Which lines the transcript shows, like Claude Code's Transcript view. Your messages and agent replies always show.</summary>
+    internal enum TranscriptView { Normal, Focus, Thinking, Verbose }
+
+    /// <param name="Status">Only on the live line of a running turn: what the agent is doing and for how long.</param>
+    public sealed record ChatLine(string Author, string Text, bool IsUser, string? Status = null)
     {
+        public bool IsDetail => !IsUser && (Author.EndsWith(" · thinking", StringComparison.Ordinal) || Author.EndsWith(" · tool", StringComparison.Ordinal));
+        public bool HasStatus => Status is not null;
+        public bool HasText => Text.Length > 0;
+        internal bool ShownIn(TranscriptView view) => view switch
+        {
+            TranscriptView.Focus => !IsNote && !IsDetail || IsHandoff,
+            TranscriptView.Normal => !IsDetail,
+            TranscriptView.Thinking => !IsDetail || Author.EndsWith(" · thinking", StringComparison.Ordinal),
+            _ => true,
+        };
         public string AccessibleName => $"{Author}: {Text}";
         // Layout from the Agent Relay prototype: your messages are bubbles on the right, agent replies are plain text under
         // the agent's name, and Relay's own notes are small muted lines; a handoff note is a centred pill.
         public bool IsNote => !IsUser && Author.StartsWith("Relay", StringComparison.Ordinal);
         public bool IsHandoff => IsNote && Text.Contains(" → ", StringComparison.Ordinal);
-        public bool IsAgent => !IsUser && !IsNote;
+        public bool IsAgent => !IsUser && !IsNote && !IsDetail;
         public HorizontalAlignment Alignment => IsUser ? HorizontalAlignment.Right : IsHandoff ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         public double Width => IsUser ? 600 : double.PositiveInfinity;
-        public double TextSize => IsNote ? 12 : 14;
-        public double TextLine => IsNote ? 17 : 21;
-        public IBrush TextBrush => IsNote ? NoteBrush : IsUser ? UserBrush : AgentBrush;
+        public double TextSize => IsNote || IsDetail ? 12.5 : 14;
+        public double TextLine => IsNote || IsDetail ? 18 : 21;
+        public IBrush TextBrush => IsNote || IsDetail ? NoteBrush : IsUser ? UserBrush : AgentBrush;
 
         private static readonly IBrush NoteBrush = new SolidColorBrush(Color.Parse("#A4ACB5"));
         private static readonly IBrush AgentBrush = new SolidColorBrush(Color.Parse("#DADDE1"));

@@ -161,4 +161,32 @@ public sealed class HandoffTests
     [InlineData("R  a.txt -> b.txt", "renamed: a.txt -> b.txt")]
     [InlineData("?? \"has space.txt\"", "new: has space.txt")]
     public void ChangedFilesReadAsPlainWords(string status, string expected) => Assert.Equal(expected, Handoff.Describe(status));
+
+    [Fact]
+    public void ShareChoicesLeaveOutWhatTheOperatorUnticksAndAddTheTranscriptOnlyWhenAsked()
+    {
+        using var fixture = new FixtureScenario();
+        var writer = new SimulatedWriterLease();
+        var relay = new TaskCoordinator(fixture.Worktree, writer, new MemoryTaskStore(), new TaskRecord("Check the project"));
+        var codex = new FakeAgentAdapter(AgentKind.Codex);
+        relay.AppendMessage(new TaskMessage("You", "Check the project", IsUser: true));
+        Assert.True(relay.Start(codex));
+        var run = codex.Runs[^1];
+        relay.AppendMessage(new TaskMessage("Codex", "Findings: README is stale."));
+        relay.ObserveTurnEnd(run.Id, RunOutcome.Completed);
+        writer.ConfirmExit(run.Id);
+        Assert.True(relay.ObserveWriterExit());
+
+        var standard = Assert.IsType<HandoffPreview>(relay.Preview(AgentKind.Claude)).Text;
+        Assert.Contains("Findings: README is stale.", standard);
+        Assert.DoesNotContain("Conversation transcript", standard);
+
+        relay.Share = new HandoffShare(Findings: false, Files: false, Transcript: true);
+        var chosen = Assert.IsType<HandoffPreview>(relay.Preview(AgentKind.Claude)).Text;
+        Assert.DoesNotContain("last reply", chosen);
+        Assert.DoesNotContain("Changed files", chosen);
+        Assert.Contains("Conversation transcript (oldest first)", chosen);
+        Assert.Contains("User: Check the project", chosen);
+        Assert.Contains("Codex: Findings: README is stale.", chosen);
+    }
 }
