@@ -321,6 +321,10 @@ public sealed partial class DemoWindow
         DemoSelectionPanel.IsEnabled = enabled;
         ReviewDemoSelectionButton.IsEnabled = enabled && _demoPreviewReceiver is not null && _preview is null;
         ChatPicker.IsEnabled = enabled && !snapshot.Busy;
+        // Switching chats waits for the running turn: the other chats and projects grey out until it ends.
+        var canLeave = !snapshot.Busy && !_writerHeld;
+        foreach (var other in new Control[] { PastChatsAbove, PastChats, OtherProjectsSection, NewChatButton })
+            (other.IsEnabled, other.Opacity) = (canLeave, canLeave ? 1 : 0.4);
         ApproveButton.IsEnabled = DenyButton.IsEnabled = !_closing && snapshot.Approval is not null;
         RecheckButton.IsEnabled = false;
         NoSaveButton.IsVisible = NewSavedButton.IsVisible = false;
@@ -691,13 +695,8 @@ public sealed partial class DemoWindow
         flyout.ShowAt(anchor);
     }
 
-    private bool CanLeaveChat()
-    {
-        if (Chat is not { } chat || !chat.Snapshot.Busy && !_writerHeld)
-            return true;
-        _ = Add("Relay", "Stop the running turn before switching chats.");
-        return false;
-    }
+    // While a turn runs the other chats are greyed out (SetChatControls), so a refusal here needs no note.
+    private bool CanLeaveChat() => Chat is not { } chat || !chat.Snapshot.Busy && !_writerHeld;
 
     /// <summary>Closes the open chat and opens <paramref name="history"/> in its worktree, as at launch.</summary>
     private async Task OpenChat(ChatHistory history, GitWorktree worktree)
