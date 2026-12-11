@@ -324,13 +324,15 @@
       <DockPanel>
         <Border DockPanel.Dock="Bottom" BorderBrush="#22272C" BorderThickness="0,1,0,0" Padding="8,6,8,12">
           <StackPanel Spacing="5">
-            <Border x:Name="UsageCard" IsVisible="False" Margin="4,0,4,4" Padding="9,7" CornerRadius="8" Background="#171B1F"
-                    BorderBrush="#22272C" BorderThickness="1" AutomationProperties.Name="Plan usage">
-              <StackPanel Spacing="5" IsVisible="{Binding IsVisible, ElementName=RailDetails}">
-                <TextBlock Text="USAGE" Classes="label" />
-                <StackPanel x:Name="UsageRows" Spacing="5" />
-              </StackPanel>
-            </Border>
+            <Panel IsVisible="{Binding IsVisible, ElementName=RailDetails}">
+              <Border x:Name="UsageCard" IsVisible="False" Margin="4,0,4,4" Padding="9,7" CornerRadius="8" Background="#171B1F"
+                      BorderBrush="#22272C" BorderThickness="1" AutomationProperties.Name="Plan usage">
+                <StackPanel Spacing="5">
+                  <TextBlock Text="USAGE" Classes="label" />
+                  <StackPanel x:Name="UsageRows" Spacing="5" />
+                </StackPanel>
+              </Border>
+            </Panel>
             <Button x:Name="SettingsButton" HorizontalAlignment="Stretch" Click="OpenSettings" AutomationProperties.Name="Settings"
                     BorderThickness="0" Padding="7,5">
               <StackPanel Orientation="Horizontal" Spacing="8">
