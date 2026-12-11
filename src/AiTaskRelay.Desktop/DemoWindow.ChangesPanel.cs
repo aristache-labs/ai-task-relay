@@ -33,7 +33,8 @@ public partial class DemoWindow
             });
             if (result is not var (branch, start, patch) || !ReferenceEquals(chat, Chat))
                 return;
-            DiffBranch.Text = "⎇ " + branch;
+            DiffBranch.Text = ProjectName.Text;
+            ToolTip.SetTip(DiffBranch, chat.PlainFolder ? chat.WorktreePath : $"Worktree branch {branch}");
             var root = chat.WorktreePath;
             if (!force && patch == _panelPatch && root == _panelRoot)
                 return;
