@@ -21,8 +21,10 @@ public sealed record TaskCheck(string Name, CheckStatus Status);
 public sealed record TaskMessage(string Author, string Text, bool IsUser = false)
 {
     public bool HasOrderedParts { get; init; }
-    /// <summary>When the message was added. shortcut: messages saved before this field load with the load time.</summary>
-    public DateTime At { get; init; } = DateTime.UtcNow;
+    /// <summary>When the message joined the record (UTC); null for messages saved before this was recorded.</summary>
+    public DateTime? At { get; init; }
+
+    public TaskMessage Stamped() => At is null ? this with { At = DateTime.UtcNow } : this;
 }
 
 public sealed record TaskRecord(string Request)

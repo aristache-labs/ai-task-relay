@@ -96,7 +96,45 @@ public sealed class TranscriptItem : ListBoxItem
                 args.Handled = true;
         });
 
-    protected override void OnPointerPressed(PointerPressedEventArgs e) { }
+    private SelectableTextBlock? _selecting;
+    private int _anchor;
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) { }
+    // A press the message text did not take (the bubble's padding, the gap around it) starts a selection in that text,
+    // clamped to its nearest character, like a press on the text itself.
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || MessageText() is not { } block)
+            return;
+        _selecting = block;
+        _anchor = PositionAt(block, e);
+        block.SelectionStart = block.SelectionEnd = _anchor;
+        block.Focus(NavigationMethod.Pointer);
+        e.Pointer.Capture(this);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        if (_selecting is { } block)
+            (block.SelectionStart, block.SelectionEnd) = (_anchor, PositionAt(block, e));
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        if (_selecting is null)
+            return;
+        _selecting = null;
+        e.Pointer.Capture(null);
+    }
+
+    private SelectableTextBlock? MessageText() =>
+        this.GetVisualDescendants().OfType<SelectableTextBlock>().LastOrDefault(block => block.Classes.Contains("message") && block.IsEffectivelyVisible);
+
+    private static int PositionAt(SelectableTextBlock block, PointerEventArgs e)
+    {
+        var point = e.GetPosition(block);
+        var inside = new Point(Math.Clamp(point.X - block.Padding.Left, 0, Math.Max(0, block.TextLayout.WidthIncludingTrailingWhitespace)),
+            Math.Clamp(point.Y - block.Padding.Top, 0, Math.Max(0, block.TextLayout.Height - 1)));
+        return block.TextLayout.HitTestPoint(inside).TextPosition;
+    }
 }

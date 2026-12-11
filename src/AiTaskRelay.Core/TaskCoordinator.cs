@@ -91,7 +91,7 @@ public sealed class TaskCoordinator
         {
             Save(_task with
             {
-                Messages = _task.Messages.Add(message),
+                Messages = _task.Messages.Add(message.Stamped()),
                 Corrections = includeAsCorrection ? _task.Corrections.Add(message.Text) : _task.Corrections,
             });
             _pending = null;

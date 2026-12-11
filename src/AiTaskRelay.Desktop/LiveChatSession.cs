@@ -151,7 +151,7 @@ internal sealed class LiveChatSession : IRelaySession
         lock (_gate)
         {
             if (_relay is null)
-                _empty = _empty with { Messages = _empty.Messages.Add(message) };
+                _empty = _empty with { Messages = _empty.Messages.Add(message.Stamped()) };
             else
                 _relay.AppendMessage(message);
             _version++;

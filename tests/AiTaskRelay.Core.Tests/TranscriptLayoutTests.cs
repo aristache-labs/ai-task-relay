@@ -11,6 +11,18 @@ namespace AiTaskRelay.Core.Tests;
 
 public sealed class TranscriptLayoutTests
 {
+    [Fact]
+    public void CopyTakesTheWholeReplySinceYourLastMessage()
+    {
+        var last = new DemoWindow.ChatLine("Codex", "Done.", false);
+        List<DemoWindow.ChatLine> lines =
+        [
+            new("Codex", "Earlier reply", false), new("You", "Check it", true),
+            new("Codex · commentary", "Looking.", false), new("Codex · tool", "Read a.cs", false), last,
+        ];
+        Assert.Equal("Looking.\n\nDone.", DemoWindow.ResponseText(lines, last));
+    }
+
     [Theory]
     [InlineData(30, "just now")]
     [InlineData(60, "1 minute ago")]

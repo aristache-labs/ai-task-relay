@@ -536,8 +536,20 @@ public sealed partial class DemoWindow
     private void CopyMessage(object? sender, RoutedEventArgs args) => RunAction(async () =>
     {
         if ((sender as Control)?.DataContext is ChatLine line && Clipboard is { } clipboard)
-            await clipboard.SetTextAsync(line.Text);
+            await clipboard.SetTextAsync(ResponseText(_lines, line));
     });
+
+    /// <summary>The whole reply <paramref name="line"/> ends: every agent text since the last message of yours, as Verbose splits it into sections.</summary>
+    internal static string ResponseText(List<ChatLine> lines, ChatLine line)
+    {
+        var end = lines.FindLastIndex(candidate => ReferenceEquals(candidate, line));
+        if (end < 0)
+            return line.Text;
+        var start = end;
+        while (start > 0 && !lines[start - 1].IsUser)
+            start--;
+        return string.Join("\n\n", lines.Skip(start).Take(end - start + 1).Where(part => part.IsAgent && part.HasText).Select(part => part.Text));
+    }
 
     /// <summary>A new chat in the same project holding this chat's messages up to and including <paramref name="sender"/>'s.</summary>
     /// <remarks>shortcut: the fork copies the transcript only; the agent starts a fresh provider session without it.</remarks>

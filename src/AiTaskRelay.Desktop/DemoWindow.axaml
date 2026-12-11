@@ -508,6 +508,9 @@
             <Style Selector="ToggleButton.disclosure:checked TextBlock.chevron">
               <Setter Property="RenderTransform" Value="rotate(90deg)" />
             </Style>
+            <Style Selector="SelectableTextBlock">
+              <Setter Property="SelectionBrush" Value="#4D5B7FA6" />
+            </Style>
             <Style Selector="TextBlock.added">
               <Setter Property="Foreground" Value="#6FD6B2" />
             </Style>
@@ -583,7 +586,7 @@
                   </StackPanel>
                   <SelectableTextBlock local:MarkdownText.Text="{Binding Text}" TextWrapping="Wrap" IsVisible="{Binding HasText}"
                                        FontFamily="{Binding TextFont}" FontSize="{Binding TextSize}"
-                                       LineHeight="{Binding TextLine}" Foreground="{Binding TextBrush}" Background="Transparent" />
+                                       LineHeight="{Binding TextLine}" Foreground="{Binding TextBrush}" Background="Transparent" Classes="message" />
                   <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding HasActions}">
                     <Button Classes="cardAction" Content="⧉" Click="CopyMessage" Padding="6,2" FontSize="13"
                             ToolTip.Tip="Copy" AutomationProperties.Name="Copy message" />

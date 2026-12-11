@@ -1012,7 +1012,7 @@ public sealed partial class DemoWindow : Window
 
     private async Task Add(string author, string message, bool user = false)
     {
-        var entry = new TaskMessage(author, message, user);
+        var entry = new TaskMessage(author, message, user).Stamped();
         await Task.Run(() => _session!.AddMessage(entry));
         ShowMessage(entry);
     }
