@@ -422,6 +422,8 @@ internal sealed class LiveChatSession : IRelaySession
                 _relay.AppendMessage(new TaskMessage("Relay", $"{kind} reached its usage limit. Nothing was lost; switch agent to continue with {Other(kind)}."));
             if (agent.ReportedModel() is { } reported && LiveDiagnostics.Sanitize(reported) is { } shown)
                 _relay.AppendMessage(new TaskMessage("Relay", $"{kind} reported model {shown} for this turn."));
+            if (agent.Usage?.Invoke() is { } usage)
+                _relay.AppendMessage(new TaskMessage("Relay", $"{kind} usage: {usage}"));
             _current = null;
             _streaming = null;
             _version++;

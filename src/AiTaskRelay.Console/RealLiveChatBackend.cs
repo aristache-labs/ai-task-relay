@@ -83,7 +83,7 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
                 ? new CodexEditReview(worktree, context.Approve).ReviewAsync
                 : null,
         };
-        return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.ThreadId, () => adapter.ReportedModel);
+        return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.ThreadId, () => adapter.ReportedModel, () => adapter.Usage);
     }
 
     private static LiveChatAgent Claude(AgentStatus status, RequestedSettings settings, string? resume, LiveChatContext context)
@@ -93,7 +93,7 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
         var permit = LaunchGate.AuthorizeChat(AgentKind.Claude, status.Executable!, arguments, environment, settings.Model, settings.Effort, status.Models, signedIn: true, settings.Mode);
         if (permit.Permit is not { } granted)
             throw new InvalidOperationException(permit.Reason);
-        string? reported = null;
+        string? reported = null, usage = null;
         var adapter = new ClaudeCodeAdapter(context.Lease, new ClaudeCodeLaunch(status.Executable!, arguments, settings.Model, settings.Effort, granted),
             (tool, input) => context.Approve(new ChatApproval(AgentKind.Claude, tool, Clip(input.ValueKind == JsonValueKind.Object ? input.GetRawText() : tool))),
             context.Delta, context.TurnEnded,
@@ -102,8 +102,10 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
             {
                 if (frame.StartsWith("session-model=", StringComparison.Ordinal))
                     reported = frame["session-model=".Length..];
+                if (frame.StartsWith("usage=", StringComparison.Ordinal))
+                    usage = frame["usage=".Length..] + ".";
             });
-        return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.SessionId, () => reported);
+        return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.SessionId, () => reported, () => usage);
     }
 
     private static string CodexDetail(JsonElement parameters) =>

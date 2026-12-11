@@ -69,7 +69,11 @@ internal sealed class AgentProbe(ConnectProbe connect, RunTool run, Func<string,
                     Blocker = signIn == SignInState.WrongMethod ? "Codex is signed in with an API key, not a ChatGPT account." : "Codex is not signed in.",
                     NextAction = "Sign in to Codex",
                 };
-            try { status = status with { Billing = CodexRoute.DescribeCredits(await client.RequestAsync("account/rateLimits/read", new { }, cancel)) }; }
+            try
+            {
+                var limits = await client.RequestAsync("account/rateLimits/read", new { }, cancel);
+                status = status with { Billing = (CodexRoute.DescribeLimits(limits) is { } used ? used + ". " : "") + CodexRoute.DescribeCredits(limits) };
+            }
             catch (ProviderRequestException) { status = status with { Billing = "not reported" }; }
             // Without its Windows sandbox, Codex runs a workspace-write thread as read-only, and the chat gate refuses it.
             string sandbox;

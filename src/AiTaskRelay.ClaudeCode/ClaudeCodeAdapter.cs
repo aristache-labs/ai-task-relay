@@ -195,6 +195,8 @@ public sealed class ClaudeCodeAdapter(
                             failure = RunOutcome.TransientFailure;
                         if (type == "result")
                         {
+                            if (frame.TryGetProperty("usage", out var used) && used.ValueKind == JsonValueKind.Object)
+                                frameObserved?.Invoke("usage=" + ClaudeUsage(used));
                             outcome = Text(frame, "subtype") == "success" && frame.GetProperty("is_error").ValueKind == JsonValueKind.False
                                 ? RunOutcome.Completed : confirmedQuota ? RunOutcome.ConfirmedQuota
                                 : interrupted ? RunOutcome.Interrupted : failure;
@@ -261,6 +263,14 @@ public sealed class ClaudeCodeAdapter(
             return true;
         }
         finally { send.Release(); }
+    }
+
+    /// <summary>Tokens of one Claude turn from its result frame, e.g. "12,340 input (11,900 cached), 512 output tokens this turn".</summary>
+    internal static string ClaudeUsage(JsonElement usage)
+    {
+        long Count(string key) => usage.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt64() : 0;
+        var cached = Count("cache_read_input_tokens") + Count("cache_creation_input_tokens");
+        return $"{Count("input_tokens") + cached:N0} input ({cached:N0} cached), {Count("output_tokens"):N0} output tokens this turn";
     }
 
     private static string? Text(JsonElement element, string property) =>

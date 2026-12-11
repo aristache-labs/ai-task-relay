@@ -171,6 +171,39 @@ public sealed partial class CodexRoute
     /// account/rateLimits/read: what the server itself returned about credits, for display only. It is never a
     /// spending guarantee, and absence is reported as absence. Auto-reload is not part of this response.
     /// </summary>
+    /// <summary>The plan's usage windows as the server reports them (account/rateLimits/read or /updated), e.g. "5-hour limit 24% used, resets Thu 14:30".</summary>
+    public static string? DescribeLimits(JsonElement result)
+    {
+        var snapshot = Property(result, "rateLimits") ?? result;
+        var parts = new List<string>();
+        foreach (var name in new[] { "primary", "secondary" })
+        {
+            if (Property(snapshot, name) is not { ValueKind: JsonValueKind.Object } window ||
+                Property(window, "usedPercent") is not { ValueKind: JsonValueKind.Number } used)
+                continue;
+            var minutes = Property(window, "windowDurationMins") is { ValueKind: JsonValueKind.Number } length ? length.GetInt64() : (long?)null;
+            var label = minutes switch
+            {
+                10080 => "Weekly",
+                { } days when days % 1440 == 0 => $"{days / 1440}-day",
+                { } hours when hours % 60 == 0 => $"{hours / 60}-hour",
+                _ => name == "primary" ? "Short" : "Long",
+            };
+            var reset = Property(window, "resetsAt") is { ValueKind: JsonValueKind.Number } at
+                ? $", resets {DateTimeOffset.FromUnixTimeSeconds(at.GetInt64()).ToLocalTime():ddd HH:mm}" : "";
+            parts.Add($"{label} limit {used.GetInt32()}% used{reset}");
+        }
+        return parts.Count == 0 ? null : string.Join("; ", parts);
+    }
+
+    /// <summary>Tokens the thread has used so far (thread/tokenUsage/updated), e.g. "41,230 tokens in this conversation (1,204 output)".</summary>
+    public static string? DescribeTokens(JsonElement usage) =>
+        Property(usage, "total") is { ValueKind: JsonValueKind.Object } total &&
+        Property(total, "totalTokens") is { ValueKind: JsonValueKind.Number } all &&
+        Property(total, "outputTokens") is { ValueKind: JsonValueKind.Number } output
+            ? $"{all.GetInt64():N0} tokens in this conversation ({output.GetInt64():N0} output)"
+            : null;
+
     public static string DescribeCredits(JsonElement result)
     {
         var credits = Property(result, "rateLimits") is { } snapshot ? Property(snapshot, "credits") : null;

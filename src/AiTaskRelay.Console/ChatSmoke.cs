@@ -144,6 +144,7 @@ internal static class ChatSmoke
         Console.WriteLine($"Outcome: {(finished ? ended.Task.Result.ToString() : "timed out, interrupted")}");
         Console.WriteLine($"Reply: {text}");
         Console.WriteLine($"Reported model: {LiveDiagnostics.Sanitize(agent.ReportedModel() ?? "") ?? "not reported"}; effective effort: not reported by the provider");
+        Console.WriteLine($"Usage: {agent.Usage?.Invoke() ?? "not reported"}");
         Console.WriteLine($"Provider session: {(session is { Length: > 0 } ? "recorded" : "none")}; approvals approved: {approved}, denied: {denied}; Windows job empty: {empty}");
         return new(finished && ended.Task.Result == RunOutcome.Completed && empty && text.Contains(expected, StringComparison.Ordinal), text, session);
     }

@@ -31,6 +31,18 @@ public sealed class CodexAdapter(
     public bool ToolInvocationObserved { get; private set; }
     /// <summary>The model this connection's thread/start response reported. Evidence from the server, never the echoed request.</summary>
     public string? ReportedModel { get; private set; }
+
+    /// <summary>Usage the server reported on this connection: thread tokens and plan limits. Null until it reports any.</summary>
+    public string? Usage => (TokensUsed, PlanLimits) switch
+    {
+        (null, null) => null,
+        ({ } tokens, null) => tokens + ".",
+        (null, { } limits) => limits + ".",
+        ({ } tokens, { } limits) => $"{tokens}. {limits}.",
+    };
+
+    private string? TokensUsed { get; set; }
+    private string? PlanLimits { get; set; }
     /// <summary>The thread this connection used; a later chat turn resumes it.</summary>
     public string? ThreadId { get; private set; }
     private static readonly string[] TextOnlyItems = ["userMessage", "agentMessage", "reasoning"];
@@ -251,6 +263,10 @@ public sealed class CodexAdapter(
                         lastMessageItem = itemId;
                         messageDelta(parameters.GetProperty("delta").GetString()!);
                     }
+                    if (method == "thread/tokenUsage/updated" && Text(parameters, "turnId") == turnId && parameters.TryGetProperty("tokenUsage", out var tokens))
+                        TokensUsed = CodexRoute.DescribeTokens(tokens) ?? TokensUsed;
+                    if (method == "account/rateLimits/updated")
+                        PlanLimits = CodexRoute.DescribeLimits(parameters) ?? PlanLimits;
                     if (method == "error" && Text(parameters, "turnId") == turnId)
                         failure = Classify(parameters.GetProperty("error"), parameters.TryGetProperty("willRetry", out var retry) && retry.ValueKind == JsonValueKind.True);
                     if (method != "turn/completed" || Text(parameters.GetProperty("turn"), "id") != turnId)

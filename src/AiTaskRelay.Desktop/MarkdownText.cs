@@ -16,6 +16,7 @@ public static partial class MarkdownText
         AvaloniaProperty.RegisterAttached<SelectableTextBlock, string?>("Text", typeof(MarkdownText));
 
     private static readonly FontFamily Code = new("Consolas");
+    private static readonly IBrush CodeBrush = new SolidColorBrush(Color.Parse("#9FE3C8"));
 
     static MarkdownText() => TextProperty.Changed.AddClassHandler<SelectableTextBlock>((block, _) => Render(block, block.GetValue(TextProperty)));
 
@@ -59,13 +60,25 @@ public static partial class MarkdownText
         block.Text = null;
         block.Inlines ??= [];
         block.Inlines.Clear();
+        foreach (var run in Runs(parts))
+            block.Inlines.Add(run);
+    }
+
+    /// <summary>Only code runs get their own font and colour; setting Foreground to null would make the text invisible.</summary>
+    internal static IEnumerable<Run> Runs(IReadOnlyList<(string Text, bool Bold, bool Code)> parts)
+    {
         foreach (var (part, bold, code) in parts)
-            block.Inlines.Add(new Run(part)
+        {
+            var run = new Run(part);
+            if (bold)
+                run.FontWeight = FontWeight.SemiBold;
+            if (code)
             {
-                FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal,
-                FontFamily = code ? Code : block.FontFamily,
-                Foreground = code ? new SolidColorBrush(Color.Parse("#9FE3C8")) : null,
-            });
+                run.FontFamily = Code;
+                run.Foreground = CodeBrush;
+            }
+            yield return run;
+        }
     }
 
     [GeneratedRegex(@"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$")]
