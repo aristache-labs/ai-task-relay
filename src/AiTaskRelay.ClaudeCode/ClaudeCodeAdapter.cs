@@ -214,7 +214,9 @@ public sealed class ClaudeCodeAdapter(
                 finally { _send.Release(); }
                 pipes.Dispose();
                 turnEnded(run.Id, outcome);
-                try { await drain; } catch (IOException) { } catch (ObjectDisposedException) { }
+                // A child process can inherit stderr and keep it open; the Job Object check after the turn ends any leftover.
+                try { await drain.WaitAsync(TimeSpan.FromSeconds(2)); }
+                catch (Exception error) when (error is IOException or ObjectDisposedException or TimeoutException) { }
             }
         }
     }

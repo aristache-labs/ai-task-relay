@@ -56,6 +56,8 @@ public sealed class CodexAdapter(
     /// </summary>
     public Func<JsonElement, Task<bool>>? ReviewChange { get; init; }
 
+    private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(2);
+
     public async Task<bool> InterruptAsync()
     {
         (string Thread, string Turn)? current;
@@ -280,7 +282,10 @@ public sealed class CodexAdapter(
                 finally { _input = null; _send.Release(); }
                 pipes.Dispose();
                 turnEnded(run.Id, outcome);
-                try { await drain; } catch (IOException) { } catch (ObjectDisposedException) { }
+                // A sandbox helper Codex started for a file write can inherit stderr and keep it open after Codex is done; never wait on it
+                // past a moment. Leftover processes are ended by the Job Object check that follows every turn.
+                try { await drain.WaitAsync(DrainTimeout); }
+                catch (Exception error) when (error is IOException or ObjectDisposedException or TimeoutException) { }
             }
         }
     }
