@@ -1,8 +1,13 @@
 using AiTaskRelay.Core;
 using AiTaskRelay.Desktop;
 using AiTaskRelay.Harness;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using Xunit;
 using static AiTaskRelay.Core.Tests.LiveHandoffWindowTests;
 
@@ -76,6 +81,27 @@ public sealed class LiveChatWindowTests
             await Until(() => send.IsEnabled && models.SelectedItem is not null);
             Assert.Equal("Codex", Get<TextBlock>(window, "ChatAgentLabel").Text);
             Assert.Equal(["gpt-6.1-sol", "gpt-6.1-terra"], ((IEnumerable<ModelOption>)models.ItemsSource!).Select(model => model.Id));
+            // The one-row fit depends on actual font measurements, so check it with Skia.
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RELAY_SCREENSHOT")))
+            {
+                var permissions = Get<ComboBox>(window, "ChatModeSelector");
+                var switchButton = Get<Button>(window, "SwitchButton");
+                await Until(() => permissions.Bounds.Height > 0 && switchButton.Bounds.Height > 0);
+                Control[] toolbar = [models, efforts, permissions, switchButton];
+                Assert.All(toolbar, control => Assert.InRange(Math.Abs(CenterY(control) - CenterY(switchButton)), 0, 2));
+                var arrow = efforts.GetVisualDescendants().OfType<PathIcon>().Single(icon => icon.Name == "DropDownGlyph");
+                Assert.Equal(HorizontalAlignment.Left, arrow.HorizontalAlignment);
+                Assert.Equal(VerticalAlignment.Center, arrow.VerticalAlignment);
+
+                var composer = Get<TextBox>(window, "Composer");
+                var inputBorder = composer.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_BorderElement");
+                models.Focus();
+                window.MouseMove(composer.TranslatePoint(new Point(16, 16), window)!.Value);
+                await Until(() => inputBorder.Background is ISolidColorBrush brush && brush.Color == Color.Parse("#20252A"));
+
+                double CenterY(Control control) =>
+                    control.TranslatePoint(new Point(0, control.Bounds.Height / 2), window)!.Value.Y;
+            }
 
             models.SelectedItem = ((IEnumerable<ModelOption>)models.ItemsSource!).Single(model => model.Id == "gpt-6.1-terra");
             efforts.SelectedItem = "medium";
