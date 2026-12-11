@@ -61,7 +61,14 @@ public sealed class TranscriptListBox : ListBox
 
         e.Handled = true;
         target = Math.Clamp(target, 0, ItemCount - 1);
-        ScrollIntoView(target);
+        if (e.Key == Key.Home && this.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is { } viewer)
+        {
+            // Index 0 has a known offset, even when the virtual panel is still estimating the extent.
+            viewer.Offset = new Vector(viewer.Offset.X, 0);
+            UpdateLayout();
+        }
+        else
+            ScrollIntoView(target);
         ContainerFromIndex(target)?.Focus(NavigationMethod.Directional);
     }
 
@@ -79,6 +86,15 @@ public sealed class TranscriptListBox : ListBox
 public sealed class TranscriptItem : ListBoxItem
 {
     protected override Type StyleKeyOverride => typeof(ListBoxItem);
+
+    public TranscriptItem() =>
+        // Clicking a button inside a row (expand a step, Undo) focuses it, and focus asks the list to scroll it into view.
+        // An opened step is often taller than the window, so that scroll jumped the chat; the row is already where the user clicked.
+        AddHandler(RequestBringIntoViewEvent, (_, args) =>
+        {
+            if (args.TargetObject != this && args.TargetObject is Button or ToggleButton)
+                args.Handled = true;
+        });
 
     protected override void OnPointerPressed(PointerPressedEventArgs e) { }
 

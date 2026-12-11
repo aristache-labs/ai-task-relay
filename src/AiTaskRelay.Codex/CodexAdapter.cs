@@ -16,6 +16,70 @@ public sealed class CodexAdapter(
     Action<Guid, RunOutcome> turnEnded,
     Action<string>? diagnostic = null) : IAgentAdapter
 {
+    /// <summary>Live chat only: what the agent is doing ("status") and each finished step ("thinking" or "tool"), for the transcript.</summary>
+    public Action<string, string>? Activity { get; init; }
+
+    internal static (string Kind, string Text)? Describe(JsonElement item, bool started)
+    {
+        var kind = Text(item, "type");
+        if (started)
+            return kind switch
+            {
+                "reasoning" => ("status", "Thinking"),
+                "commandExecution" => ("status", "Running a command"),
+                "fileChange" => ("status", "Editing files"),
+                "webSearch" => ("status", "Searching the web"),
+                "mcpToolCall" or "dynamicToolCall" => ("status", "Using a tool"),
+                "agentMessage" => ("status", "Writing"),
+                _ => null,
+            };
+        return kind switch
+        {
+            "reasoning" when Joined(item, "summary") is { Length: > 0 } summary => ("thinking", summary),
+            "commandExecution" => ("tool", $"Ran `{Text(item, "command")}`" +
+                (item.TryGetProperty("exitCode", out var exit) && exit.ValueKind == JsonValueKind.Number ? $" · exit {exit.GetInt32()}" : "") +
+                $"\n$ {Text(item, "command")}" + (Text(item, "aggregatedOutput") is { Length: > 0 } output ? "\n" + output.TrimEnd() : "")),
+            "fileChange" when item.TryGetProperty("changes", out var changes) && changes.ValueKind == JsonValueKind.Array =>
+                ("tool", DescribeChanges(changes, Text(item, "status"))),
+            "webSearch" => ("tool", $"Searched the web: {Text(item, "query")}"),
+            "mcpToolCall" => ("tool", $"Used {Text(item, "server")}.{Text(item, "tool")}"),
+            "dynamicToolCall" => ("tool", $"Used {Text(item, "tool")}"),
+            _ => null,
+        };
+
+        static string? Joined(JsonElement item, string name) => item.TryGetProperty(name, out var parts) && parts.ValueKind == JsonValueKind.Array
+            ? string.Join("\n\n", parts.EnumerateArray().Select(part => part.ValueKind == JsonValueKind.String ? part.GetString() : Text(part, "text")).OfType<string>()).Trim()
+            : null;
+    }
+
+    private static string DescribeChanges(JsonElement changes, string? status)
+    {
+        var files = changes.EnumerateArray().ToArray();
+        var paths = files.Select(change => Text(change, "path")).OfType<string>().Distinct().ToArray();
+        var count = paths.Length == 1 ? "1 file" : $"{paths.Length} files";
+        var heading = status == "completed" ? $"Edited {count}" : $"Edit {status ?? "reported"} · {count}";
+        if (status == "completed" && files.Length > 0)
+        {
+            var diffs = files.Select(file => (Text(file, "diff") ?? "").Split('\n')).ToArray();
+            if (diffs.All(diff => diff.Any(line => line.StartsWith("@@ ", StringComparison.Ordinal))))
+            {
+                var additions = 0;
+                var deletions = 0;
+                foreach (var diff in diffs)
+                    foreach (var line in diff.SkipWhile(line => !line.StartsWith("@@ ", StringComparison.Ordinal)))
+                    {
+                        if (line.StartsWith('+')) additions++;
+                        if (line.StartsWith('-')) deletions++;
+                    }
+                heading += $" · +{additions} −{deletions}";
+            }
+        }
+        // Each file's path, then its hunks from the first "@@" (the ---/+++ header would read as a change).
+        var body = files.Select(file => (Text(file, "path") ?? "") + string.Concat((Text(file, "diff") ?? "").Replace("\r\n", "\n").Split('\n')
+            .SkipWhile(line => !line.StartsWith("@@ ", StringComparison.Ordinal)).Select(line => "\n" + line)));
+        return files.Length == 0 ? heading : $"{heading}\n{string.Join("\n", body)}";
+    }
+
     private readonly SemaphoreSlim _send = new(1, 1);
     private StreamWriter? _input;
     private (string Thread, string Turn)? _turn;
@@ -31,6 +95,18 @@ public sealed class CodexAdapter(
     public bool ToolInvocationObserved { get; private set; }
     /// <summary>The model this connection's thread/start response reported. Evidence from the server, never the echoed request.</summary>
     public string? ReportedModel { get; private set; }
+
+    /// <summary>Usage the server reported on this connection: thread tokens and plan limits. Null until it reports any.</summary>
+    public string? Usage => (TokensUsed, PlanLimits) switch
+    {
+        (null, null) => null,
+        ({ } tokens, null) => tokens + ".",
+        (null, { } limits) => limits + ".",
+        ({ } tokens, { } limits) => $"{tokens}. {limits}.",
+    };
+
+    private string? TokensUsed { get; set; }
+    private string? PlanLimits { get; set; }
     /// <summary>The thread this connection used; a later chat turn resumes it.</summary>
     public string? ThreadId { get; private set; }
     private static readonly string[] TextOnlyItems = ["userMessage", "agentMessage", "reasoning"];
@@ -55,6 +131,8 @@ public sealed class CodexAdapter(
     /// interrupts the turn, so Codex cannot build on a change the operator rejected.
     /// </summary>
     public Func<JsonElement, Task<bool>>? ReviewChange { get; init; }
+
+    private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(2);
 
     public async Task<bool> InterruptAsync()
     {
@@ -197,6 +275,7 @@ public sealed class CodexAdapter(
                 var earlyFrames = new Queue<JsonElement>();
                 var turn = await Response(output, 5, earlyFrames);
                 var turnId = turn.GetProperty("turn").GetProperty("id").GetString()!;
+                string? lastMessageItem = null;
                 lock (_turnGate)
                     _turn = (threadId, turnId);
 
@@ -235,12 +314,26 @@ public sealed class CodexAdapter(
                         if (!TextOnlyItems.Contains(itemKind))
                             await ToolObserved(itemKind, threadId, turnId);
                     }
+                    if (Activity is { } activity && method is "item/started" or "item/completed" && Text(parameters, "turnId") == turnId &&
+                        parameters.TryGetProperty("item", out var step) && Describe(step, method == "item/started") is { } described)
+                        activity(described.Kind, described.Text);
                     if (ReviewChange is { } review && launch.Permit.Chat && method == "item/completed" && Text(parameters, "turnId") == turnId &&
                         parameters.TryGetProperty("item", out var changed) && Text(changed, "type") == "fileChange" && Text(changed, "status") == "completed" &&
                         !await review(changed.Clone()))
                         await InterruptAsync();
                     if (method == "item/agentMessage/delta" && Text(parameters, "turnId") == turnId)
+                    {
+                        // Codex sends one turn's reply as several message items; keep them apart as paragraphs.
+                        var itemId = Text(parameters, "itemId");
+                        if (lastMessageItem is not null && itemId != lastMessageItem)
+                            messageDelta("\n\n");
+                        lastMessageItem = itemId;
                         messageDelta(parameters.GetProperty("delta").GetString()!);
+                    }
+                    if (method == "thread/tokenUsage/updated" && Text(parameters, "turnId") == turnId && parameters.TryGetProperty("tokenUsage", out var tokens))
+                        TokensUsed = CodexRoute.DescribeTokens(tokens) ?? TokensUsed;
+                    if (method == "account/rateLimits/updated")
+                        PlanLimits = CodexRoute.DescribeLimits(parameters) ?? PlanLimits;
                     if (method == "error" && Text(parameters, "turnId") == turnId)
                         failure = Classify(parameters.GetProperty("error"), parameters.TryGetProperty("willRetry", out var retry) && retry.ValueKind == JsonValueKind.True);
                     if (method != "turn/completed" || Text(parameters.GetProperty("turn"), "id") != turnId)
@@ -280,7 +373,10 @@ public sealed class CodexAdapter(
                 finally { _input = null; _send.Release(); }
                 pipes.Dispose();
                 turnEnded(run.Id, outcome);
-                try { await drain; } catch (IOException) { } catch (ObjectDisposedException) { }
+                // A sandbox helper Codex started for a file write can inherit stderr and keep it open after Codex is done; never wait on it
+                // past a moment. Leftover processes are ended by the Job Object check that follows every turn.
+                try { await drain.WaitAsync(DrainTimeout); }
+                catch (Exception error) when (error is IOException or ObjectDisposedException or TimeoutException) { }
             }
         }
     }

@@ -9,5 +9,5 @@ public sealed record ModelOption(string Id, IReadOnlyList<string> Efforts, strin
     public const string NoEffortControl = "Provider default";
 
     public bool Lists(string model, string effort) => Id == model && Efforts.Contains(effort);
-    public override string ToString() => DisplayName is { Length: > 0 } name && name != Id ? $"{name} · {Id}" : Id;
+    public override string ToString() => string.IsNullOrWhiteSpace(DisplayName) ? Id : DisplayName;
 }

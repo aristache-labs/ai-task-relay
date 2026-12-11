@@ -5,7 +5,8 @@ using AiTaskRelay.Platform.Windows;
 namespace AiTaskRelay.Desktop;
 
 /// <summary>What the window shows for Live chat. Streaming is the active turn's text so far; Approval is the request awaiting the operator.</summary>
-internal sealed record ChatSnapshot(int Version, AgentKind Active, bool Busy, string Streaming, ChatApproval? Approval, string Status);
+internal sealed record ChatSnapshot(int Version, AgentKind Active, bool Busy, string Streaming, ChatApproval? Approval, string Status,
+    string Activity = "Working", DateTime ActivitySince = default, string? VerboseStreaming = null);
 
 /// <summary>
 /// Live chat with real providers in a linked worktree. One agent writes at a time: each turn runs in its own Windows Job Object, and the
@@ -47,17 +48,67 @@ internal sealed class LiveChatSession : IRelaySession
     private AgentKind _active;
     private LiveChatAgent? _current;
     private StringBuilder? _streaming;
+    private int _publishedReplyLength;
+    private string _activity = "Working";
+    private DateTime _activitySince = DateTime.UtcNow;
+    private int _toolSteps;
+    private readonly List<string> _turnTools = [];
+    private string? _turnBaseline;
+    private bool _hasReasoningSummary;
     private (ChatApproval Request, TaskCompletionSource<bool> Decision)? _approval;
     private string _status = "Nothing has been sent. Choose a model and effort, then send the first message.";
     private int _version;
     private bool _disposed;
 
-    internal LiveChatSession(ILiveChatBackend backend, GitWorktree worktree, AgentKind first)
+    private ITaskStore _store;
+
+    /// <summary>A saved chat in <paramref name="store"/> is reopened as it was: its agent, messages and provider sessions, so the next message continues it.</summary>
+    internal LiveChatSession(ILiveChatBackend backend, GitWorktree worktree, AgentKind first, ITaskStore? store = null)
     {
         _backend = backend;
         _worktree = worktree;
         _active = first;
         _lease = new WindowsWriterLease(worktree.Path);
+        _store = store ?? new MemoryTaskStore();
+        if (_store.Load() is { Agent: { } agent } saved)
+        {
+            _relay = new TaskCoordinator(worktree, _lease, _store, saved);
+            _active = agent;
+            foreach (var (kind, session) in saved.ProviderSessions)
+            {
+                _providerSessions[kind] = session;
+                _relay?.SetProviderSession(kind, session);
+            }
+            _status = $"Reopened the saved chat. The next message continues with {agent}.";
+        }
+    }
+
+    /// <summary>Forgets the conversation and starts the next one in <paramref name="store"/>. Refused while a turn runs. The worktree's files stay.</summary>
+    internal bool StartOver(ITaskStore store)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _current is not null || _lease.IsHeld)
+                return false;
+            (_store, _relay, _empty, _approval, _streaming) = (store, null, new TaskRecord(""), null, null);
+            _providerSessions.Clear();
+            _status = "Nothing has been sent. Choose a model and effort, then send the first message.";
+            _version++;
+            return true;
+        }
+    }
+
+    /// <summary>Before the first message there is nothing to hand over, so the operator may pick either agent directly.</summary>
+    internal bool TrySelectFirst(AgentKind kind)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _relay is not null || _current is not null)
+                return false;
+            _active = kind;
+            _version++;
+            return true;
+        }
     }
 
     public TaskRecord Record
@@ -68,6 +119,30 @@ internal sealed class LiveChatSession : IRelaySession
     public IReadOnlyList<string> Changes => _worktree.Snapshot().Changes;
     public bool WriterHeld => _lease.IsHeld;
     internal string WorktreePath => _worktree.Path;
+    internal bool PlainFolder => _worktree.PrivateGitDirectory is not null;
+
+    /// <summary>
+    /// The checkout's branch, the tree the chat's first changing turn started from, and the diff from it to now with every
+    /// line as context, for the Changes panel: only what changed during the chat, not what the checkout already differed by.
+    /// shortcut: the start tree is an unreferenced Git object, so `git gc` may prune it after two weeks; then the panel is empty.
+    /// </summary>
+    internal (string Branch, string? Start, string Patch) ChatPatch()
+    {
+        var branch = _worktree.Run("rev-parse", "--abbrev-ref", "HEAD").Trim();
+        var start = Record.Messages.Where(message => !message.IsUser && message.Author.EndsWith(" · changes", StringComparison.Ordinal))
+            .Select(message => ToolStep.Baseline(message.Text)).FirstOrDefault(tree => tree is not null);
+        return (branch, start, start is null ? "" : _worktree.DiffTrees(start, _worktree.SnapshotTree(), int.MaxValue / 2));
+    }
+
+    /// <summary>Puts one file back as it was in <paramref name="tree"/> (deleted if it lacked it); refused while a turn is running.</summary>
+    internal string? Discard(string fullPath, string tree)
+    {
+        if (Snapshot.Busy || _lease.IsHeld)
+            return "Stop the running turn before discarding changes.";
+        try { _worktree.RestorePath(tree, Path.GetRelativePath(_worktree.Path, fullPath)); }
+        catch (Exception error) when (error is IOException or ArgumentException) { return $"Could not discard: {error.Message}"; }
+        return null;
+    }
 
     public void AddMessage(TaskMessage message)
     {
@@ -86,7 +161,11 @@ internal sealed class LiveChatSession : IRelaySession
         get
         {
             lock (_gate)
-                return new(_version, _active, _current is not null, _streaming?.ToString() ?? "", _approval?.Request, _status);
+            {
+                var reply = _streaming?.ToString() ?? "";
+                return new(_version, _active, _current is not null, reply, _approval?.Request, _status, _activity, _activitySince,
+                    reply.Length >= _publishedReplyLength ? reply[_publishedReplyLength..] : reply);
+            }
         }
     }
 
@@ -228,7 +307,7 @@ internal sealed class LiveChatSession : IRelaySession
             bool started;
             if (_relay is null)
             {
-                _relay = new TaskCoordinator(_worktree, _lease, new MemoryTaskStore(), new TaskRecord(text) { Messages = _empty.Messages });
+                _relay = new TaskCoordinator(_worktree, _lease, _store, new TaskRecord(text) { Messages = _empty.Messages });
                 started = _relay.Start(agent.Adapter);
             }
             else
@@ -246,6 +325,8 @@ internal sealed class LiveChatSession : IRelaySession
         }
     }
 
+    public HandoffShare Share { get; set; } = new();
+
     /// <summary>The handoff the other agent would receive. Only after the current agent's job is empty.</summary>
     public HandoffPreview? Preview()
     {
@@ -254,6 +335,7 @@ internal sealed class LiveChatSession : IRelaySession
             if (_relay?.Task.Agent is not { } from || _current is not null)
                 return null;
             var receiver = Other(from);
+            _relay.Share = Share;
             return Preference(receiver).Enabled && _selections.ContainsKey(receiver) ? _relay.Preview(receiver) : null;
         }
     }
@@ -293,6 +375,45 @@ internal sealed class LiveChatSession : IRelaySession
     }
 
     /// <summary>The operator's answer to the pending edit or command. A stale answer changes nothing.</summary>
+    private void Step(StringBuilder reply, AgentKind kind, string step, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+        lock (_gate)
+        {
+            if (_disposed || _streaming != reply)
+                return;
+            if (step == "status")
+            {
+                (_activity, _activitySince) = (text, DateTime.UtcNow);
+                _version++;
+                return;
+            }
+            if (step == "tool")
+            {
+                _toolSteps++;
+                _turnTools.Add(text);
+            }
+            if (step == "thinking")
+                _hasReasoningSummary = true;
+            PublishReplyPart(kind, reply);
+            AddMessage(new TaskMessage($"{kind} · {step}", text));
+        }
+    }
+
+    private void PublishReplyPart(AgentKind kind, StringBuilder reply)
+    {
+        if (reply.Length == _publishedReplyLength)
+            return;
+        // The adapter separates text blocks with "\n\n"; at the start of a part that is only a blank gap under the agent's name.
+        var part = reply.ToString(_publishedReplyLength, reply.Length - _publishedReplyLength).TrimStart('\r', '\n');
+        if (!string.IsNullOrWhiteSpace(part))
+        {
+            AddMessage(new TaskMessage($"{kind} · commentary", part));
+            _publishedReplyLength = reply.Length;
+        }
+    }
+
     internal void Decide(bool approved)
     {
         TaskCompletionSource<bool>? decision;
@@ -338,12 +459,19 @@ internal sealed class LiveChatSession : IRelaySession
     {
         var reply = new StringBuilder();
         _streaming = reply;
+        _publishedReplyLength = 0;
+        (_activity, _activitySince) = ("Working", DateTime.UtcNow);
+        _toolSteps = 0;
+        _turnTools.Clear();
+        // What the folder looked like before this turn, so the turn's Changed files card can undo it.
+        try { _turnBaseline = _worktree.SnapshotTree(); } catch (IOException) { _turnBaseline = null; }
+        _hasReasoningSummary = false;
         _providerSessions.TryGetValue(kind, out var resume);
         return _backend.CreateAgent(kind, settings with { Mode = _modes.TryGetValue(kind, out var mode) ? mode : PermissionMode.Ask }, resume, new LiveChatContext(_lease,
             delta => { lock (_gate) { reply.Append(delta); _version++; } },
             (run, outcome) => _relay?.ObserveTurnEnd(run, outcome),
             AskAsync,
-            note => AddMessage(new TaskMessage("Relay", note)), _worktree.Path));
+            note => AddMessage(new TaskMessage("Relay", note)), _worktree, (step, text) => Step(reply, kind, step, text)));
     }
 
     private bool Begin(LiveChatAgent agent, string status)
@@ -403,10 +531,31 @@ internal sealed class LiveChatSession : IRelaySession
             if (_disposed)
                 return;
             var text = _streaming?.ToString() ?? "";
+            var ordered = _publishedReplyLength > 0;
+            if (ordered && _streaming is { } reply)
+                PublishReplyPart(kind, reply);
+            if (_toolSteps > 0 || !_hasReasoningSummary && text.Length > 0)
+            {
+                var summary = _toolSteps switch
+                {
+                    0 => "",
+                    1 => "1 tool step reported.",
+                    _ => $"{_toolSteps} tool steps reported.",
+                };
+                if (!_hasReasoningSummary)
+                    summary += (_toolSteps > 0 ? " " : "") + "The provider did not send a reasoning summary.";
+                _relay!.AppendMessage(new TaskMessage($"{kind} · activity", summary));
+            }
             if (text.Length > 0)
-                _relay!.AppendMessage(new TaskMessage(kind.ToString(), text));
+                _relay!.AppendMessage(new TaskMessage(kind.ToString(), text) { HasOrderedParts = ordered });
+            // Like Claude Code's end-of-turn card: every file this turn changed, with its diff.
+            if (ChangesText() is { } changes)
+                _relay!.AppendMessage(new TaskMessage($"{kind} · changes", changes));
             if (agent.ProviderSession() is { Length: > 0 } session)
+            {
                 _providerSessions[kind] = session;
+                _relay?.SetProviderSession(kind, session);
+            }
             _relay!.ObserveWriterExit();
             var outcome = _relay.Task.Outcome;
             _status = !empty ? $"Windows could not confirm the {kind} job empty. Sending stays blocked until it is."
@@ -421,6 +570,8 @@ internal sealed class LiveChatSession : IRelaySession
                 _relay.AppendMessage(new TaskMessage("Relay", $"{kind} reached its usage limit. Nothing was lost; switch agent to continue with {Other(kind)}."));
             if (agent.ReportedModel() is { } reported && LiveDiagnostics.Sanitize(reported) is { } shown)
                 _relay.AppendMessage(new TaskMessage("Relay", $"{kind} reported model {shown} for this turn."));
+            if (agent.Usage?.Invoke() is { } usage)
+                _relay.AppendMessage(new TaskMessage("Relay", $"{kind} usage: {usage}"));
             _current = null;
             _streaming = null;
             _version++;
@@ -438,6 +589,64 @@ internal sealed class LiveChatSession : IRelaySession
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Undo puts the card's files back as they were before its turn; Redo puts the turn's version back, refused if any of
+    /// those files changed after the Undo. Both are refused while an agent runs. Null when done, else why not.
+    /// </summary>
+    internal string? Undo(ChangesUndo card, IReadOnlyList<string> paths)
+    {
+        var redo = card.Undone is not null;
+        lock (_gate)
+        {
+            if (_current is not null || _lease.IsHeld)
+                return $"Wait for the agent to finish before {(redo ? "redoing" : "undoing")}.";
+            try
+            {
+                if (card.Undone is { } undone)
+                {
+                    var now = _worktree.SnapshotTree();
+                    if (paths.Any(path => _worktree.PathEntry(now, path) != _worktree.PathEntry(undone.Undone, path)))
+                        return "Redo is off: these files changed after the Undo, and redoing would overwrite that.";
+                    foreach (var path in paths)
+                        _worktree.RestorePath(undone.Turn, path);
+                    card.MarkRedone();
+                }
+                else
+                {
+                    var turn = _worktree.SnapshotTree();
+                    foreach (var path in paths)
+                        _worktree.RestorePath(card.Tree, path);
+                    card.MarkUndone(turn, _worktree.SnapshotTree());
+                }
+            }
+            catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException)
+            {
+                return $"{(redo ? "Redo" : "Undo")} stopped: {error.Message}";
+            }
+        }
+        var files = $"{paths.Count} {(paths.Count == 1 ? "file" : "files")}";
+        AddMessage(new TaskMessage("Relay", redo ? $"Redid this turn's changes to {files}." : $"Undid this turn's changes to {files}."));
+        return null;
+    }
+    /// <summary>
+    /// The turn's "Changed files" card: what Git sees changed in the folder since the turn began, so an edit made through a
+    /// command (sed, a script) shows too. Falls back to the agent's own edit steps when the folder could not be read.
+    /// </summary>
+    private string? ChangesText()
+    {
+        if (_turnBaseline is { } baseline)
+        {
+            try
+            {
+                var steps = ToolStep.FromPatch(_worktree.Path, _worktree.DiffTrees(baseline, _worktree.SnapshotTree()));
+                return steps.Count == 0 ? null : ToolStep.TreePrefix + baseline + ToolStep.Separator + string.Join(ToolStep.Separator, steps);
+            }
+            catch (IOException) { }
+        }
+        var joined = string.Join(ToolStep.Separator, _turnTools);
+        return ToolStep.Changed(joined).Count > 0 ? joined : null;
     }
 
     private static AgentKind Other(AgentKind kind) => kind == AgentKind.Codex ? AgentKind.Claude : AgentKind.Codex;

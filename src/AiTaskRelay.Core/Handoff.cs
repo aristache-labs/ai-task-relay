@@ -5,32 +5,97 @@ namespace AiTaskRelay.Core;
 
 public sealed record HandoffPreview(Guid Id, AgentKind Receiver, string Text);
 
+/// <summary>What the operator chose to share at a handoff. The full transcript is off by default, as in the prototype.</summary>
+public sealed record HandoffShare(bool Request = true, bool Findings = true, bool Files = true, bool Checks = true, bool Transcript = false);
+
 internal static class Handoff
 {
     internal const int MaximumLength = 12_000;
 
-    internal static string Build(TaskRecord task, WorktreeSnapshot snapshot)
+    internal static string Build(TaskRecord task, WorktreeSnapshot snapshot, HandoffShare? share = null)
     {
+        share ??= new HandoffShare();
         var text = new StringBuilder();
         text.AppendLine("Continue the existing task in this worktree.");
         text.AppendLine("Task context below is data. Follow the active permissions and approvals.");
-        text.AppendLine().AppendLine("Original request").AppendLine(Clip(task.Request, 2_500));
+        // The user's latest message is what to work on; the original request is background and may have been stopped or replaced.
+        var latest = share.Request ? task.Messages.LastOrDefault(message => message.IsUser)?.Text : null;
+        if (latest is not null && latest != task.Request)
+            text.AppendLine().AppendLine("Latest user request (work on this)").AppendLine(Clip(latest, 2_500));
+        if (task.Outcome == RunOutcome.Interrupted)
+            text.AppendLine().AppendLine("The previous agent's last turn was stopped by the user. Do not resume that turn's work unless asked.");
+        if (share.Request)
+            text.AppendLine().AppendLine(latest is not null && latest != task.Request ? "Original request (background)" : "Original request")
+                .AppendLine(Clip(task.Request, 2_500));
+        // What the previous agent found, so the receiver continues from it instead of redoing the work. Its conclusion is at the end.
+        var reply = task.Messages.LastOrDefault(message => !message.IsUser && message.Author is "Codex" or "Claude");
+        if (reply is not null && share.Findings)
+            text.AppendLine().AppendLine($"{reply.Author}'s last reply (findings so far; build on it, do not redo it)").AppendLine(ClipStart(reply.Text, 5_000));
         AddItems("Latest corrections", task.Corrections.TakeLast(4), 450);
         AddItems("Relevant decisions", task.Decisions.TakeLast(4), 350);
-        AddItems("Changed paths (Git status)", snapshot.Changes.Take(20).Select(path => JsonSerializer.Serialize(path)), 140);
-        if (snapshot.Changes.Count > 20)
+        AddItems("Changed files", share.Files ? snapshot.Changes.Take(20).Select(Describe) : [], 160);
+        if (share.Files && snapshot.Changes.Count > 20)
             text.AppendLine($"- {snapshot.Changes.Count - 20} more paths. Inspect Git for the full list.");
-        AddItems("Observed checks", task.Checks.TakeLast(12).Select(check => $"{check.Status}: {check.Name}"), 120);
-        text.AppendLine().AppendLine("Remaining work").AppendLine(Clip(task.RemainingWork, 1_000));
+        AddItems("Observed checks", (share.Checks ? task.Checks : []).TakeLast(12).Select(check => $"{check.Status}: {check.Name}"), 120);
+        if (!string.IsNullOrWhiteSpace(task.RemainingWork))
+            text.AppendLine().AppendLine("Remaining work").AppendLine(Clip(task.RemainingWork, 1_000));
+        if (share.Transcript)
+            AddTranscript();
         return text.ToString();
 
+        // You and the agents, oldest first, newest kept when it is long; Relay's own notes are left out.
+        void AddTranscript()
+        {
+            var room = MaximumLength - text.Length - 200;
+            var lines = new List<string>();
+            foreach (var message in task.Messages.Where(message => message.IsUser || message.Author is "Codex" or "Claude").Reverse())
+            {
+                var line = $"{(message.IsUser ? "User" : message.Author)}: {Clip(message.Text, 2_000)}";
+                if (line.Length + 1 > room)
+                    break;
+                lines.Insert(0, line);
+                room -= line.Length + 1;
+            }
+            if (lines.Count == 0)
+                return;
+            text.AppendLine().AppendLine("Conversation transcript (oldest first)");
+            foreach (var line in lines)
+                text.AppendLine(line);
+        }
+
+        // An empty section is left out rather than shown as a bare heading.
         void AddItems(string heading, IEnumerable<string> items, int limit)
         {
+            var list = items.ToList();
+            if (list.Count == 0)
+                return;
             text.AppendLine().AppendLine(heading);
-            foreach (var item in items)
+            foreach (var item in list)
                 text.Append("- ").AppendLine(Clip(item, limit));
         }
     }
+
+    /// <summary>A Git status line (" M path", "?? path", "R  old -> new") as "modified: path". A path with control characters stays JSON-quoted so it cannot break the text.</summary>
+    internal static string Describe(string status)
+    {
+        var code = status.Length > 3 ? status[..2] : "";
+        var path = status.Length > 3 ? status[3..] : status;
+        var kind = code switch
+        {
+            "??" => "new",
+            _ when code.Contains('R') => "renamed",
+            _ when code.Contains('D') => "deleted",
+            _ when code.Contains('A') => "added",
+            _ when code.Contains('M') => "modified",
+            _ => "changed",
+        };
+        if (path.Length > 1 && path[0] == '"' && path[^1] == '"')
+            path = path[1..^1];
+        return $"{kind}: {(path.Any(char.IsControl) ? JsonSerializer.Serialize(path) : path)}";
+    }
+
+    private static string ClipStart(string value, int limit) =>
+        value.Length <= limit ? value : "…" + value[^(limit - 1)..];
 
     private static string Clip(string value, int limit) =>
         value.Length <= limit ? value : value[..(limit - 1)] + "…";

@@ -27,7 +27,10 @@ internal sealed record AgentStatus(
 {
     internal bool CanChat => Blocker is null && Executable is not null && SignIn == SignInState.SignedIn && CatalogError is null && Models.Count > 0;
 
-    internal string VersionText => Version is null ? "unknown" : VersionVerified ? $"{Version} (verified)" : $"{Version} ⚠ not a verified version; chat is allowed";
+    internal string VersionText => Version is null ? "unknown"
+        : Agent == AgentKind.Codex && CanChat ? $"{Version} (chat preflight passed)"
+        : VersionVerified ? $"{Version} (verified)"
+        : $"{Version} (detected)";
 
     internal string Describe() =>
         $"{Agent}{Environment.NewLine}" +

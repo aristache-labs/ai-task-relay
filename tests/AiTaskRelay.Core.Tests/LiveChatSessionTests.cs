@@ -12,6 +12,9 @@ internal sealed class FakeChatBackend : ILiveChatBackend
     public readonly List<FakeChatAgent> Agents = [];
     public readonly List<AgentKind> Listed = [];
     public bool AskApproval;
+    /// <summary>The fake turn reports a status, a thinking step and a command, and streams part of its reply before it is finished.</summary>
+    public bool Steps;
+    public bool ReasoningSummary = true;
     public Func<AgentKind, IReadOnlyList<ModelOption>?>? Models;
     public Exception? Failure;
     public RunOutcome Outcome = RunOutcome.Completed;
@@ -67,6 +70,17 @@ internal sealed class FakeChatAgent(AgentKind kind, RequestedSettings settings, 
         {
             if (backend.AskApproval)
                 Approved = await context.Approve(new ChatApproval(Kind, "Edit", "tracked.txt"));
+            if (backend.Steps)
+            {
+                context.Activity?.Invoke("status", "Thinking");
+                if (backend.ReasoningSummary)
+                {
+                    context.Activity?.Invoke("thinking", "Check the README first.");
+                    context.Delta("Partial ");
+                }
+                context.Activity?.Invoke("tool", "Ran `git status`");
+                context.Activity?.Invoke("tool", "Edited 1 file · +1 −0\nREADME.md");
+            }
             await _finish.Task;
             context.Delta($"{Kind} reply to: {run.Input.Split('\n')[0]}");
             context.TurnEnded(run.Id, _outcome);
@@ -153,7 +167,7 @@ public sealed class LiveChatSessionTests
             backend.Agents[0].Finish();
             await Until(() => !session.Snapshot.Busy);
 
-            session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "max"));
+            session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "xhigh"));
             var preview = session.Preview()!;
             Assert.Equal(AgentKind.Claude, preview.Receiver);
             Assert.True(session.Confirm(preview));
@@ -161,7 +175,7 @@ public sealed class LiveChatSessionTests
             var claude = backend.Agents[1];
             Assert.Equal(AgentKind.Claude, claude.Kind);
             Assert.Equal(preview.Text, claude.Run!.Input);
-            Assert.Equal(new RequestedSettings("claude-sonnet-5-5", "max"), claude.Settings);
+            Assert.Equal(new RequestedSettings("claude-sonnet-5-5", "xhigh"), claude.Settings);
             Assert.Null(claude.Resume);
             Assert.Equal(AgentKind.Claude, session.Snapshot.Active);
             claude.Finish();
@@ -254,13 +268,19 @@ public sealed class LiveChatSessionTests
         var (session, _, _) = opened;
         try
         {
-            session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "max"));
-            session.SetPreference(AgentKind.Claude, new("claude-sonnet-5-5", "medium"));
+            session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "xhigh"));
+            session.SetPreference(AgentKind.Claude, new("claude-sonnet-5-5", new HashSet<string> { "low", "medium" }));
             Assert.Equal(new RequestedSettings("claude-sonnet-5-5", "low"), session.Selection(AgentKind.Claude));
             var offered = await session.ModelsAsync(AgentKind.Claude);
             Assert.All(offered, model => Assert.DoesNotContain("high", model.Efforts));
             Assert.Throws<ArgumentException>(() => session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "high")));
             Assert.Throws<ArgumentException>(() => session.Select(AgentKind.Codex, new("gpt-unlisted", "low")));
+
+            // Max is listed by the provider but hidden by default, like the providers' own apps; turning it on offers it.
+            session.SetPreference(AgentKind.Claude, AgentPreference.Unrestricted);
+            Assert.Throws<ArgumentException>(() => session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "max")));
+            session.SetPreference(AgentKind.Claude, new("claude-sonnet-5-5", new HashSet<string> { "low", "max" }));
+            session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "max"));
         }
         finally { Close(opened); }
     }

@@ -17,7 +17,10 @@ namespace AiTaskRelay.Core.Tests;
 
 public static class DemoTestApp
 {
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
+    // RELAY_SCREENSHOT=<folder> renders real pixels (Skia) so WindowScreenshotTests can save pictures of the window; normal runs draw nothing.
+    public static AppBuilder BuildAvaloniaApp() => Environment.GetEnvironmentVariable("RELAY_SCREENSHOT") is { Length: > 0 }
+        ? AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+        : AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
 }
 
 public sealed class DesktopDemoTests
@@ -36,6 +39,9 @@ public sealed class DesktopDemoTests
         try
         {
             var owner = Open();
+            await Until(() => Get<Button>(owner, "StopButton").IsEnabled);
+            Click(Get<Button>(owner, "StopButton"));
+            await Until(() => Get<Button>(owner, "SwitchButton").IsEnabled);
             await Until(() => Get<Button>(owner, "SendButton").IsEnabled);
             var store = new EncryptedTaskStore(checkpoint, new CurrentUserKeyProtector(), keepRecovery: true);
             demoFixture = store.Load()!.FixtureDirectory;
@@ -112,9 +118,11 @@ public sealed class DesktopDemoTests
             var switchAgent = Get<Button>(window, "SwitchButton");
             var active = Get<TextBlock>(window, "ActiveAgent");
             var preview = Get<Border>(window, "PreviewCard");
-            var check = Get<TextBlock>(window, "CheckRows");
+            var checks = Get<ItemsControl>(window, "CheckRows");
 
             await Until(() => stop.IsEnabled && approval.IsVisible);
+            Assert.True(stop.IsVisible);
+            Assert.False(Get<Button>(window, "SendButton").IsVisible);
             Assert.Contains("Codex", active.Text);
             Assert.Equal(5002, chat.ItemCount);
             var viewer = chat.GetVisualDescendants().OfType<ScrollViewer>().First();
@@ -130,7 +138,6 @@ public sealed class DesktopDemoTests
             Assert.Equal("Keep my draft while streaming", composer.Text);
             await Until(() => activity.Text != streamedBefore);
 
-            Click(changeToggle);
             Assert.False(changes.IsVisible);
             Click(changeToggle);
             Assert.True(changes.IsVisible);
@@ -140,7 +147,9 @@ public sealed class DesktopDemoTests
             Assert.False(approval.IsVisible);
             Assert.Equal("Keep my draft while streaming", composer.Text);
             await Until(() => switchAgent.IsEnabled);
-            Assert.Contains("Unverified", check.Text);
+            Assert.False(stop.IsVisible);
+            Assert.True(Get<Button>(window, "SendButton").IsVisible);
+            Assert.Contains(checks.Items.Cast<DemoWindow.CheckRow>(), check => check.Status == CheckStatus.Unverified);
             Assert.False(Directory.Exists(noSaveDirectory));
             Click(switchAgent);
             await Until(() => preview.IsVisible && Get<Button>(window, "CancelPreviewButton").IsEnabled);
@@ -169,9 +178,10 @@ public sealed class DesktopDemoTests
             await Until(() => stop.IsEnabled);
             Assert.Contains("Codex", active.Text);
             Assert.Equal("Codex · simulated\ngpt-6.1-terra / medium", Get<TextBlock>(window, "RailAgent").Text);
-            Assert.Contains("MM tracked.txt", Get<TextBlock>(window, "FileRows").Text);
-            Assert.Contains("?? notes.txt", Get<TextBlock>(window, "FileRows").Text);
-            Assert.Contains("Unverified", check.Text);
+            var files = Get<ItemsControl>(window, "FileRows").Items.Cast<string>();
+            Assert.Contains("MM tracked.txt", files);
+            Assert.Contains("?? notes.txt", files);
+            Assert.Contains(checks.Items.Cast<DemoWindow.CheckRow>(), check => check.Status == CheckStatus.Unverified);
         }
         finally
         {
@@ -211,18 +221,22 @@ public sealed class DesktopDemoTests
             await Until(() => Get<Button>(window, "StopButton").IsEnabled);
             Click(Get<Button>(window, "SettingsButton"));
             var card = Get<Border>(window, "SettingsCard");
+            var sidebar = Get<Border>(window, "ProjectSidebar");
+            var shell = Get<Grid>(window, "Shell");
             Assert.True(card.IsVisible);
+            await Until(() => card.Bounds.Width > 0 && card.Bounds.Width == shell.Bounds.Width);
+            Assert.False(sidebar.IsVisible);
             Assert.Equal(["General", "Agents", "Privacy", "Setup", "Keyboard"],
                 Get<TabControl>(window, "SettingsTabs").Items.Cast<TabItem>().Select(tab => (string)tab.Header!));
             Assert.Contains("No-save", Get<TextBlock>(window, "SettingsGeneral").Text);
-            var agents = Get<TextBlock>(window, "SettingsAgents").Text!;
-            Assert.Contains("Codex · simulated\nRequested gpt-6.1-sol / low", agents);
-            Assert.Contains("Claude · simulated\nRequested claude-haiku-5-5 / low", agents);
+            Assert.Contains("gpt-6.1-sol / Low", Get<TextBlock>(window, "CodexSummary").Text);
+            Assert.Contains("claude-haiku-5-5 / Low", Get<TextBlock>(window, "ClaudeSummary").Text);
             Assert.Contains("DPAPI", Get<TextBlock>(window, "SettingsPrivacy").Text);
             Assert.Contains("Esc", Get<TextBlock>(window, "SettingsKeyboard").Text);
 
             card.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             Assert.False(card.IsVisible);
+            Assert.True(sidebar.IsVisible);
         }
         finally
         {

@@ -52,9 +52,9 @@ internal static class SetupCheck
     private static SetupItem Cli(AgentStatus status, string name, SetupAction install)
     {
         if (status.Executable is { } path)
-            return status.VersionVerified
-                ? new(name, SetupState.Ok, $"{status.Version} at {path}")
-                : new(name, SetupState.Warning, $"{status.Version ?? "unknown version"} at {path}. Not a version Relay was tested on; chat is still allowed.");
+            return status.VersionVerified || status.Agent == AgentKind.Codex && status.CanChat
+                ? new(name, SetupState.Ok, $"{status.VersionText} at {path}")
+                : new(name, SetupState.Warning, $"{status.VersionText} at {path}. See the chat readiness checks below.");
         if (status.Candidates.Count > 1)
             return new(name, SetupState.NeedsAction,
                 $"{status.Candidates.Count} installs found. Choose one below; removing the extra install is up to you:\n  " + string.Join("\n  ", status.Candidates),

@@ -18,6 +18,9 @@ if (args is ["codex-smoke", ..var codexSmokeFlags] && codexSmokeFlags.All(flag =
 
 if (args is ["chat-revert-smoke", var revertAgent, var revertModel, var revertEffort] && Enum.TryParse<AgentKind>(revertAgent, true, out var revertKind))
     return await ChatSmoke.RunAsync(revertKind, revertModel, revertEffort, edit: true, revert: true);
+// Unrestricted mode (Codex Full access / Claude Bypass permissions): the same one-file edit, expected to run with no approvals.
+if (args is ["chat-unrestricted-smoke", var freeAgent, var freeModel, var freeEffort, ..var freeExe] && freeExe.Length <= 1 && Enum.TryParse<AgentKind>(freeAgent, true, out var freeKind))
+    return await ChatSmoke.RunAsync(freeKind, freeModel, freeEffort, freeExe.FirstOrDefault(), edit: true, mode: PermissionMode.FullAccess);
 if (args is ["chat-edit-smoke", var editAgent, var editModel, var editEffort, ..var editExe] && editExe.Length <= 1 && Enum.TryParse<AgentKind>(editAgent, true, out var editKind))
     return await ChatSmoke.RunAsync(editKind, editModel, editEffort, editExe.FirstOrDefault(), edit: true);
 if (args is ["chat-resume-smoke", var resumeAgent, var resumeModel, var resumeEffort, ..var resumeExe] && resumeExe.Length <= 1 && Enum.TryParse<AgentKind>(resumeAgent, true, out var resumeKind))

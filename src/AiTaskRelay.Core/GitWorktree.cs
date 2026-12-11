@@ -7,9 +7,36 @@ namespace AiTaskRelay.Core;
 
 public sealed record WorktreeSnapshot(string Fingerprint, IReadOnlyList<string> Changes);
 
-public sealed class GitWorktree(string path)
+public sealed class GitWorktree(string path, string? privateGitDirectory = null)
 {
     public string Path { get; } = System.IO.Path.GetFullPath(path);
+
+    /// <summary>Set for a plain folder: Relay's own Git history for it, kept outside the folder. Null for a real repository.</summary>
+    public string? PrivateGitDirectory { get; } = privateGitDirectory is null ? null : System.IO.Path.GetFullPath(privateGitDirectory);
+
+    /// <summary>
+    /// A plain folder edited in place, tracked by a private Git history under <paramref name="root"/> so nothing is added to the folder.
+    /// Each call records the folder as it is now as the baseline, so Changes and Revert cover only what happens after opening it.
+    /// </summary>
+    public static GitWorktree OpenPlainFolder(string folder, string root)
+    {
+        var full = System.IO.Path.GetFullPath(folder).TrimEnd(System.IO.Path.DirectorySeparatorChar);
+        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(full.ToUpperInvariant())))[..16];
+        var gitDirectory = System.IO.Path.Combine(System.IO.Path.GetFullPath(root), key);
+        var tracked = new GitWorktree(full, gitDirectory);
+        if (!Directory.Exists(gitDirectory))
+        {
+            Directory.CreateDirectory(gitDirectory);
+            tracked.Run("init", "-q");
+            // shortcut: fixed list of bulky build/dependency folders; a folder's own .gitignore also applies. Make it a setting if users need more.
+            File.WriteAllText(System.IO.Path.Combine(gitDirectory, "info", "exclude"),
+                "node_modules/\nbin/\nobj/\n.vs/\n.venv/\n__pycache__/\ndist/\nbuild/\ntarget/\n");
+        }
+
+        tracked.Run("add", "-A");
+        tracked.Run("-c", "user.name=AI Task Relay", "-c", "user.email=relay@localhost", "commit", "-q", "--allow-empty", "--no-verify", "-m", "Relay baseline");
+        return tracked;
+    }
 
     public WorktreeSnapshot Snapshot()
     {
@@ -73,6 +100,13 @@ public sealed class GitWorktree(string path)
         }
     }
 
+    /// <summary>True when the folder is inside a Git work tree.</summary>
+    public static bool IsRepository(string folder)
+    {
+        try { return new GitWorktree(folder).Run("rev-parse", "--is-inside-work-tree").Trim() == "true"; }
+        catch (IOException) { return false; }
+    }
+
     /// <summary>
     /// A linked worktree of <paramref name="repository"/> on a new relay/&lt;id&gt; branch from HEAD, under <paramref name="root"/>.
     /// The repository's own checkout, branch and index are not touched.
@@ -85,6 +119,29 @@ public sealed class GitWorktree(string path)
         Directory.CreateDirectory(System.IO.Path.GetFullPath(root));
         new GitWorktree(top).Run("worktree", "add", "-b", "relay/" + id, target, "HEAD");
         return new GitWorktree(target);
+    }
+
+    /// <summary>
+    /// Removes a linked worktree of <paramref name="repository"/> (never its main checkout or a plain folder), changes and all,
+    /// then its relay/ branch unless the branch has commits the repository's HEAD lacks. Returns a note when the branch is kept.
+    /// </summary>
+    public static string? RemoveLinked(string repository, GitWorktree worktree)
+    {
+        if (worktree.PrivateGitDirectory is not null)
+            return null;
+        var main = new GitWorktree(new GitWorktree(repository).Run("rev-parse", "--show-toplevel").Trim());
+        static string Normal(string path) => System.IO.Path.GetFullPath(path).TrimEnd('\\', '/').ToUpperInvariant();
+        var linked = main.Run("worktree", "list", "--porcelain").Split('\n')
+            .Where(line => line.StartsWith("worktree ", StringComparison.Ordinal)).Select(line => Normal(line[9..].Trim())).Skip(1);
+        if (!linked.Contains(Normal(worktree.Path)))
+            return null;
+        var branch = worktree.Run("rev-parse", "--abbrev-ref", "HEAD").Trim();
+        main.Run("worktree", "remove", "--force", worktree.Path);
+        if (!branch.StartsWith("relay/", StringComparison.Ordinal))
+            return null;
+        try { main.Run("branch", "-d", branch); }
+        catch (IOException) { return $"Kept the branch {branch}: it has commits that are not in your checkout."; }
+        return null;
     }
 
     /// <summary>
@@ -106,14 +163,25 @@ public sealed class GitWorktree(string path)
     /// <summary>Puts one path back as it was in <paramref name="tree"/>: restored if it existed there, deleted if it did not.</summary>
     public void RestorePath(string tree, string relativePath)
     {
-        var full = System.IO.Path.GetFullPath(System.IO.Path.Combine(Path, relativePath));
-        if (!full.StartsWith(Path.TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("The path is outside the worktree.", nameof(relativePath));
-        var gitPath = System.IO.Path.GetRelativePath(Path, full).Replace('\\', '/');
+        var (full, gitPath) = Inside(relativePath);
         if (Run("ls-tree", tree, "--", gitPath).Trim().Length > 0)
             Run("restore", "--source", tree, "--worktree", "--", gitPath);
         else if (File.Exists(full))
             File.Delete(full);
+    }
+
+    /// <summary>A unified diff between two trees from <see cref="SnapshotTree"/>, paths relative to the worktree.</summary>
+    public string DiffTrees(string from, string to, int context = 3) => Run("-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--no-renames", $"-U{context}", from, to);
+
+    /// <summary>The path's entry in <paramref name="tree"/> (mode, type and content id), or "" when absent: equal entries mean equal files.</summary>
+    public string PathEntry(string tree, string relativePath) => Run("ls-tree", tree, "--", Inside(relativePath).GitPath).Trim();
+
+    private (string Full, string GitPath) Inside(string relativePath)
+    {
+        var full = System.IO.Path.GetFullPath(System.IO.Path.Combine(Path, relativePath));
+        if (!full.StartsWith(Path.TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The path is outside the worktree.", nameof(relativePath));
+        return (full, System.IO.Path.GetRelativePath(Path, full).Replace('\\', '/'));
     }
 
     private string RunWithIndex(string index, params string[] arguments) => Run(arguments, index);
@@ -134,6 +202,11 @@ public sealed class GitWorktree(string path)
         foreach (var key in startInfo.Environment.Keys.Where(key => key.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray())
             startInfo.Environment.Remove(key);
         startInfo.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+        if (PrivateGitDirectory is not null)
+        {
+            startInfo.Environment["GIT_DIR"] = PrivateGitDirectory;
+            startInfo.Environment["GIT_WORK_TREE"] = Path;
+        }
         if (index is not null)
             startInfo.Environment["GIT_INDEX_FILE"] = index;
         startInfo.Environment["GIT_CONFIG_NOSYSTEM"] = "1";

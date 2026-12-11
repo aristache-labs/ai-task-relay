@@ -9,11 +9,12 @@ internal sealed record ChatApproval(AgentKind Agent, string Action, string Detai
 
 internal sealed record LiveChatContext(
     WindowsWriterLease Lease, Action<string> Delta, Action<Guid, RunOutcome> TurnEnded, Func<ChatApproval, Task<bool>> Approve, Action<string> Note,
-    string? Worktree = null);
+    GitWorktree? Worktree = null, Action<string, string>? Activity = null);
 
 /// <summary>One provider turn. ProviderSession is the id the next turn of the same provider resumes; ReportedModel comes only from this turn's connection.</summary>
 internal sealed record LiveChatAgent(
-    IAgentAdapter Adapter, Func<Task?> Completion, Func<Task<bool>> Interrupt, Func<string?> ProviderSession, Func<string?> ReportedModel);
+    IAgentAdapter Adapter, Func<Task?> Completion, Func<Task<bool>> Interrupt, Func<string?> ProviderSession, Func<string?> ReportedModel,
+    Func<string?>? Usage = null);
 
 /// <summary>The provider side of Live chat. Listing models may start a short read-only provider connection; turns start only from a Send or a confirmed handoff.</summary>
 internal interface ILiveChatBackend
@@ -26,25 +27,23 @@ internal interface ILiveChatBackend
 }
 
 /// <summary>Settings → Agents: the operator's preferred model and the highest effort the picker offers. Enabled=false hides the agent from Switch.</summary>
-internal sealed record AgentPreference(string? PreferredModel, string MaxEffort, bool Enabled = true)
+/// <param name="Levels">The reasoning levels the picker shows. Null means the default: every level except max and ultra, which use limits faster.</param>
+internal sealed record AgentPreference(string? PreferredModel, IReadOnlySet<string>? Levels = null, bool Enabled = true)
 {
-    /// <summary>Known effort names from lowest to highest; an effort not listed here is never filtered out.</summary>
-    internal static readonly IReadOnlyList<string> EffortRank = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
-    internal static AgentPreference Unrestricted => new(null, "max");
+    /// <summary>Hidden until the operator turns them on, as the providers' own apps do.</summary>
+    internal static readonly IReadOnlySet<string> OffByDefault = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "max", "ultra" };
 
-    internal bool Allows(string effort)
-    {
-        var rank = Rank(effort);
-        return rank < 0 || Rank(MaxEffort) < 0 || rank <= Rank(MaxEffort);
-    }
+    internal static AgentPreference Unrestricted => new(PreferredModel: null);
 
-    /// <summary>The models the picker offers: the provider's list, each limited to efforts at or below the maximum. Models left with none are dropped.</summary>
+    internal bool Allows(string effort) => Levels?.Contains(effort) ?? !OffByDefault.Contains(effort);
+
+    /// <summary>The models the picker offers: the provider's list, each limited to the shown levels. Models left with none are dropped.</summary>
     internal IReadOnlyList<ModelOption> Filter(IReadOnlyList<ModelOption> catalog) =>
         catalog.Select(model => model with { Efforts = model.Efforts.Where(Allows).ToList() }).Where(model => model.Efforts.Count > 0).ToList();
 
     /// <summary>
     /// The preferred model when the provider lists it, else the provider's default model, else the first one. Its effort is the
-    /// provider's default effort when that fits the cap, else the lowest allowed one.
+    /// provider's default effort when it is shown, else the lowest shown one.
     /// </summary>
     internal RequestedSettings? Initial(IReadOnlyList<ModelOption> catalog)
     {
@@ -55,5 +54,10 @@ internal sealed record AgentPreference(string? PreferredModel, string MaxEffort,
         return new(model.Id, model.DefaultEffort is { } effort && model.Efforts.Contains(effort) ? effort : model.Efforts[0]);
     }
 
-    private static int Rank(string effort) => EffortRank.ToList().IndexOf(effort.ToLowerInvariant());
+    /// <summary>A reasoning level's name as the providers' apps show it; the id itself is what Relay sends.</summary>
+    internal static string Label(string effort) => effort.ToLowerInvariant() switch
+    {
+        "none" => "None", "minimal" => "Minimal", "low" => "Low", "medium" => "Medium", "high" => "High",
+        "xhigh" => "Extra high", "max" => "Max", "ultra" => "Ultra", _ => effort,
+    };
 }

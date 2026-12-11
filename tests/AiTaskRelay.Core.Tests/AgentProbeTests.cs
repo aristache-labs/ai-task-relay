@@ -146,10 +146,11 @@ public sealed class AgentProbeTests : IDisposable
         Assert.Equal("Set up the Codex Windows sandbox", noSandbox.NextAction);
         SandboxStatus = "ready";
 
-        var newer = await Probe(_ => new ScriptedConnection(frame => Codex(frame)), codexVersion: "codex-cli 0.170.0").StatusAsync(AgentKind.Codex, null);
+        var newer = await Probe(_ => new ScriptedConnection(frame => Codex(frame)), codexVersion: "codex-cli 0.177.0").StatusAsync(AgentKind.Codex, null);
         Assert.False(newer.VersionVerified);
         Assert.True(newer.CanChat);
-        Assert.Contains("not a verified version", newer.VersionText);
+        Assert.Equal("0.177.0 (chat preflight passed)", newer.VersionText);
+        Assert.Contains(SetupCheck.Build(true, newer, newer), item => item.Name == "Codex CLI" && item.State == SetupState.Ok);
     }
 
     [Fact]

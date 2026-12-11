@@ -32,6 +32,8 @@ public sealed class ModelCatalogTests
         Assert.True(sol.IsDefault);
         Assert.Equal("medium", sol.DefaultEffort);
         Assert.Equal("Sol", sol.DisplayName);
+        Assert.Equal("Sol", sol.ToString());
+        Assert.Equal("gpt-6.1-sol", (sol with { DisplayName = null }).ToString());
     }
 
     [Fact]

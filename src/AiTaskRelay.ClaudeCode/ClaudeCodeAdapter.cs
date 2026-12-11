@@ -16,6 +16,18 @@ public sealed class ClaudeCodeAdapter(
     Action<string>? frameObserved = null) : IAgentAdapter
 {
     private readonly SemaphoreSlim _send = new(1, 1);
+
+    /// <summary>Live chat only: what Claude is doing ("status") and each finished step ("thinking" or "tool"), for the transcript.</summary>
+    public Action<string, string>? Activity { get; init; }
+
+    internal static string Step(JsonElement block)
+    {
+        var name = Text(block, "name") ?? "a tool";
+        if (!block.TryGetProperty("input", out var input) || input.ValueKind != JsonValueKind.Object)
+            return name;
+        var target = Text(input, "command") ?? Text(input, "file_path") ?? Text(input, "pattern") ?? Text(input, "path") ?? Text(input, "url") ?? Text(input, "description");
+        return target is null ? name : $"{name} `{(target.Length > 160 ? target[..160] + "…" : target)}`";
+    }
     // Test seam: lets a test hold the transport writer to stage the decision-versus-cancellation race.
     internal SemaphoreSlim WriterGate => _send;
     private StreamWriter? _input;
@@ -67,7 +79,9 @@ public sealed class ClaudeCodeAdapter(
             var approvalReplySent = false;
             var initialized = false;
             string? session = null;
+            bool textStreamed = false, textBlockPending = false;
             (string? Id, JsonElement Input, Task<bool> Decision)? pending = null;
+            var toolUses = new Dictionary<string, JsonElement>();
             try
             {
                 await Send(new { type = "control_request", request_id = "initialize", request = new { subtype = "initialize" } });
@@ -162,16 +176,50 @@ public sealed class ClaudeCodeAdapter(
                         if (type == "stream_event")
                         {
                             var streamEvent = frame.GetProperty("event");
+                            // Claude sends one turn's reply as several text blocks (around tool calls); keep them apart as paragraphs.
+                            if (Text(streamEvent, "type") == "content_block_start" && streamEvent.TryGetProperty("content_block", out var started) &&
+                                Text(started, "type") == "text" && textStreamed)
+                                textBlockPending = true;
+                            if (Text(streamEvent, "type") == "content_block_start" && streamEvent.TryGetProperty("content_block", out var opened))
+                                switch (Text(opened, "type"))
+                                {
+                                    case "thinking": Activity?.Invoke("status", "Thinking"); break;
+                                    case "tool_use": Activity?.Invoke("status", $"Using {Text(opened, "name") ?? "a tool"}"); break;
+                                    case "text": Activity?.Invoke("status", "Writing"); break;
+                                }
                             if (Text(streamEvent, "type") == "content_block_delta" &&
                                 Text(streamEvent.GetProperty("delta"), "type") == "text_delta")
+                            {
+                                if (textBlockPending)
+                                    messageDelta("\n\n");
+                                textBlockPending = false;
+                                textStreamed = true;
                                 messageDelta(streamEvent.GetProperty("delta").GetProperty("text").GetString()!);
+                            }
                         }
                         // Diagnostic observation only: report any tool-use block so a smoke test can fail on it.
                         if (type == "assistant" && frame.TryGetProperty("message", out var assistant) &&
                             assistant.TryGetProperty("content", out var blocks) && blocks.ValueKind == JsonValueKind.Array)
                             foreach (var block in blocks.EnumerateArray())
+                            {
                                 if (Text(block, "type") is { } blockType && blockType.EndsWith("tool_use", StringComparison.Ordinal))
+                                {
                                     frameObserved?.Invoke("tool_use");
+                                    // Shown once its result arrives, so the step can expand to what it read, ran or changed.
+                                    if (Text(block, "id") is { } useId)
+                                        toolUses[useId] = block.Clone();
+                                    else
+                                        Activity?.Invoke("tool", Step(block));
+                                }
+                                if (Text(block, "type") == "thinking" && Text(block, "thinking") is { Length: > 0 } thought)
+                                    Activity?.Invoke("thinking", thought.Trim());
+                            }
+                        if (type == "user" && frame.TryGetProperty("message", out var user) &&
+                            user.TryGetProperty("content", out var results) && results.ValueKind == JsonValueKind.Array)
+                            foreach (var block in results.EnumerateArray())
+                                if (Text(block, "type") == "tool_result" && Text(block, "tool_use_id") is { } resultId && toolUses.Remove(resultId, out var use))
+                                    Activity?.Invoke("tool", ClaudeToolStep.Describe(use, block,
+                                        frame.TryGetProperty("tool_use_result", out var structured) ? structured : null));
                         if (type == "rate_limit_event")
                         {
                             var limit = frame.GetProperty("rate_limit_info");
@@ -184,6 +232,8 @@ public sealed class ClaudeCodeAdapter(
                             failure = RunOutcome.TransientFailure;
                         if (type == "result")
                         {
+                            if (frame.TryGetProperty("usage", out var used) && used.ValueKind == JsonValueKind.Object)
+                                frameObserved?.Invoke("usage=" + ClaudeUsage(used));
                             outcome = Text(frame, "subtype") == "success" && frame.GetProperty("is_error").ValueKind == JsonValueKind.False
                                 ? RunOutcome.Completed : confirmedQuota ? RunOutcome.ConfirmedQuota
                                 : interrupted ? RunOutcome.Interrupted : failure;
@@ -204,6 +254,9 @@ public sealed class ClaudeCodeAdapter(
             }
             finally
             {
+                // A call the turn ended before answering (interrupt, failure) still shows, with its input only.
+                foreach (var unanswered in toolUses.Values)
+                    Activity?.Invoke("tool", ClaudeToolStep.Describe(unanswered, null, null));
                 _active = false;
                 await _send.WaitAsync();
                 try
@@ -214,7 +267,9 @@ public sealed class ClaudeCodeAdapter(
                 finally { _send.Release(); }
                 pipes.Dispose();
                 turnEnded(run.Id, outcome);
-                try { await drain; } catch (IOException) { } catch (ObjectDisposedException) { }
+                // A child process can inherit stderr and keep it open; the Job Object check after the turn ends any leftover.
+                try { await drain.WaitAsync(TimeSpan.FromSeconds(2)); }
+                catch (Exception error) when (error is IOException or ObjectDisposedException or TimeoutException) { }
             }
         }
     }
@@ -248,6 +303,14 @@ public sealed class ClaudeCodeAdapter(
             return true;
         }
         finally { send.Release(); }
+    }
+
+    /// <summary>Tokens of one Claude turn from its result frame, e.g. "12,340 input (11,900 cached), 512 output tokens this turn".</summary>
+    internal static string ClaudeUsage(JsonElement usage)
+    {
+        long Count(string key) => usage.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt64() : 0;
+        var cached = Count("cache_read_input_tokens") + Count("cache_creation_input_tokens");
+        return $"{Count("input_tokens") + cached:N0} input ({cached:N0} cached), {Count("output_tokens"):N0} output tokens this turn";
     }
 
     private static string? Text(JsonElement element, string property) =>

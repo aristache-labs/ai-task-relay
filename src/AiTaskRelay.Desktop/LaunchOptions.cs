@@ -11,10 +11,10 @@ public sealed record LaunchOptions(bool NoSave, bool Stress, string? HistoryDire
         var chatAt = args.ToList().IndexOf(LiveChatFlag);
         if (chatAt >= 0)
         {
-            // Live chat keeps history in memory and stands alone; a repository folder is required.
+            // Live chat keeps history in memory and stands alone; it needs one folder.
             var repository = chatAt + 1 < args.Count ? args[chatAt + 1] : null;
             if (args.Count != 2 || string.IsNullOrWhiteSpace(repository) || repository.StartsWith("--", StringComparison.Ordinal))
-                return new(true, false, null, $"{LiveChatFlag} needs only a Git repository folder, for example {LiveChatFlag} C:\\code\\my-repo.");
+                return new(true, false, null, $"{LiveChatFlag} needs only a folder (a Git repository or a plain folder), for example {LiveChatFlag} C:\\code\\my-project.");
             return Directory.Exists(repository)
                 ? new(true, false, null, null, LiveChatRepository: Path.GetFullPath(repository))
                 : new(true, false, null, $"{LiveChatFlag}: folder not found: {repository}");

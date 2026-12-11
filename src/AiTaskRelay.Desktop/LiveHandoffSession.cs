@@ -15,6 +15,8 @@ internal interface IRelaySession : IDisposable
     void AddMessage(TaskMessage message);
     HandoffPreview? Preview();
     void Cancel(Guid id);
+    /// <summary>What the next preview shares; the window's handoff checkboxes set it.</summary>
+    HandoffShare Share { get; set; }
 }
 
 internal enum LivePhase
@@ -91,6 +93,9 @@ internal sealed class LiveHandoffSession : IRelaySession
     internal bool IsOver => Snapshot.Phase is LivePhase.Passed or LivePhase.Stopped or LivePhase.Canceled;
 
     public HandoffPreview? Preview() => CanSwitch ? _relay.Preview(AgentKind.Claude) : null;
+
+    // The diagnostic sends the exact reviewed payload; its checkboxes are hidden and this stays the default.
+    public HandoffShare Share { get => _relay.Share; set => _relay.Share = value; }
 
     public void Cancel(Guid id)
     {

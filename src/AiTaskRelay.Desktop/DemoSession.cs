@@ -93,6 +93,8 @@ internal sealed class DemoSession : IRelaySession
         }
     }
 
+    public HandoffShare Share { get => _relay.Share; set => _relay.Share = value; }
+
     public HandoffPreview? Preview()
     {
         lock (_selectionGate)

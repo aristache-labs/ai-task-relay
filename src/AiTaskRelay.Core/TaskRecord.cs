@@ -18,7 +18,10 @@ public enum CheckStatus
 }
 
 public sealed record TaskCheck(string Name, CheckStatus Status);
-public sealed record TaskMessage(string Author, string Text, bool IsUser = false);
+public sealed record TaskMessage(string Author, string Text, bool IsUser = false)
+{
+    public bool HasOrderedParts { get; init; }
+}
 
 public sealed record TaskRecord(string Request)
 {
@@ -33,6 +36,8 @@ public sealed record TaskRecord(string Request)
     public ImmutableArray<TaskCheck> Checks { get; init; } = [];
     public ImmutableArray<TaskMessage> Messages { get; init; } = [];
     public string? FixtureDirectory { get; init; }
+    /// <summary>Each agent's provider session id (Codex thread, Claude session), so a saved chat can resume it.</summary>
+    public ImmutableDictionary<AgentKind, string> ProviderSessions { get; init; } = ImmutableDictionary<AgentKind, string>.Empty;
 
     internal TaskRecord InterruptChecks() => this with
     {

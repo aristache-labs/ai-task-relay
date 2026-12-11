@@ -26,17 +26,25 @@ public sealed partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    /// <summary>Opens Live chat on a new linked worktree. No provider runs until the operator sends a message.</summary>
+    /// <summary>Opens Live chat on a new linked worktree, or in place on a plain folder. No provider runs until the operator sends a message.</summary>
     private static DemoWindow LiveChat(string repository)
     {
         try
         {
-            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiTaskRelay", "worktrees");
-            return new DemoWindow(new RealLiveChatBackend(), GitWorktree.CreateLinked(repository, root));
+            var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiTaskRelay");
+            var chats = Path.Combine(data, "chats");
+            // The project's saved chat reopens in its own worktree. Otherwise a Git repository gets a new linked worktree and a plain
+            // folder is edited in place, tracked by Relay's private history.
+            if (ChatHistory.Open(chats, repository) is var (history, saved))
+                return new DemoWindow(new RealLiveChatBackend(), saved, DemoWindow.LastAgent(), history, chats);
+            var worktree = GitWorktree.IsRepository(repository)
+                ? GitWorktree.CreateLinked(repository, Path.Combine(data, "worktrees"))
+                : GitWorktree.OpenPlainFolder(repository, Path.Combine(data, "folder-history"));
+            return new DemoWindow(new RealLiveChatBackend(), worktree, DemoWindow.LastAgent(), ChatHistory.Start(chats, repository, worktree), chats);
         }
         catch (IOException error)
         {
-            return new DemoWindow($"Live chat could not create a worktree: {error.Message}");
+            return new DemoWindow($"Live chat could not open {repository}: {error.Message}");
         }
     }
 }

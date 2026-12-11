@@ -28,7 +28,7 @@ internal static class ChatSmoke
         (request.Review || request.Action is "Write" or "Edit" or "Change files") && request.Detail.Contains(EditFile, StringComparison.OrdinalIgnoreCase)
         || request.Action == "Change files" && !request.Detail.Contains("command", StringComparison.OrdinalIgnoreCase);
 
-    internal static async Task<int> RunAsync(AgentKind kind, string model, string effort, string? executable = null, bool resume = false, bool edit = false, bool revert = false)
+    internal static async Task<int> RunAsync(AgentKind kind, string model, string effort, string? executable = null, bool resume = false, bool edit = false, bool revert = false, PermissionMode mode = PermissionMode.Ask)
     {
         var backend = new RealLiveChatBackend();
         if (executable is not null)
@@ -41,16 +41,23 @@ internal static class ChatSmoke
             return Fail($"{kind} did not list {model} / {effort}. Listed: {string.Join(", ", status.Models.Select(m => $"{m.Id} [{string.Join(",", m.Efforts)}]"))}");
 
         var repo = Directory.CreateTempSubdirectory("relay-chat-smoke-");
-        var git = new GitWorktree(repo.FullName);
-        git.Run("init", "-q", "-b", "main");
         File.WriteAllText(Path.Combine(repo.FullName, "README.md"), "Relay chat smoke fixture.\n");
-        git.Run("add", "README.md");
-        git.Run("-c", "user.name=relay", "-c", "user.email=relay@example.invalid", "commit", "-q", "-m", "fixture");
-        var settings = new RequestedSettings(model, effort);
+        // RELAY_SMOKE_PLAIN=1 uses a plain folder (no .git), tracked by Relay's private history the way Live chat opens one.
+        var plain = Environment.GetEnvironmentVariable("RELAY_SMOKE_PLAIN") == "1";
+        var git = plain ? GitWorktree.OpenPlainFolder(repo.FullName, Path.Combine(Path.GetTempPath(), "relay-smoke-history")) : new GitWorktree(repo.FullName);
+        if (!plain)
+        {
+            git.Run("init", "-q", "-b", "main");
+            git.Run("add", "README.md");
+            git.Run("-c", "user.name=relay", "-c", "user.email=relay@example.invalid", "commit", "-q", "-m", "fixture");
+        }
+        Console.WriteLine(plain ? $"Folder: plain, no .git ({!Directory.Exists(Path.Combine(repo.FullName, ".git"))})" : "Folder: Git repository");
+        var settings = new RequestedSettings(model, effort, mode);
+        Console.WriteLine($"Permission mode: {PermissionModes.Label(kind, mode)}");
 
         if (edit)
         {
-            var turn = await TurnAsync(backend, kind, settings, null, repo.FullName,
+            var turn = await TurnAsync(backend, kind, settings, null, git,
                 $"Create a new file named {EditFile} in the current directory containing exactly the text {EditText} and nothing else. " +
                 "Do not run shell commands and do not change any other file. Then reply with exactly: DONE", revert ? "" : "DONE",
                 revert ? request => !request.Review && ApproveEditOnly(request) : ApproveEditOnly);
@@ -66,16 +73,16 @@ internal static class ChatSmoke
 
         if (!resume)
         {
-            var only = await TurnAsync(backend, kind, settings, null, repo.FullName, Prompt, "RELAY-CHAT-OK");
+            var only = await TurnAsync(backend, kind, settings, null, git, Prompt, "RELAY-CHAT-OK");
             return Clean(git) && only.Ok ? 0 : 1;
         }
 
         var code = "RELAY-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-        var first = await TurnAsync(backend, kind, settings, null, repo.FullName,
+        var first = await TurnAsync(backend, kind, settings, null, git,
             $"This is a memory check from AI Task Relay. Do not run commands, use tools, or edit files. Remember this code: {code}. Reply with exactly: STORED", "STORED");
         if (!first.Ok || first.Session is null)
             return Fail("The first turn did not finish with a provider session; no resume was attempted.");
-        var second = await TurnAsync(backend, kind, settings, first.Session, repo.FullName,
+        var second = await TurnAsync(backend, kind, settings, first.Session, git,
             "Do not run commands, use tools, or edit files. Reply with exactly the code I asked you to remember earlier in this conversation, and nothing else.", code);
         Console.WriteLine($"\nResume: second turn {(second.Session == first.Session ? "kept" : "reported a different")} provider session; " +
             $"it {(second.Reply.Contains(code, StringComparison.Ordinal) ? "repeated" : "did NOT repeat")} the code only the first turn saw.");
@@ -83,8 +90,9 @@ internal static class ChatSmoke
     }
 
     private static async Task<Turn> TurnAsync(RealLiveChatBackend backend, AgentKind kind, RequestedSettings settings, string? resume,
-        string worktree, string prompt, string expected, Func<ChatApproval, bool>? approve = null)
+        GitWorktree tracked, string prompt, string expected, Func<ChatApproval, bool>? approve = null)
     {
+        var worktree = tracked.Path;
         using var lease = new WindowsWriterLease(worktree);
         var runId = Guid.NewGuid();
         if (!lease.TryAcquire(runId))
@@ -100,7 +108,7 @@ internal static class ChatSmoke
                 Console.WriteLine($"Approval request {(yes ? "APPROVED" : "denied")}: {request.Action}: {request.Detail}");
                 return Task.FromResult(yes);
             },
-            note => Console.WriteLine("Note: " + note), worktree);
+            note => Console.WriteLine("Note: " + note), tracked);
 
         LiveChatAgent agent;
         try { agent = backend.CreateAgent(kind, settings, resume, context); }
@@ -136,6 +144,7 @@ internal static class ChatSmoke
         Console.WriteLine($"Outcome: {(finished ? ended.Task.Result.ToString() : "timed out, interrupted")}");
         Console.WriteLine($"Reply: {text}");
         Console.WriteLine($"Reported model: {LiveDiagnostics.Sanitize(agent.ReportedModel() ?? "") ?? "not reported"}; effective effort: not reported by the provider");
+        Console.WriteLine($"Usage: {agent.Usage?.Invoke() ?? "not reported"}");
         Console.WriteLine($"Provider session: {(session is { Length: > 0 } ? "recorded" : "none")}; approvals approved: {approved}, denied: {denied}; Windows job empty: {empty}");
         return new(finished && ended.Task.Result == RunOutcome.Completed && empty && text.Contains(expected, StringComparison.Ordinal), text, session);
     }
