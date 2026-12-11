@@ -37,6 +37,7 @@ public sealed partial class DemoWindow
         _ = OpenSetupIfNeeded();
         HistoryStatus.Text = "●  In memory · nothing saved";
         var (backend, worktree, first) = (_chatBackend!, _chatWorktree!, _chatFirst);
+        WorkspaceLabel.Text = worktree.PrivateGitDirectory is null ? "linked worktree" : "folder · edited in place";
         var session = await Task.Run(() => new LiveChatSession(backend, worktree, first));
         _session = session;
         foreach (var kind in new[] { AgentKind.Codex, AgentKind.Claude })
@@ -272,7 +273,9 @@ public sealed partial class DemoWindow
 
     private void ShowChatSettings(LiveChatSession chat)
     {
-        SettingsGeneral.Text = $"Mode: Live · linked worktree\nWorktree: {chat.WorktreePath}\nHistory: kept in memory only";
+        SettingsGeneral.Text = chat.PlainFolder
+            ? $"Mode: Live · plain folder, edited in place\nFolder: {chat.WorktreePath}\nChanges are tracked in Relay's own history (outside the folder); nothing is added to it.\nHistory: kept in memory only"
+            : $"Mode: Live · linked worktree\nWorktree: {chat.WorktreePath}\nHistory: kept in memory only";
         SettingsAgents.Text = "One agent works on a task at a time. You switch manually from the composer. " +
             "The picker offers only models the provider listed, up to the maximum effort set here.";
         ChatAgentSettings.IsVisible = true;

@@ -86,7 +86,7 @@
           </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="11" VerticalAlignment="Center">
             <TextBlock Text="Continue the fixture" FontSize="15" FontWeight="SemiBold" />
-            <TextBlock Text="linked worktree" Classes="muted" FontFamily="Consolas" VerticalAlignment="Center" />
+            <TextBlock x:Name="WorkspaceLabel" Text="linked worktree" Classes="muted" FontFamily="Consolas" VerticalAlignment="Center" />
           </StackPanel>
         </DockPanel>
       </Border>

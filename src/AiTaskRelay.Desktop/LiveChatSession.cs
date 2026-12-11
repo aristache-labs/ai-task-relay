@@ -68,6 +68,7 @@ internal sealed class LiveChatSession : IRelaySession
     public IReadOnlyList<string> Changes => _worktree.Snapshot().Changes;
     public bool WriterHeld => _lease.IsHeld;
     internal string WorktreePath => _worktree.Path;
+    internal bool PlainFolder => _worktree.PrivateGitDirectory is not null;
 
     public void AddMessage(TaskMessage message)
     {
@@ -343,7 +344,7 @@ internal sealed class LiveChatSession : IRelaySession
             delta => { lock (_gate) { reply.Append(delta); _version++; } },
             (run, outcome) => _relay?.ObserveTurnEnd(run, outcome),
             AskAsync,
-            note => AddMessage(new TaskMessage("Relay", note)), _worktree.Path));
+            note => AddMessage(new TaskMessage("Relay", note)), _worktree));
     }
 
     private bool Begin(LiveChatAgent agent, string status)

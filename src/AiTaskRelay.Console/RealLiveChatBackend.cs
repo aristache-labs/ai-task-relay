@@ -80,7 +80,7 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
             })
         {
             ReviewChange = settings.Mode == PermissionMode.Ask && context.Worktree is { } worktree
-                ? new CodexEditReview(new GitWorktree(worktree), context.Approve).ReviewAsync
+                ? new CodexEditReview(worktree, context.Approve).ReviewAsync
                 : null,
         };
         return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.ThreadId, () => adapter.ReportedModel);
