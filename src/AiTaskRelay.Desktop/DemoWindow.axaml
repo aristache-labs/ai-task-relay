@@ -162,10 +162,6 @@
       <Setter Property="Background" Value="#22272C" />
       <Setter Property="BorderBrush" Value="#3A4048" />
     </Style>
-    <Style Selector="TextBox.terminalLine /template/ Border#PART_BorderElement, TextBox.terminalLine:focus /template/ Border#PART_BorderElement, TextBox.terminalLine:pointerover /template/ Border#PART_BorderElement">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-    </Style>
     <Style Selector="TextBox.composer:focus /template/ Border#PART_BorderElement">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -917,28 +913,14 @@
               <Border DockPanel.Dock="Top" BorderBrush="#22272C" BorderThickness="0,1,0,1" Padding="16,4,8,4">
                 <DockPanel>
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
-                    <Button x:Name="StopTerminalButton" Classes="tool" Content="■" FontSize="11" Click="StopTerminal" IsEnabled="False"
-                            AutomationProperties.Name="Stop the running command" ToolTip.Tip="Stop" />
-                    <Button Classes="tool" Content="⌫" FontSize="13" Click="ClearTerminal" AutomationProperties.Name="Clear terminal" ToolTip.Tip="Clear" />
+                    <Button x:Name="StopTerminalButton" Classes="tool" Content="■" FontSize="11" Click="StopTerminal"
+                            AutomationProperties.Name="Stop the running command" ToolTip.Tip="Stop (Ctrl+C)" />
                     <Button Classes="tool" Content="×" FontSize="17" Click="ToggleTerminal" AutomationProperties.Name="Close terminal" ToolTip.Tip="Close panel" />
                   </StackPanel>
                   <TextBlock Text="Terminal" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </DockPanel>
               </Border>
-              <!-- One terminal surface: the output, then the prompt and the line you type, like a console. -->
-              <ScrollViewer x:Name="TerminalScroll" HorizontalScrollBarVisibility="Disabled" Background="#0F1214">
-                <StackPanel Margin="14,10" Background="Transparent" PointerReleased="FocusTerminal">
-                  <SelectableTextBlock x:Name="TerminalOutput" FontFamily="Consolas" FontSize="12.5" LineHeight="18" TextWrapping="Wrap"
-                                       Foreground="#C9CED4" Background="Transparent" />
-                  <DockPanel>
-                    <TextBlock x:Name="TerminalPrompt" DockPanel.Dock="Left" FontFamily="Consolas" FontSize="12.5" Foreground="#C9CED4"
-                               VerticalAlignment="Top" Margin="0,0,6,0" />
-                    <TextBox x:Name="TerminalInput" Classes="terminalLine" FontFamily="Consolas" FontSize="12.5" Foreground="#E3E7EB"
-                             Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0" TextWrapping="Wrap"
-                             CaretBrush="#E3E7EB" AutomationProperties.Name="Terminal command line" />
-                  </DockPanel>
-                </StackPanel>
-              </ScrollViewer>
+              <local:TerminalView x:Name="TerminalScreen" AutomationProperties.Name="Terminal" />
             </DockPanel>
           </Border>
         </Grid>
@@ -969,9 +951,20 @@
             </Style>
           </TabControl.Styles>
           <TabItem Header="General">
-            <Border Classes="card" Margin="32,18" MaxWidth="680" HorizontalAlignment="Left" VerticalAlignment="Top">
-              <TextBlock x:Name="SettingsGeneral" TextWrapping="Wrap" LineHeight="20" />
-            </Border>
+            <StackPanel Spacing="10" Margin="32,18" MaxWidth="680" HorizontalAlignment="Left" VerticalAlignment="Top">
+              <Border Classes="card">
+                <TextBlock x:Name="SettingsGeneral" TextWrapping="Wrap" LineHeight="20" />
+              </Border>
+              <Border Classes="card">
+                <DockPanel>
+                  <ComboBox x:Name="TerminalShellPicker" DockPanel.Dock="Right" MinWidth="200" AutomationProperties.Name="Terminal shell" />
+                  <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="Terminal shell" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" Text="Shells found on this computer. Applies to terminals opened after the change." TextWrapping="Wrap" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
           </TabItem>
           <TabItem Header="Agents">
             <ScrollViewer HorizontalScrollBarVisibility="Disabled">

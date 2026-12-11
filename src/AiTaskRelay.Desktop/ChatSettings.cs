@@ -12,7 +12,7 @@ internal sealed record SavedAgent(string? Model, string? Effort, PermissionMode 
 /// </summary>
 internal sealed record ChatSettings(int View, bool ShowTurnStats, bool[] Share, Dictionary<AgentKind, SavedAgent> Agents, bool AutoSwitch = false,
     double FiveHourReserve = 5, double WeeklyReserve = 3, int UsageView = 0,
-    Dictionary<AgentKind, UsageReserve>? Reserves = null)
+    Dictionary<AgentKind, UsageReserve>? Reserves = null, string? Shell = null)
 {
     internal static readonly string DefaultPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiTaskRelay", "settings.json");

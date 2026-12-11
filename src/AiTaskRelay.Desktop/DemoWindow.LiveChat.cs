@@ -713,6 +713,7 @@ public sealed partial class DemoWindow
     private void RestoreSettings(ChatSettings settings, LiveChatSession chat)
     {
         settings.Apply(chat);
+        RestoreShell(settings.Shell);
         if (settings.View >= 0 && settings.View < TranscriptViews.Length)
             ViewSelector.SelectedIndex = settings.View;
         ShowTurnStats.IsChecked = settings.ShowTurnStats;
@@ -732,7 +733,8 @@ public sealed partial class DemoWindow
             new() { [AgentKind.Codex] = ChatSettings.Capture(chat, AgentKind.Codex), [AgentKind.Claude] = ChatSettings.Capture(chat, AgentKind.Claude) },
             AutoSwitchOnQuota.IsChecked == true, 5, 3,
             Math.Max(0, UsageViewSetting.SelectedIndex),
-            new() { [AgentKind.Codex] = chat.Reserve(AgentKind.Codex), [AgentKind.Claude] = chat.Reserve(AgentKind.Claude) })
+            new() { [AgentKind.Codex] = chat.Reserve(AgentKind.Codex), [AgentKind.Claude] = chat.Reserve(AgentKind.Claude) },
+            _shell?.Path)
             .Save(ChatSettings.DefaultPath);
     }
 

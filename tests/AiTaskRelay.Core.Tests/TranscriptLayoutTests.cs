@@ -111,26 +111,30 @@ public sealed class TranscriptLayoutTests
     }
 
     [AvaloniaFact]
-    public async Task TheTerminalRunsTypedCommandsAndKeepsTheFolderAcrossThem()
+    public async Task TheTerminalIsARealShellThatKeepsStateAcrossCommands()
     {
         var window = new DemoWindow(noSave: true) { Width = 1400, Height = 800 };
         window.Show();
         try
         {
             Click(Get<Button>(window, "TerminalToggle"));
-            var input = Get<TextBox>(window, "TerminalInput");
-            var output = Get<SelectableTextBlock>(window, "TerminalOutput");
-            void Type(string command)
-            {
-                input.Text = command;
-                input.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter, Route = Avalonia.Interactivity.RoutingStrategies.Tunnel });
-            }
-            Type("cd $env:SystemRoot");
-            await Until(() => Get<TextBlock>(window, "TerminalPrompt").Text?.Contains(Environment.GetEnvironmentVariable("SystemRoot")!, StringComparison.OrdinalIgnoreCase) == true);
-            Type("Write-Output relay-terminal-ok");
-            await Until(() => output.Text?.Contains("\nrelay-terminal-ok") == true);
+            var screen = Get<TerminalView>(window, "TerminalScreen");
             Assert.True(Get<Grid>(window, "SidePanels").IsVisible);
             Assert.False(Get<Border>(window, "ChangesPanel").IsVisible);
+            // One long-running shell: a variable set by one command is still there for the next, which a process per command loses.
+            screen.Type("$relay = 6 * 7\r");
+            screen.Type("cd $env:SystemRoot\r");
+            screen.Type("Write-Output \"relay-$relay-$(Get-Location)\"\r");
+            await Until(() => screen.ScreenText.Contains($"relay-42-{Environment.GetEnvironmentVariable("SystemRoot")}", StringComparison.OrdinalIgnoreCase));
+            // Ctrl+C reaches the shell as an interrupt: a long sleep stops and the prompt takes the next command.
+            screen.Type("Start-Sleep 60\r");
+            await Until(() => screen.ScreenText.Contains("Start-Sleep 60", StringComparison.Ordinal));
+            await Task.Delay(1500); // let the prompt hand the line to PowerShell, as a person pressing Ctrl+C later would
+            screen.Type("\x03");
+            await Until(() => screen.ScreenText.Contains("Start-Sleep 60\nPS ", StringComparison.Ordinal)); // a new prompt
+            screen.Type("'after' + '-interrupt'\r");
+            await Until(() => screen.ScreenText.Contains("\nafter-interrupt\n", StringComparison.Ordinal));
+            Assert.Contains("\nPS windows> ", screen.ScreenText, StringComparison.OrdinalIgnoreCase); // the prompt shows only the folder's name
         }
         finally { window.Close(); }
     }
