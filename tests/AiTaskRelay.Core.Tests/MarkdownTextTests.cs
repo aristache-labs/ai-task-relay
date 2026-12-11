@@ -8,7 +8,7 @@ public sealed class MarkdownTextTests
     [Fact]
     public void BoldCodeAndHeadingsBecomeStyledPartsAndTheRestStaysPlain()
     {
-        var parts = MarkdownText.Parse("## Test results\n- **updater_check** fails in `src-tauri`, 2 * 3 stays");
+        var parts = MarkdownText.Parse("## Test results\n- **updater_check** fails in `src-tauri`, 2 * 3 stays").Select(part => (part.Text, part.Bold, part.Code)).ToList();
 
         Assert.Equal(("Test results", true, false), parts[0]);
         Assert.Equal(("\n", false, false), parts[1]);
@@ -26,5 +26,18 @@ public sealed class MarkdownTextTests
         Assert.False(runs[0].IsSet(Avalonia.Controls.Documents.TextElement.ForegroundProperty));
         Assert.True(runs[1].IsSet(Avalonia.Controls.Documents.TextElement.ForegroundProperty));
         Assert.False(runs[2].IsSet(Avalonia.Controls.Documents.TextElement.ForegroundProperty));
+    }
+
+    [Fact]
+    public void TablesBecomeAlignedRowsWithABoldHeader()
+    {
+        var parts = MarkdownText.Parse("Results:\n| Test | Result |\n| :--- | :--- |\n| `no_mocks` | Pass |\n| updater_check | **Fail** |\nDone.");
+
+        var table = parts.Where(part => part.Table).ToList();
+        Assert.Equal(("Test          │ Result", true), (table[0].Text, table[0].Bold));
+        Assert.Equal(
+            "Test          │ Result\n──────────────┼───────\nno_mocks      │ Pass\nupdater_check │ Fail",
+            string.Concat(table.Select(part => part.Text)));
+        Assert.Equal("Done.", parts[^1].Text);
     }
 }

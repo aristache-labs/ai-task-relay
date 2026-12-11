@@ -22,22 +22,34 @@ internal static class Handoff
             text.AppendLine().AppendLine("The previous agent's last turn was stopped by the user. Do not resume that turn's work unless asked.");
         text.AppendLine().AppendLine(latest is not null && latest != task.Request ? "Original request (background)" : "Original request")
             .AppendLine(Clip(task.Request, 2_500));
+        // What the previous agent found, so the receiver continues from it instead of redoing the work. Its conclusion is at the end.
+        var reply = task.Messages.LastOrDefault(message => !message.IsUser && message.Author is "Codex" or "Claude");
+        if (reply is not null)
+            text.AppendLine().AppendLine($"{reply.Author}'s last reply (findings so far; build on it, do not redo it)").AppendLine(ClipStart(reply.Text, 5_000));
         AddItems("Latest corrections", task.Corrections.TakeLast(4), 450);
         AddItems("Relevant decisions", task.Decisions.TakeLast(4), 350);
         AddItems("Changed paths (Git status)", snapshot.Changes.Take(20).Select(path => JsonSerializer.Serialize(path)), 140);
         if (snapshot.Changes.Count > 20)
             text.AppendLine($"- {snapshot.Changes.Count - 20} more paths. Inspect Git for the full list.");
         AddItems("Observed checks", task.Checks.TakeLast(12).Select(check => $"{check.Status}: {check.Name}"), 120);
-        text.AppendLine().AppendLine("Remaining work").AppendLine(Clip(task.RemainingWork, 1_000));
+        if (!string.IsNullOrWhiteSpace(task.RemainingWork))
+            text.AppendLine().AppendLine("Remaining work").AppendLine(Clip(task.RemainingWork, 1_000));
         return text.ToString();
 
+        // An empty section is left out rather than shown as a bare heading.
         void AddItems(string heading, IEnumerable<string> items, int limit)
         {
+            var list = items.ToList();
+            if (list.Count == 0)
+                return;
             text.AppendLine().AppendLine(heading);
-            foreach (var item in items)
+            foreach (var item in list)
                 text.Append("- ").AppendLine(Clip(item, limit));
         }
     }
+
+    private static string ClipStart(string value, int limit) =>
+        value.Length <= limit ? value : "…" + value[^(limit - 1)..];
 
     private static string Clip(string value, int limit) =>
         value.Length <= limit ? value : value[..(limit - 1)] + "…";

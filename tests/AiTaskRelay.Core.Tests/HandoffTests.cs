@@ -126,4 +126,31 @@ public sealed class HandoffTests
         Assert.Contains("Original request (background)", text);
         Assert.Contains("stopped by the user", text);
     }
+
+    [Fact]
+    public void HandoffCarriesThePreviousAgentsLastReplyAndLeavesOutEmptySections()
+    {
+        using var fixture = new FixtureScenario();
+        var writer = new SimulatedWriterLease();
+        var relay = new TaskCoordinator(fixture.Worktree, writer, new MemoryTaskStore(), new TaskRecord("Check the project"));
+        var codex = new FakeAgentAdapter(AgentKind.Codex);
+        relay.AppendMessage(new TaskMessage("You", "Check the project", IsUser: true));
+        Assert.True(relay.Start(codex));
+        var run = codex.Runs[^1];
+        relay.AppendMessage(new TaskMessage("Codex", "Early note."));
+        relay.AppendMessage(new TaskMessage("Codex", "Findings: the lib tests crash with 0xc0000139."));
+        relay.AppendMessage(new TaskMessage("Relay", "Codex usage: 10 tokens."));
+        relay.ObserveTurnEnd(run.Id, RunOutcome.Completed);
+        writer.ConfirmExit(run.Id);
+        Assert.True(relay.ObserveWriterExit());
+
+        var text = Assert.IsType<HandoffPreview>(relay.Preview(AgentKind.Claude)).Text;
+
+        Assert.Contains("Codex's last reply (findings so far; build on it, do not redo it)", text);
+        Assert.Contains("Findings: the lib tests crash with 0xc0000139.", text);
+        Assert.DoesNotContain("Early note.", text);
+        Assert.DoesNotContain("Codex usage", text);
+        Assert.DoesNotContain("Latest corrections", text);
+        Assert.DoesNotContain("Relevant decisions", text);
+    }
 }
