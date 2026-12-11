@@ -76,11 +76,31 @@ public partial class DemoWindow
             chat.AutoSwitch = AutoSwitchOnQuota.IsChecked == true;
     }
 
-    private UsageReserve SelectedReserve() => new((double)(FiveHourReserve.Value ?? 5), (double)(WeeklyReserve.Value ?? 3));
+    private UsageReserve SelectedReserve(AgentKind kind) => kind == AgentKind.Codex
+        ? new((double)(CodexFiveHourReserve.Value ?? 5), (double)(CodexWeeklyReserve.Value ?? 3))
+        : new((double)(ClaudeFiveHourReserve.Value ?? 5), (double)(ClaudeWeeklyReserve.Value ?? 3));
+
+    private void ApplyReserves(LiveChatSession chat)
+    {
+        chat.SetReserve(AgentKind.Codex, SelectedReserve(AgentKind.Codex));
+        chat.SetReserve(AgentKind.Claude, SelectedReserve(AgentKind.Claude));
+    }
+
+    private void ShowReserves(ChatSettings settings)
+    {
+        foreach (var kind in new[] { AgentKind.Codex, AgentKind.Claude })
+        {
+            // Older settings files have one reserve for both agents.
+            var reserve = settings.Reserves?.GetValueOrDefault(kind) ?? new UsageReserve(settings.FiveHourReserve, settings.WeeklyReserve);
+            var (fiveHour, weekly) = kind == AgentKind.Codex ? (CodexFiveHourReserve, CodexWeeklyReserve) : (ClaudeFiveHourReserve, ClaudeWeeklyReserve);
+            fiveHour.Value = (decimal)reserve.FiveHour;
+            weekly.Value = (decimal)reserve.Weekly;
+        }
+    }
 
     private void ReserveChanged(object? sender, NumericUpDownValueChangedEventArgs args)
     {
         if (Chat is { } chat)
-            chat.Reserve = SelectedReserve();
+            ApplyReserves(chat);
     }
 }

@@ -365,14 +365,26 @@ internal sealed class LiveChatSession : IRelaySession
     }
 
     /// <summary>How much each plan window must keep in reserve before another turn starts.</summary>
-    public UsageReserve Reserve { get; set; } = new();
+    public UsageReserve Reserve(AgentKind kind)
+    {
+        lock (_gate)
+            return _reserves.TryGetValue(kind, out var reserve) ? reserve : new();
+    }
+
+    public void SetReserve(AgentKind kind, UsageReserve reserve)
+    {
+        lock (_gate)
+            _reserves[kind] = reserve;
+    }
+
+    private readonly Dictionary<AgentKind, UsageReserve> _reserves = [];
 
     /// <summary>Why this agent should not start another turn on its plan usage, or null when it can (or nothing was reported yet).</summary>
     public string? LowUsage(AgentKind kind)
     {
         lock (_gate)
             return Usage(kind) is { Count: > 0 } windows
-                ? UsagePolicy.Low(kind, windows, weekly => _turnCosts.TryGetValue((kind, weekly), out var costs) ? costs : [], Reserve, DateTimeOffset.UtcNow)
+                ? UsagePolicy.Low(kind, windows, weekly => _turnCosts.TryGetValue((kind, weekly), out var costs) ? costs : [], Reserve(kind), DateTimeOffset.UtcNow)
                 : null;
     }
 
@@ -472,6 +484,23 @@ internal sealed class LiveChatSession : IRelaySession
             _active = preview.Receiver;
             _relay.AppendMessage(new TaskMessage("Relay", $"{from} → {preview.Receiver} · {label} · {settings.Model} / {settings.Effort}"));
             return Begin(agent, $"{preview.Receiver} is working · {settings.Model} / {settings.Effort}");
+        }
+    }
+
+    /// <summary>Sends the operator's edited text instead of the reviewed one. Empty or too long text sends nothing.</summary>
+    internal bool ConfirmEdited(HandoffPreview preview, string text)
+    {
+        lock (_gate)
+        {
+            HandoffPreview? revised;
+            try { revised = _relay?.RevisePreview(preview.Id, text); }
+            catch (ArgumentException) { revised = null; }
+            if (revised is null)
+            {
+                _relay?.Cancel(preview.Id);
+                return false;
+            }
+            return Confirm(revised, "confirmed handoff · edited");
         }
     }
 

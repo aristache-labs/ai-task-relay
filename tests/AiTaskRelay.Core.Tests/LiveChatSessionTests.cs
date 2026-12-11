@@ -386,4 +386,26 @@ public sealed class LiveChatSessionTests
         }
         finally { Close(opened); }
     }
+
+    [Fact]
+    public async Task EachAgentUsesItsOwnReserve()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            backend.Limits = _ => [new(false, 20, null)];
+            Assert.True(session.Send("work"));
+            backend.Agents[0].Finish();
+            await Until(() => !session.Snapshot.Busy);
+            session.SetReserve(AgentKind.Codex, new(85, 3));
+            Assert.Contains("80% left", session.LowUsage(AgentKind.Codex));
+            session.SetReserve(AgentKind.Codex, new(75, 3));
+            session.SetReserve(AgentKind.Claude, new(85, 3));
+            Assert.Null(session.LowUsage(AgentKind.Codex));
+        }
+        finally { Close(opened); }
+    }
 }

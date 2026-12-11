@@ -49,6 +49,7 @@ The current application runs in **Demo mode** with fake agents. Live provider au
 - [Local setup](#local-setup)
 - [Commands](#commands)
 - [Install](#install)
+- [Supported provider modes and limitations](#supported-provider-modes-and-limitations)
 - [Quick start](#quick-start)
 - [Uninstall](#uninstall)
 - [Privacy](#privacy)
@@ -189,6 +190,7 @@ Manual changesets are optional and are separate from this automatic workflow.
 | dotnet test .\AiTaskRelay.slnx | Run the full offline suite |
 | dotnet test .\AiTaskRelay.slnx --filter FullyQualifiedName~DesktopDemoTests | Run focused headless desktop tests |
 | dotnet run --project .\src\AiTaskRelay.Desktop\AiTaskRelay.Desktop.csproj | Run the desktop demo |
+| npm run publish:win-x64 | Publish a self-contained Windows x64 build to artifacts\publish\win-x64 |
 | dotnet run --project .\src\AiTaskRelay.Console\AiTaskRelay.Console.csproj -- codex-to-claude | Exercise the fake Codex-to-Claude handoff |
 | dotnet run --project .\src\AiTaskRelay.Console\AiTaskRelay.Console.csproj -- claude-to-codex | Exercise the reverse fake handoff |
 | npm ci | Restore release tooling from the lockfile |
@@ -207,7 +209,26 @@ See the [Changesets getting-started guide](https://changesets.dev/guide/getting-
 
 ## Install
 
-Build and run the demo from source using [Local setup](#local-setup). Installer and packaged Windows distribution work is deferred.
+Build and run the demo from source using [Local setup](#local-setup), or publish a self-contained Windows x64 build (no .NET runtime needed on the target machine):
+
+```powershell
+dotnet publish .\src\AiTaskRelay.Desktop\AiTaskRelay.Desktop.csproj -p:PublishProfile=win-x64
+```
+
+`npm run publish:win-x64` runs the same command. The output lands in `artifacts\publish\win-x64\`; copy that folder anywhere and run `AiTaskRelay.Desktop.exe`. There is no installer, MSIX or auto-update: the publish folder is the package.
+
+---
+
+## Supported provider modes and limitations
+
+- **Codex** runs through its App Server with ChatGPT sign-in.
+- **Claude Code** runs with a claude.ai subscription.
+- **Automatic switching is opt-in.** When enabled, the relay switches agents:
+  - after a confirmed usage limit, following a 10-second countdown you can cancel; or
+  - before sending a message, when the 5-hour or weekly window is at or below its reserve, or has less left than 1.5x a typical recent turn (that estimate is capped at 10%).
+- **Usage is known only after the agent's first turn in a chat.** Codex also reads its usage at startup.
+- **It never switches on rate limits or overload.**
+- **No packaging beyond the publish folder** — no installer, signing or update channel.
 
 ---
 
