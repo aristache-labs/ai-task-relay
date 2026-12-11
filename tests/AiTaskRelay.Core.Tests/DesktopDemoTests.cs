@@ -1,3 +1,4 @@
+using AiTaskRelay.Core;
 using AiTaskRelay.Desktop;
 using AiTaskRelay.Harness;
 using AiTaskRelay.Platform.Windows;
@@ -150,18 +151,24 @@ public sealed class DesktopDemoTests
 
             Click(switchAgent);
             await Until(() => Get<Button>(window, "ConfirmButton").IsEnabled);
+            await SelectAndReview(window, "claude-sonnet-5-5", "xhigh");
+            await Until(() => Get<Button>(window, "ConfirmButton").IsEnabled);
             Click(Get<Button>(window, "ConfirmButton"));
             await Until(() => stop.IsEnabled && approval.IsVisible);
             Assert.Contains("Claude", active.Text);
+            Assert.Equal("Claude · simulated\nclaude-sonnet-5-5 / xhigh", Get<TextBlock>(window, "RailAgent").Text);
             Click(Get<Button>(window, "DisconnectButton"));
             Assert.False(approval.IsVisible);
             Assert.False(switchAgent.IsEnabled);
             await Until(() => switchAgent.IsEnabled);
             Click(switchAgent);
             await Until(() => Get<Button>(window, "ConfirmButton").IsEnabled);
+            await SelectAndReview(window, "gpt-6.1-terra", "medium");
+            await Until(() => Get<Button>(window, "ConfirmButton").IsEnabled);
             Click(Get<Button>(window, "ConfirmButton"));
             await Until(() => stop.IsEnabled);
             Assert.Contains("Codex", active.Text);
+            Assert.Equal("Codex · simulated\ngpt-6.1-terra / medium", Get<TextBlock>(window, "RailAgent").Text);
             Assert.Contains("MM tracked.txt", Get<TextBlock>(window, "FileRows").Text);
             Assert.Contains("?? notes.txt", Get<TextBlock>(window, "FileRows").Text);
             Assert.Contains("Unverified", check.Text);
@@ -173,6 +180,48 @@ public sealed class DesktopDemoTests
             window.Close();
             await Until(() => closed);
         }
+
+        static async Task SelectAndReview(DemoWindow window, string model, string effort)
+        {
+            var selector = Get<ComboBox>(window, "DemoModelSelector");
+            var efforts = Get<ComboBox>(window, "DemoEffortSelector");
+            var confirm = Get<Button>(window, "ConfirmButton");
+            var review = Get<Button>(window, "ReviewDemoSelectionButton");
+            selector.SelectedItem = ((IEnumerable<DemoModelOption>)selector.ItemsSource!).Single(option => option.Id == model);
+            Assert.False(confirm.IsEnabled);
+            Assert.True(review.IsVisible);
+            Click(review);
+            await Until(() => confirm.IsEnabled);
+            efforts.SelectedItem = effort;
+            Assert.Equal(effort, efforts.SelectedItem);
+            Assert.False(confirm.IsEnabled);
+            Assert.Contains("Review the updated handoff", Get<TextBlock>(window, "PreviewNote").Text);
+            Click(review);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ChangingDemoSettingsRevokesTheOriginalApprovalEvenAfterReverting()
+    {
+        using var session = new DemoSession(new MemoryTaskStore(), null);
+        session.EndTurn();
+        session.RequestShutdown();
+        await Until(() => session.ConfirmShutdown());
+
+        var old = session.Preview()!;
+        var initial = session.Selection(AgentKind.Claude);
+        session.Select(AgentKind.Claude, initial with { Effort = "medium" });
+        session.Select(AgentKind.Claude, initial);
+
+        Assert.False(session.Confirm(old));
+        Assert.Equal(AgentKind.Codex, session.ActiveAdapter!.Kind);
+        Assert.False(session.WriterHeld);
+        var fresh = session.Preview()!;
+        Assert.NotEqual(old.Id, fresh.Id);
+        Assert.True(session.Confirm(fresh));
+        Assert.Equal(AgentKind.Claude, session.ActiveAdapter!.Kind);
+        Assert.Equal(initial, session.ActiveAdapter.Requested);
+        Assert.Equal(fresh.Text, Assert.Single(session.ActiveAdapter.Runs).Input);
     }
 
     [AvaloniaFact]

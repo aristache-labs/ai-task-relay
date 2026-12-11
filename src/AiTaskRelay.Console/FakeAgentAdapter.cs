@@ -1,4 +1,5 @@
 using AiTaskRelay.Core;
+using AiTaskRelay.Desktop;
 
 namespace AiTaskRelay.Harness;
 
@@ -8,6 +9,7 @@ public sealed class FakeAgentAdapter(AgentKind kind, bool available = true, Acti
     private readonly List<AgentRun> _runs = [];
     public AgentKind Kind { get; } = kind;
     public IReadOnlyList<AgentRun> Runs => _runs;
+    internal RequestedSettings? Requested { get; init; }
 
     public AgentStart Start(AgentRun run)
     {

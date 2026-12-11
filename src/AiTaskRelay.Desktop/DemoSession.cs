@@ -16,6 +16,10 @@ internal sealed class DemoSession : IRelaySession
     private readonly bool _keepFixture;
     private bool _seedChanges;
     private Guid? _ownedRun;
+    private readonly object _selectionGate = new();
+    private readonly Dictionary<AgentKind, RequestedSettings> _selections = [];
+    private (HandoffPreview Preview, RequestedSettings Settings)? _pendingSelection;
+    internal FakeAgentAdapter? ActiveAdapter { get; private set; }
 
     internal DemoSession(ITaskStore store, TaskRecord? restored)
     {
@@ -41,7 +45,7 @@ internal sealed class DemoSession : IRelaySession
             _sourceIndex = _fixture.Source.Run("rev-parse", "--path-format=absolute", "--git-path", "index").TrimEnd('\r', '\n');
             _initialIndex = File.ReadAllBytes(_sourceIndex);
             _sourceHead = _fixture.Source.Run("rev-parse", "HEAD");
-            if (restored is null && !_relay.Start(Adapter(AgentKind.Codex)))
+            if (restored is null && !StartDemo())
                 throw new InvalidOperationException("The initial demo run could not start.");
         }
         catch
@@ -65,11 +69,76 @@ internal sealed class DemoSession : IRelaySession
         _ownedRun = null;
         return _relay.ObserveWriterExit();
     }
-    public HandoffPreview? Preview() => _relay.Preview(Receiver);
-    public void Cancel(Guid id) => _relay.Cancel(id);
-    internal bool Confirm(HandoffPreview preview) => _relay.Confirm(preview.Id, Adapter(preview.Receiver));
+    internal RequestedSettings Selection(AgentKind kind)
+    {
+        lock (_selectionGate)
+        {
+            var first = DemoModelOptions.For(kind)[0];
+            return _selections.TryGetValue(kind, out var settings) ? settings : new(first.Id, first.Efforts[0]);
+        }
+    }
 
-    private FakeAgentAdapter Adapter(AgentKind kind) => new(kind, onStart: run =>
+    internal void Select(AgentKind kind, RequestedSettings settings)
+    {
+        if (!DemoModelOptions.For(kind).Any(model => model.Id == settings.Model && model.Efforts.Contains(settings.Effort)))
+            throw new ArgumentException("Choose a supported Demo model and effort.", nameof(settings));
+
+        lock (_selectionGate)
+        {
+            if (Selection(kind) == settings)
+                return;
+            _selections[kind] = settings;
+            if (_pendingSelection is { } pending && pending.Preview.Receiver == kind)
+                Cancel(pending.Preview.Id);
+        }
+    }
+
+    public HandoffPreview? Preview()
+    {
+        lock (_selectionGate)
+        {
+            var receiver = Receiver;
+            var preview = _relay.Preview(receiver);
+            _pendingSelection = preview is null ? null : (preview, Selection(receiver));
+            return preview;
+        }
+    }
+
+    public void Cancel(Guid id)
+    {
+        lock (_selectionGate)
+        {
+            _relay.Cancel(id);
+            if (_pendingSelection?.Preview.Id == id)
+                _pendingSelection = null;
+        }
+    }
+
+    internal bool Confirm(HandoffPreview preview)
+    {
+        lock (_selectionGate)
+        {
+            if (_pendingSelection is not { } pending || pending.Preview != preview)
+                return false;
+            _pendingSelection = null;
+            var adapter = Adapter(preview.Receiver, pending.Settings);
+            if (!_relay.Confirm(preview.Id, adapter))
+                return false;
+            ActiveAdapter = adapter;
+            return true;
+        }
+    }
+
+    private bool StartDemo()
+    {
+        var adapter = Adapter(AgentKind.Codex, Selection(AgentKind.Codex));
+        if (!_relay.Start(adapter))
+            return false;
+        ActiveAdapter = adapter;
+        return true;
+    }
+
+    private FakeAgentAdapter Adapter(AgentKind kind, RequestedSettings settings) => new(kind, onStart: run =>
     {
         var tracked = Path.Combine(run.WorktreePath, "tracked.txt");
         var notes = Path.Combine(run.WorktreePath, "notes.txt");
@@ -97,7 +166,7 @@ internal sealed class DemoSession : IRelaySession
         _ownedRun = run.Id;
         _writer.Launch(run.Id, ContainmentFixture.Dotnet, ContainmentFixture.Arguments("parent", fixtureDirectory), fixtureDirectory);
         _relay.RecordCheck(run.Id, "Fixture check", CheckStatus.Running);
-    });
+    }) { Requested = settings };
 
     public void Dispose()
     {

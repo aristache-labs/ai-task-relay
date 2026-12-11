@@ -36,6 +36,8 @@ public sealed partial class DemoWindow : Window
     private bool _writerHeld;
     private TaskRecord? _record;
     private HandoffPreview? _preview;
+    private bool _updatingDemoSelectors;
+    private AgentKind? _demoPreviewReceiver;
     private IReadOnlyList<string> _changes = [];
     private Task _action = Task.CompletedTask;
     private bool _closing;
@@ -350,10 +352,57 @@ public sealed partial class DemoWindow : Window
         PreviewRequested.IsVisible = Live is not null;
         if (Live is { } requestedFor)
             PreviewRequested.Text = requestedFor.Requested(preview.Receiver).Describe(preview.Receiver) + " The values the session reports are shown in Changes & Checks once it starts.";
+        else
+        {
+            _demoPreviewReceiver = preview.Receiver;
+            var selection = Demo.Selection(preview.Receiver);
+            var models = DemoModelOptions.For(preview.Receiver);
+            var model = models.Single(option => option.Id == selection.Model);
+            _updatingDemoSelectors = true;
+            DemoModelSelector.ItemsSource = models;
+            DemoModelSelector.SelectedItem = model;
+            DemoEffortSelector.ItemsSource = model.Efforts;
+            DemoEffortSelector.SelectedItem = selection.Effort;
+            _updatingDemoSelectors = false;
+            DemoSelectionPanel.IsVisible = true;
+            ReviewDemoSelectionButton.IsVisible = false;
+            ConfirmButton.IsVisible = true;
+        }
         PreviewText.Text = preview.Text;
         PreviewCard.IsVisible = true;
         ConfirmButton.Focus();
     });
+
+    private void DemoSelectionChanged(object? sender, SelectionChangedEventArgs args)
+    {
+        if (_updatingDemoSelectors || _demoPreviewReceiver is not { } receiver ||
+            DemoModelSelector.SelectedItem is not DemoModelOption model)
+            return;
+
+        var effort = DemoEffortSelector.SelectedItem as string;
+        if (sender == DemoModelSelector)
+        {
+            _updatingDemoSelectors = true;
+            DemoEffortSelector.ItemsSource = model.Efforts;
+            effort = effort is not null && model.Efforts.Contains(effort) ? effort : model.Efforts[0];
+            DemoEffortSelector.SelectedItem = effort;
+            _updatingDemoSelectors = false;
+        }
+
+        if (effort is null)
+            return;
+        var updated = new RequestedSettings(model.Id, effort);
+        if (Demo.Selection(receiver) == updated)
+            return;
+
+        Demo.Select(receiver, updated);
+        _preview = null;
+        PreviewNote.Text = "The model or effort changed. Review the updated handoff before confirming.";
+        PreviewText.Text = "";
+        ConfirmButton.IsVisible = false;
+        ReviewDemoSelectionButton.IsVisible = true;
+        SetControls(busy: false);
+    }
 
     private void Confirm(object? sender, RoutedEventArgs args) => RunAction(async () =>
     {
@@ -464,6 +513,10 @@ public sealed partial class DemoWindow : Window
     {
         _preview = null;
         _startPending = false;
+        _demoPreviewReceiver = null;
+        DemoSelectionPanel.IsVisible = false;
+        ReviewDemoSelectionButton.IsVisible = false;
+        ConfirmButton.IsVisible = true;
         PreviewCard.IsVisible = false;
         PreviewRequested.IsVisible = false;
         ConfirmButton.Content = "Confirm handoff";
@@ -474,6 +527,8 @@ public sealed partial class DemoWindow : Window
         (_record, _changes, _writerHeld) = await Task.Run(() => (_session!.Record, _session.Changes, _session.WriterHeld));
         ActiveAgent.Text = _record.Agent is null ? "●  No active run" : $"●  {_record.Agent} active";
         RailAgent.Text = _record.Agent is null ? "No active run" : $"{_record.Agent} · {(Live is null ? "simulated" : "live")}";
+        if (_record.Agent is not null && _session is DemoSession { ActiveAdapter: { Requested: { } settings } adapter })
+            RailAgent.Text = $"{adapter.Kind} · simulated\n{settings.Model} / {settings.Effort}";
         CheckRows.Text = string.Join(Environment.NewLine, _record.Checks.TakeLast(4).Select(check => $"{check.Name}  ·  {check.Status}"));
         FileRows.Text = string.Join(Environment.NewLine, _changes);
         RunsSection.IsVisible = Live is not null;
@@ -541,13 +596,15 @@ public sealed partial class DemoWindow : Window
             return;
         }
 
-        SendButton.IsEnabled = enabled && _preview is null;
+        SendButton.IsEnabled = enabled && !PreviewCard.IsVisible;
         StopButton.IsEnabled = enabled && _streaming;
         DisconnectButton.IsEnabled = enabled && _streaming;
         SwitchButton.IsEnabled = enabled && !_writerHeld &&
-            _record?.Stage is TaskStage.ReadyForHandoff or TaskStage.Interrupted && _preview is null;
+            _record?.Stage is TaskStage.ReadyForHandoff or TaskStage.Interrupted && !PreviewCard.IsVisible;
         ConfirmButton.IsEnabled = enabled && _preview is not null;
-        CancelPreviewButton.IsEnabled = enabled && _preview is not null;
+        CancelPreviewButton.IsEnabled = enabled && PreviewCard.IsVisible;
+        DemoSelectionPanel.IsEnabled = enabled;
+        ReviewDemoSelectionButton.IsEnabled = enabled && _demoPreviewReceiver is not null && _preview is null;
         RecheckButton.IsEnabled = enabled;
         var settingsEnabled = !busy && !_closing && _startupError is null;
         NoSaveButton.IsVisible = !_noSave;

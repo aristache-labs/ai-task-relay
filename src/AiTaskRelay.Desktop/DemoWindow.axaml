@@ -134,12 +134,25 @@
           <StackPanel Spacing="8">
             <TextBlock x:Name="PreviewTitle" FontSize="15" FontWeight="SemiBold" Foreground="#89E1C1" />
             <TextBlock x:Name="PreviewNote" Text="Review the exact context the receiving fake agent will get." Classes="muted" TextWrapping="Wrap" />
+            <Grid x:Name="DemoSelectionPanel" ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="False">
+              <StackPanel Spacing="4">
+                <TextBlock Text="Simulated model" Classes="muted" />
+                <ComboBox x:Name="DemoModelSelector" HorizontalAlignment="Stretch" AutomationProperties.Name="Simulated receiving agent model"
+                          SelectionChanged="DemoSelectionChanged" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="4">
+                <TextBlock Text="Effort" Classes="muted" />
+                <ComboBox x:Name="DemoEffortSelector" HorizontalAlignment="Stretch" AutomationProperties.Name="Simulated receiving agent effort"
+                          SelectionChanged="DemoSelectionChanged" />
+              </StackPanel>
+            </Grid>
             <TextBlock x:Name="PreviewRequested" IsVisible="False" Foreground="#EAC784" FontWeight="SemiBold" TextWrapping="Wrap" />
             <ScrollViewer MaxHeight="215" HorizontalScrollBarVisibility="Disabled">
               <SelectableTextBlock x:Name="PreviewText" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" LineHeight="17" />
             </ScrollViewer>
             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
               <Button x:Name="CancelPreviewButton" Content="Cancel" Click="CancelPreview" />
+              <Button x:Name="ReviewDemoSelectionButton" Content="Review updated handoff" Classes="primary" Click="Switch" IsVisible="False" />
               <Button x:Name="ConfirmButton" Classes="primary" Content="Confirm handoff" Click="Confirm" />
             </StackPanel>
           </StackPanel>
