@@ -1,0 +1,111 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using AiTaskRelay.ClaudeCode;
+using AiTaskRelay.Codex;
+using AiTaskRelay.Core;
+using AiTaskRelay.Harness;
+
+namespace AiTaskRelay.Desktop;
+
+/// <summary>
+/// Live chat on this machine's own Codex and Claude Code installs. Reading status and models runs probes only; a provider turn starts
+/// only from <see cref="CreateAgent"/>, after the operator sent a message or confirmed a handoff, and only with a chat permit.
+/// </summary>
+internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
+{
+    private const int DetailLimit = 600;
+    private readonly ConcurrentDictionary<AgentKind, AgentStatus> _status = new();
+    private readonly ConcurrentDictionary<AgentKind, string> _selected = new();
+    private readonly ConcurrentDictionary<AgentKind, Task<AgentStatus>> _refreshing = new();
+    private CodexRoute? _codexRoute;
+
+    internal RealLiveChatBackend() : this(AgentProbe.Default()) { }
+
+    internal AgentProbe Probe => probe;
+    public TimeSpan SettleTimeout => TimeSpan.FromSeconds(15);
+    public AgentStatus? Status(AgentKind kind) => _status.TryGetValue(kind, out var status) ? status : null;
+
+    /// <summary>Choosing another executable forgets that provider's status and models; the next refresh reads them again.</summary>
+    internal void SelectExecutable(AgentKind kind, string executable)
+    {
+        _selected[kind] = executable;
+        _status.TryRemove(kind, out _);
+    }
+
+    /// <summary>Reads status and models again. Concurrent refreshes of one provider share one probe.</summary>
+    internal Task<AgentStatus> RefreshAsync(AgentKind kind) =>
+        _refreshing.GetOrAdd(kind, key => Task.Run(async () =>
+        {
+            try
+            {
+                var status = await probe.StatusAsync(kind, _selected.TryGetValue(kind, out var chosen) ? chosen : null);
+                if (kind == AgentKind.Codex && status.Executable is { } executable)
+                    _codexRoute = (await probe.CodexChatRouteAsync(executable)).Route;
+                _status[kind] = status;
+                return status;
+            }
+            finally { _refreshing.TryRemove(kind, out _); }
+        }));
+
+    public async Task<IReadOnlyList<ModelOption>> ModelsAsync(AgentKind kind)
+    {
+        var status = await RefreshAsync(kind);
+        return status.CanChat ? status.Models : throw new InvalidOperationException(status.Blocker ?? $"{kind} is not ready.");
+    }
+
+    public LiveChatAgent CreateAgent(AgentKind kind, RequestedSettings settings, string? resumeSession, LiveChatContext context)
+    {
+        var status = Status(kind) is { CanChat: true } ready ? ready
+            : throw new InvalidOperationException(Status(kind)?.Blocker ?? $"{kind} is not ready. Open Settings → Agents and refresh.");
+        return kind == AgentKind.Codex ? Codex(status, settings, resumeSession, context) : Claude(status, settings, resumeSession, context);
+    }
+
+    private LiveChatAgent Codex(AgentStatus status, RequestedSettings settings, string? resume, LiveChatContext context)
+    {
+        var route = _codexRoute ?? throw new InvalidOperationException("The Codex profile route is not ready. Refresh Codex in Settings → Agents.");
+        var arguments = RealLiveBackend.CodexArguments;
+        var permit = LaunchGate.AuthorizeChat(AgentKind.Codex, status.Executable!, arguments, route.Environment, settings.Model, settings.Effort, status.Models, signedIn: true);
+        if (permit.Permit is not { } granted)
+            throw new InvalidOperationException(permit.Reason);
+        CodexAdapter? adapter = null;
+        adapter = new CodexAdapter(context.Lease, new CodexLaunch(status.Executable!, arguments, settings.Model, settings.Effort, granted, route, resume),
+            (method, parameters) => context.Approve(new ChatApproval(AgentKind.Codex,
+                method.Contains("commandExecution", StringComparison.Ordinal) ? "Run a command" : "Change files", CodexDetail(parameters))),
+            context.Delta,
+            (run, outcome) =>
+            {
+                if (adapter?.Refusal is { } refusal)
+                    context.Note($"Codex stopped before the turn: {refusal}");
+                context.TurnEnded(run, outcome);
+            });
+        return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.ThreadId, () => adapter.ReportedModel);
+    }
+
+    private static LiveChatAgent Claude(AgentStatus status, RequestedSettings settings, string? resume, LiveChatContext context)
+    {
+        var arguments = ClaudeLaunchArguments.BuildChat(settings.Model, settings.Effort, resume);
+        var environment = ClaudeSmoke.SanitizedEnvironment();
+        var permit = LaunchGate.AuthorizeChat(AgentKind.Claude, status.Executable!, arguments, environment, settings.Model, settings.Effort, status.Models, signedIn: true);
+        if (permit.Permit is not { } granted)
+            throw new InvalidOperationException(permit.Reason);
+        string? reported = null;
+        var adapter = new ClaudeCodeAdapter(context.Lease, new ClaudeCodeLaunch(status.Executable!, arguments, settings.Model, settings.Effort, granted),
+            (tool, input) => context.Approve(new ChatApproval(AgentKind.Claude, tool, Clip(input.ValueKind == JsonValueKind.Object ? input.GetRawText() : tool))),
+            context.Delta, context.TurnEnded,
+            _ => context.Note("Claude withdrew its permission request."),
+            frame =>
+            {
+                if (frame.StartsWith("session-model=", StringComparison.Ordinal))
+                    reported = frame["session-model=".Length..];
+            });
+        return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.SessionId, () => reported);
+    }
+
+    private static string CodexDetail(JsonElement parameters) =>
+        Clip(Text(parameters, "command") ?? Text(parameters, "reason") ?? "File changes in the worktree; see Changes & Checks.");
+
+    private static string Clip(string value) => value.Length <= DetailLimit ? value : value[..(DetailLimit - 1)] + "…";
+
+    private static string? Text(JsonElement element, string property) =>
+        element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+}

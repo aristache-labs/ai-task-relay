@@ -3,12 +3,6 @@ using AiTaskRelay.Platform.Windows;
 
 namespace AiTaskRelay.Desktop;
 
-/// <summary>One model the provider listed, with the efforts it listed for it, in the provider's order.</summary>
-internal sealed record ModelOption(string Id, IReadOnlyList<string> Efforts)
-{
-    public override string ToString() => Id;
-}
-
 /// <summary>An edit or command the agent asked to run. Shown to the operator; nothing runs until they approve.</summary>
 internal sealed record ChatApproval(AgentKind Agent, string Action, string Detail);
 
@@ -25,6 +19,8 @@ internal interface ILiveChatBackend
     TimeSpan SettleTimeout { get; }
     Task<IReadOnlyList<ModelOption>> ModelsAsync(AgentKind kind);
     LiveChatAgent CreateAgent(AgentKind kind, RequestedSettings settings, string? resumeSession, LiveChatContext context);
+    /// <summary>The last status read for this provider, for Settings → Agents; null when the backend has none (fakes).</summary>
+    AgentStatus? Status(AgentKind kind) => null;
 }
 
 /// <summary>Settings → Agents: the operator's preferred model and the highest effort the picker offers. Enabled=false hides the agent from Switch.</summary>
@@ -44,12 +40,17 @@ internal sealed record AgentPreference(string? PreferredModel, string MaxEffort,
     internal IReadOnlyList<ModelOption> Filter(IReadOnlyList<ModelOption> catalog) =>
         catalog.Select(model => model with { Efforts = model.Efforts.Where(Allows).ToList() }).Where(model => model.Efforts.Count > 0).ToList();
 
-    /// <summary>The preferred model when the provider lists it, otherwise the first one; its lowest allowed effort.</summary>
+    /// <summary>
+    /// The preferred model when the provider lists it, else the provider's default model, else the first one. Its effort is the
+    /// provider's default effort when that fits the cap, else the lowest allowed one.
+    /// </summary>
     internal RequestedSettings? Initial(IReadOnlyList<ModelOption> catalog)
     {
         var offered = Filter(catalog);
-        var model = offered.FirstOrDefault(option => option.Id == PreferredModel) ?? offered.FirstOrDefault();
-        return model is null ? null : new(model.Id, model.Efforts[0]);
+        var model = offered.FirstOrDefault(option => option.Id == PreferredModel) ?? offered.FirstOrDefault(option => option.IsDefault) ?? offered.FirstOrDefault();
+        if (model is null)
+            return null;
+        return new(model.Id, model.DefaultEffort is { } effort && model.Efforts.Contains(effort) ? effort : model.Efforts[0]);
     }
 
     private static int Rank(string effort) => EffortRank.ToList().IndexOf(effort.ToLowerInvariant());

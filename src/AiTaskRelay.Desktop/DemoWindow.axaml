@@ -228,6 +228,20 @@
                 <ComboBox x:Name="ClaudeMaxEffort" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude maximum effort" SelectionChanged="PreferenceChanged" />
                 <CheckBox x:Name="ClaudeEnabled" Grid.Row="2" Grid.Column="3" AutomationProperties.Name="Claude on" IsCheckedChanged="PreferenceChanged" />
               </Grid>
+              <StackPanel x:Name="AgentStatusPanel" Spacing="8" IsVisible="False">
+                <TextBlock x:Name="AgentStatusText" TextWrapping="Wrap" FontFamily="Consolas" LineHeight="18" />
+                <ComboBox x:Name="CodexExecutable" HorizontalAlignment="Stretch" IsVisible="False" AutomationProperties.Name="Codex executable" SelectionChanged="ExecutableChosen" />
+                <ComboBox x:Name="ClaudeExecutable" HorizontalAlignment="Stretch" IsVisible="False" AutomationProperties.Name="Claude executable" SelectionChanged="ExecutableChosen" />
+                <WrapPanel ItemSpacing="8" LineSpacing="8">
+                  <Button x:Name="RefreshCodexButton" Content="Refresh Codex" Click="RefreshCodex" />
+                  <Button x:Name="RefreshClaudeButton" Content="Refresh Claude" Click="RefreshClaude" />
+                  <Button x:Name="CodexSignInButton" Content="Sign in to Codex" Click="SignInCodex" />
+                  <Button x:Name="CodexDeviceSignInButton" Content="Codex device code" Click="SignInCodexDevice" />
+                  <Button x:Name="CancelSignInButton" Content="Cancel sign-in" Click="CancelSignIn" IsVisible="False" />
+                  <Button x:Name="ClaudeSignInButton" Content="Sign in to Claude (terminal)" Click="SignInClaude" />
+                </WrapPanel>
+                <TextBlock x:Name="SignInText" TextWrapping="Wrap" />
+              </StackPanel>
             </StackPanel>
           </TabItem>
           <TabItem Header="Privacy"><TextBlock x:Name="SettingsPrivacy" TextWrapping="Wrap" LineHeight="20" Margin="0,10" /></TabItem>

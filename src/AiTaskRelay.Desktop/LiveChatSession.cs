@@ -101,6 +101,46 @@ internal sealed class LiveChatSession : IRelaySession
             return _catalogs.TryGetValue(kind, out var catalog) ? catalog : [];
     }
 
+    /// <summary>
+    /// Reads the provider's list again. A selection that is still listed and allowed is kept; one that vanished is cleared so the operator
+    /// chooses again, and Send stays blocked until they do. A failed refresh forgets the old list rather than launching from it.
+    /// </summary>
+    internal async Task<IReadOnlyList<ModelOption>> RefreshModelsAsync(AgentKind kind)
+    {
+        lock (_gate)
+        {
+            _catalogs.Remove(kind);
+            _version++;
+        }
+
+        IReadOnlyList<ModelOption> catalog;
+        try { catalog = await _backend.ModelsAsync(kind); }
+        catch
+        {
+            lock (_gate)
+            {
+                _selections.Remove(kind);
+                _version++;
+            }
+
+            throw;
+        }
+
+        lock (_gate)
+        {
+            _catalogs[kind] = catalog;
+            var allowed = Preference(kind).Filter(catalog);
+            if (_selections.TryGetValue(kind, out var current) && !allowed.Any(model => model.Lists(current.Model, current.Effort)))
+                _selections.Remove(kind);
+            _version++;
+            return allowed;
+        }
+    }
+
+    /// <summary>True when the pair is still listed by the provider and allowed by Settings.</summary>
+    private bool Valid(AgentKind kind, RequestedSettings settings) =>
+        _catalogs.TryGetValue(kind, out var catalog) && Preference(kind).Filter(catalog).Any(model => model.Lists(settings.Model, settings.Effort));
+
     internal RequestedSettings? Selection(AgentKind kind)
     {
         lock (_gate)
@@ -159,10 +199,12 @@ internal sealed class LiveChatSession : IRelaySession
         lock (_gate)
         {
             if (_disposed || _current is not null || _lease.IsHeld || !Preference(_active).Enabled ||
-                !_selections.TryGetValue(_active, out var settings) ||
+                !_selections.TryGetValue(_active, out var settings) || !Valid(_active, settings) ||
                 (_relay is not null && _relay.Task.Agent != _active))
                 return false;
-            agent = Create(_active, settings);
+            if (TryCreate(_active, settings) is not { } created)
+                return false;
+            agent = created;
             bool started;
             if (_relay is null)
             {
@@ -207,10 +249,17 @@ internal sealed class LiveChatSession : IRelaySession
     {
         lock (_gate)
         {
-            if (_relay is null || _current is not null || !_selections.TryGetValue(preview.Receiver, out var settings))
+            if (_relay is null || _current is not null || !_selections.TryGetValue(preview.Receiver, out var settings) || !Valid(preview.Receiver, settings))
+            {
+                _relay?.Cancel(preview.Id);
                 return false;
+            }
             var from = _relay.Task.Agent;
-            var agent = Create(preview.Receiver, settings);
+            if (TryCreate(preview.Receiver, settings) is not { } agent)
+            {
+                _relay.Cancel(preview.Id);
+                return false;
+            }
             if (!_relay.Confirm(preview.Id, agent.Adapter))
             {
                 _streaming = null;
@@ -250,6 +299,19 @@ internal sealed class LiveChatSession : IRelaySession
             try { await agent.Interrupt(); }
             catch (Exception error) when (error is IOException or InvalidOperationException or ObjectDisposedException) { }
         });
+    }
+
+    /// <summary>The backend refuses a launch it cannot authorize (not signed in, pair not listed, gate closed); the reason goes in the chat.</summary>
+    private LiveChatAgent? TryCreate(AgentKind kind, RequestedSettings settings)
+    {
+        try { return Create(kind, settings); }
+        catch (InvalidOperationException error)
+        {
+            _streaming = null;
+            _status = $"{kind} did not start: {error.Message}";
+            _version++;
+            return null;
+        }
     }
 
     private LiveChatAgent Create(AgentKind kind, RequestedSettings settings)

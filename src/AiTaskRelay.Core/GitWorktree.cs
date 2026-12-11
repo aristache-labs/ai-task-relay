@@ -73,6 +73,20 @@ public sealed class GitWorktree(string path)
         }
     }
 
+    /// <summary>
+    /// A linked worktree of <paramref name="repository"/> on a new relay/&lt;id&gt; branch from HEAD, under <paramref name="root"/>.
+    /// The repository's own checkout, branch and index are not touched.
+    /// </summary>
+    public static GitWorktree CreateLinked(string repository, string root)
+    {
+        var top = new GitWorktree(repository).Run("rev-parse", "--show-toplevel").Trim();
+        var id = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6];
+        var target = System.IO.Path.Combine(System.IO.Path.GetFullPath(root), id);
+        Directory.CreateDirectory(System.IO.Path.GetFullPath(root));
+        new GitWorktree(top).Run("worktree", "add", "-b", "relay/" + id, target, "HEAD");
+        return new GitWorktree(target);
+    }
+
     public string Run(params string[] arguments)
     {
         var startInfo = new ProcessStartInfo("git")

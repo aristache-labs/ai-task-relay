@@ -12,6 +12,8 @@ internal sealed class FakeChatBackend : ILiveChatBackend
     public readonly List<FakeChatAgent> Agents = [];
     public readonly List<AgentKind> Listed = [];
     public bool AskApproval;
+    public Func<AgentKind, IReadOnlyList<ModelOption>?>? Models;
+    public Exception? Failure;
     public RunOutcome Outcome = RunOutcome.Completed;
     public TimeSpan SettleTimeout => TimeSpan.FromMilliseconds(300);
 
@@ -19,6 +21,10 @@ internal sealed class FakeChatBackend : ILiveChatBackend
     {
         lock (Listed)
             Listed.Add(kind);
+        if (Failure is { } failure)
+            return Task.FromException<IReadOnlyList<ModelOption>>(failure);
+        if (Models?.Invoke(kind) is { } replaced)
+            return Task.FromResult(replaced);
         IReadOnlyList<ModelOption> models = kind == AgentKind.Codex
             ? [new("gpt-6.1-sol", ["low", "medium", "high", "xhigh"]), new("gpt-6.1-terra", ["low", "medium"])]
             : [new("claude-haiku-5-5", ["low", "medium", "high"]), new("claude-sonnet-5-5", ["low", "medium", "high", "xhigh", "max"])];
@@ -166,6 +172,45 @@ public sealed class LiveChatSessionTests
             Assert.Equal("Claude-session", backend.Agents[2].Resume);
             backend.Agents[2].Finish();
             await Until(() => !session.Snapshot.Busy);
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
+    public async Task RefreshKeepsAListedSelectionAndClearsAVanishedOneSoSendAndConfirmAreBlocked()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            session.Select(AgentKind.Codex, new("gpt-6.1-terra", "medium"));
+            await session.RefreshModelsAsync(AgentKind.Codex);
+            Assert.Equal(new RequestedSettings("gpt-6.1-terra", "medium"), session.Selection(AgentKind.Codex));
+
+            backend.Models = kind => kind == AgentKind.Codex ? [new ModelOption("gpt-6.1-sol", ["low"])] : null;
+            await session.RefreshModelsAsync(AgentKind.Codex);
+            Assert.Null(session.Selection(AgentKind.Codex));
+            Assert.False(session.Send("blocked: the selected model vanished"));
+            Assert.Empty(backend.Agents);
+
+            session.Select(AgentKind.Codex, new("gpt-6.1-sol", "low"));
+            Assert.True(session.Send("first"));
+            backend.Agents[0].Finish();
+            await Until(() => !session.Snapshot.Busy);
+
+            session.Select(AgentKind.Claude, new("claude-haiku-5-5", "low"));
+            var preview = session.Preview()!;
+            backend.Models = kind => kind == AgentKind.Claude ? [new ModelOption("claude-sonnet-5-5", ["low"])] : [new ModelOption("gpt-6.1-sol", ["low"])];
+            await session.RefreshModelsAsync(AgentKind.Claude);
+            Assert.False(session.Confirm(preview));
+            Assert.Single(backend.Agents);
+
+            backend.Failure = new InvalidOperationException("Codex is not signed in.");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.RefreshModelsAsync(AgentKind.Codex));
+            Assert.Null(session.Selection(AgentKind.Codex));
+            Assert.False(session.Send("blocked: refresh failed"));
         }
         finally { Close(opened); }
     }

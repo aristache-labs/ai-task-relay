@@ -192,6 +192,8 @@ public sealed partial class DemoWindow
         SettingsAgents.Text = "One agent works on a task at a time. You switch manually from the composer. " +
             "The picker offers only models the provider listed, up to the maximum effort set here.";
         ChatAgentSettings.IsVisible = true;
+        AgentStatusPanel.IsVisible = _chatBackend is RealLiveChatBackend;
+        ShowAgentStatus();
         _updatingPreferences = true;
         FillPreference(chat, AgentKind.Codex, CodexPreferredModel, CodexMaxEffort, CodexEnabled);
         FillPreference(chat, AgentKind.Claude, ClaudePreferredModel, ClaudeMaxEffort, ClaudeEnabled);

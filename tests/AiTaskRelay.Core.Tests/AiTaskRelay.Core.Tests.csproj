@@ -16,4 +16,7 @@
     <ProjectReference Include="../../src/AiTaskRelay.Desktop/AiTaskRelay.Desktop.csproj" />
     <PackageReference Include="Avalonia.Headless.XUnit" Version="11.3.23" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

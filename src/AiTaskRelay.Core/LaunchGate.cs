@@ -59,10 +59,10 @@ public sealed class LaunchPermit
     private int _used;
 
     internal LaunchPermit(AgentKind agent, bool resume, string executable, IReadOnlyList<string> arguments, string model,
-        string effort, ProviderFacts required, bool fixture, IReadOnlyDictionary<string, string>? environment, bool diagnostic = false)
+        string effort, ProviderFacts required, bool fixture, IReadOnlyDictionary<string, string>? environment, bool diagnostic = false, bool chat = false)
     {
-        (Agent, Resume, Executable, Arguments, Model, Effort, Required, Fixture, Diagnostic) =
-            (agent, resume, executable, [.. arguments], model, effort, required, fixture, diagnostic);
+        (Agent, Resume, Executable, Arguments, Model, Effort, Required, Fixture, Diagnostic, Chat) =
+            (agent, resume, executable, [.. arguments], model, effort, required, fixture, diagnostic, chat);
         Environment = environment is null ? null : new Dictionary<string, string>(environment, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -79,6 +79,11 @@ public sealed class LaunchPermit
     public bool Fixture { get; }
     /// <summary>True only for the opt-in one-turn Claude diagnostic. It claims no billing route; see <see cref="LaunchGate.AuthorizeClaudeDiagnostic"/>.</summary>
     public bool Diagnostic { get; }
+    /// <summary>
+    /// True only for a Live chat turn. It requires a signed-in profile and a model and effort the CLI listed; by the operator's decision
+    /// it requires no billing evidence. It always runs with approvals for edits and commands.
+    /// </summary>
+    public bool Chat { get; }
 
     /// <summary>Single use. Fails for another agent, executable, argument list (which carries the fixture DLL), model or effort, and for resume (not implemented).</summary>
     public bool TryConsume(AgentKind agent, string executable, IReadOnlyList<string> arguments, string model, string effort) =>
@@ -97,7 +102,7 @@ public sealed class LaunchPermit
     /// <summary>Every fact the provider reported must equal the required one. A fixture cannot observe billing.</summary>
     public bool Accepts(ProviderFacts? observed) => observed is not null &&
         Same(observed.Provider, Required.Provider) && Same(observed.Auth, Required.Auth) &&
-        (Fixture || Same(observed.Billing, Required.Billing)) && Same(observed.Sandbox, Required.Sandbox) &&
+        (Fixture || Chat || Same(observed.Billing, Required.Billing)) && Same(observed.Sandbox, Required.Sandbox) &&
         Same(observed.Approval, Required.Approval);
 
     private static bool Same(string? actual, string? expected) =>
@@ -189,6 +194,49 @@ public static class LaunchGate
             ? new(AgentKind.Codex, false, executable, arguments, CodexDiagnosticModel, CodexDiagnosticEffort,
                 new ProviderFacts("openai", "chatgpt", null, "read-only", "on-request"), false, environment, true)
             : null;
+
+    private static readonly string[] ForbiddenChatFlags =
+    [
+        "--bare", "--fallback-model", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-prompt-tool",
+        "--add-dir", "--settings", "--mcp-config", "--plugin-dir",
+    ];
+
+    /// <summary>
+    /// One Live chat turn (login-only gate, by the operator's decision). Requires: the native codex.exe or claude.exe, a signed-in profile,
+    /// a model and effort the CLI itself listed, an environment without provider keys, endpoints or proxies, and for Claude the manual
+    /// permission mode with prompts answered by Relay. Codex's sandbox and approval policy are checked again on the connection.
+    /// </summary>
+    public static GateResult AuthorizeChat(AgentKind agent, string executable, IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string> environment, string model, string effort, IReadOnlyList<ModelOption> catalog, bool signedIn)
+    {
+        var expected = agent == AgentKind.Codex ? "codex.exe" : "claude.exe";
+        if (!string.Equals(Path.GetFileName(executable), expected, StringComparison.OrdinalIgnoreCase) || ExecutableResolver.Validate(executable).Path != executable)
+            return Block($"Only a native {expected} can run a chat turn.");
+        if (!signedIn)
+            return Block($"{agent} is not signed in.");
+        if (!catalog.Any(option => option.Lists(model, effort)))
+            return Block($"{agent} did not list {model} with effort {effort}. Refresh the models and choose again.");
+        if (environment.Keys.Any(name => !name.Equals("CODEX_HOME", StringComparison.OrdinalIgnoreCase) && !name.Equals("CLAUDE_CONFIG_DIR", StringComparison.OrdinalIgnoreCase) &&
+                (name.StartsWith("OPENAI_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase) ||
+                 name.StartsWith("ANTHROPIC_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("CLAUDE_CODE_", StringComparison.OrdinalIgnoreCase) ||
+                 name.StartsWith("AWS_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("GOOGLE_", StringComparison.OrdinalIgnoreCase) ||
+                 name.Contains("PROXY", StringComparison.OrdinalIgnoreCase))))
+            return Block("The child environment carries a provider key, endpoint or proxy variable.");
+        if (agent == AgentKind.Codex && (!arguments.SequenceEqual(CodexDiagnosticArguments) || !environment.TryGetValue("CODEX_HOME", out var home) || !Path.IsPathFullyQualified(home)))
+            return Block("Codex must run App Server over stdio on the Relay profile.");
+        if (agent == AgentKind.Claude && (!ContainsPair(arguments, "--permission-mode", "manual") || !ContainsPair(arguments, "--permission-prompts", "host") ||
+                arguments.Contains("bypassPermissions") ||
+                arguments.Any(argument => ForbiddenChatFlags.Any(flag => argument == flag || argument.StartsWith(flag + "=", StringComparison.Ordinal)))))
+            return Block("Claude must run in manual permission mode with Relay answering every prompt.");
+        var required = agent == AgentKind.Codex ? new ProviderFacts("openai", "chatgpt", null, "workspace-write", "on-request") : new ProviderFacts(null, null, null, null, null);
+        return new(new LaunchPermit(agent, false, executable, arguments, model, effort, required, false, environment, chat: true), null);
+    }
+
+    private static bool ContainsPair(IReadOnlyList<string> arguments, string flag, string value)
+    {
+        var at = arguments.ToList().IndexOf(flag);
+        return at >= 0 && at + 1 < arguments.Count && arguments[at + 1] == value;
+    }
 
     private static GateResult Block(string reason) => new(null, reason);
 }

@@ -32,10 +32,13 @@ public sealed partial class CodexRoute
         "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS",
     ];
 
-    private CodexRoute(string codexHome, IReadOnlyDictionary<string, string> environment) =>
-        (CodexHome, Environment) = (codexHome, environment);
+    private CodexRoute(string codexHome, IReadOnlyDictionary<string, string> environment, string installedVersion) =>
+        (CodexHome, Environment, InstalledVersion) = (codexHome, environment, installedVersion);
 
     public string Version => SupportedVersion;
+    /// <summary>What <c>codex --version</c> reported. Differs from <see cref="SupportedVersion"/> only for a route created with allowUnverifiedVersion.</summary>
+    public string InstalledVersion { get; }
+    public bool VersionVerified => InstalledVersion == SupportedVersion;
     public string CodexHome { get; }
     public IReadOnlyDictionary<string, string> Environment { get; }
 
@@ -44,9 +47,10 @@ public sealed partial class CodexRoute
     /// <see cref="InheritedVariables"/>, so no other value of Relay's environment is ever read.
     /// </summary>
     public static (CodexRoute? Route, string? Reason) Create(
-        string installedVersion, string profileDirectory, string defaultCodexHome, Func<string, string?> readParent)
+        string installedVersion, string profileDirectory, string defaultCodexHome, Func<string, string?> readParent, bool allowUnverifiedVersion = false)
     {
-        if (installedVersion != SupportedVersion)
+        // Live chat accepts other versions and warns; the diagnostics never do.
+        if (installedVersion != SupportedVersion && (!allowUnverifiedVersion || string.IsNullOrWhiteSpace(installedVersion)))
             return (null, $"Codex {installedVersion} is not the verified version {SupportedVersion}.");
         if (!Path.IsPathFullyQualified(profileDirectory) || !Directory.Exists(profileDirectory))
             return (null, "The dedicated Codex profile directory does not exist.");
@@ -59,7 +63,7 @@ public sealed partial class CodexRoute
             if (readParent(name) is { Length: > 0 } value)
                 environment[name] = value;
         environment["CODEX_HOME"] = home;
-        return (new CodexRoute(home, environment), null);
+        return (new CodexRoute(home, environment, installedVersion), null);
     }
 
     /// <summary>initialize: the connection must belong to this profile and this exact version.</summary>
@@ -68,7 +72,7 @@ public sealed partial class CodexRoute
         if (Text(result, "codexHome") is not { } home || !string.Equals(Normalize(home), CodexHome, StringComparison.OrdinalIgnoreCase))
             return "The server is not running on the dedicated Codex profile.";
         // shortcut: userAgent format was read from v1.rs field names only; confirm the format on the live binary.
-        return Text(result, "userAgent") is { } agent && VersionToken().IsMatch(agent)
+        return !VersionVerified || Text(result, "userAgent") is { } agent && VersionToken().IsMatch(agent)
             ? null : $"The server did not report Codex {SupportedVersion}.";
     }
 

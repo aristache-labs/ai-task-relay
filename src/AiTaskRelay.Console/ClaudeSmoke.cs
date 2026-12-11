@@ -176,7 +176,7 @@ internal static class ClaudeSmoke
         return pass ? 0 : 1;
     }
 
-    private static async Task<(int Exit, string Output)> Tool(string executable, string[] args, Dictionary<string, string> env)
+    internal static async Task<(int Exit, string Output)> Tool(string executable, string[] args, Dictionary<string, string> env)
     {
         var directory = Directory.CreateTempSubdirectory("relay-claude-tool-");
         try

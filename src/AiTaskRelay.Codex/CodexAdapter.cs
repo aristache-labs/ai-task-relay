@@ -5,8 +5,9 @@ using AiTaskRelay.Platform.Windows;
 
 namespace AiTaskRelay.Codex;
 
+/// <param name="ResumeThreadId">A Live chat thread from an earlier turn on the same profile; null starts a new thread.</param>
 public sealed record CodexLaunch(
-    string Executable, IReadOnlyList<string> Arguments, string Model, string Effort, LaunchPermit Permit, CodexRoute Route);
+    string Executable, IReadOnlyList<string> Arguments, string Model, string Effort, LaunchPermit Permit, CodexRoute Route, string? ResumeThreadId = null);
 
 public sealed class CodexAdapter(
     WindowsWriterLease lease, CodexLaunch launch,
@@ -30,6 +31,8 @@ public sealed class CodexAdapter(
     public bool ToolInvocationObserved { get; private set; }
     /// <summary>The model this connection's thread/start response reported. Evidence from the server, never the echoed request.</summary>
     public string? ReportedModel { get; private set; }
+    /// <summary>The thread this connection used; a later chat turn resumes it.</summary>
+    public string? ThreadId { get; private set; }
     private static readonly string[] TextOnlyItems = ["userMessage", "agentMessage", "reasoning"];
 
     public AgentStart Start(AgentRun run)
@@ -96,11 +99,16 @@ public sealed class CodexAdapter(
                     diagnostic?.Invoke(CodexRoute.DescribeCredits(limits));
                 }
 
-                await Request(3, "model/list", new { modelProvider = "openai", limit = 100 });
-                var catalog = await Response(output, 3);
-                if (!catalog.GetProperty("data").EnumerateArray().Any(model =>
-                        Text(model, "model") == launch.Model && model.GetProperty("supportedReasoningEfforts")
-                            .EnumerateArray().Any(effort => Text(effort, "reasoningEffort") == launch.Effort)))
+                // Every page, hidden rows excluded: the same parser the picker uses. Page requests use ids 3, 30, 31, …
+                var pageId = 3;
+                var catalog = await CodexCatalog.ListAsync(async cursor =>
+                {
+                    var id = pageId;
+                    pageId = pageId == 3 ? 30 : pageId + 1;
+                    await Request(id, "model/list", cursor is null ? new { modelProvider = "openai", limit = 100 } : (object)new { modelProvider = "openai", limit = 100, cursor });
+                    return await Response(output, id);
+                });
+                if (!catalog.Any(model => model.Lists(launch.Model, launch.Effort)))
                 {
                     Refuse("The requested model and effort are not in the server's model list.");
                     return;
@@ -108,6 +116,14 @@ public sealed class CodexAdapter(
 
                 if (diag)
                     diagnostic?.Invoke("the requested model and effort are listed by the server");
+                var chat = launch.Permit.Chat;
+                if (chat && launch.ResumeThreadId is { } resumeId)
+                    await Request(4, "thread/resume", new
+                    {
+                        threadId = resumeId, cwd = run.WorktreePath, model = launch.Model, modelProvider = "openai",
+                        approvalPolicy = "on-request", sandbox = "workspace-write",
+                    });
+                else
                 await Request(4, "thread/start", diag
                     ? new
                     {
@@ -117,7 +133,7 @@ public sealed class CodexAdapter(
                     : new
                     {
                         cwd = run.WorktreePath, model = launch.Model, modelProvider = "openai",
-                        approvalPolicy = "on-request", sandbox = "workspace-write", ephemeral = true, config = (Dictionary<string, object>?)null,
+                        approvalPolicy = "on-request", sandbox = "workspace-write", ephemeral = !chat, config = (Dictionary<string, object>?)null,
                     });
                 var thread = await Response(output, 4);
                 // The thread/start response reports the model. It reports an effort only as the thread's own value, which the turn's
@@ -147,6 +163,12 @@ public sealed class CodexAdapter(
                             : "The thread's provider, sandbox or approval policy does not match."))
                     return;
                 var threadId = thread.GetProperty("thread").GetProperty("id").GetString()!;
+                if (chat && launch.ResumeThreadId is { } expectedThread && threadId != expectedThread)
+                {
+                    Refuse("Codex resumed a different thread than the one requested.");
+                    return;
+                }
+                ThreadId = threadId;
                 TurnStartSent = diag;
                 await Request(5, "turn/start", new
                 {

@@ -33,6 +33,29 @@ public static class ClaudeLaunchArguments
         "--permission-prompts", "none",
     ];
 
+    /// <summary>
+    /// A Live chat turn: the chosen model, the effort unless the model has no effort control, manual permission mode with every prompt
+    /// sent to Relay, and the provider session to resume, if any. No customization or MCP flags are added.
+    /// </summary>
+    public static IReadOnlyList<string> BuildChat(string model, string effort, string? resumeSessionId)
+    {
+        List<string> arguments =
+        [
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+            "--model", model, "--permission-mode", "manual", "--permission-prompts", "host",
+        ];
+        if (effort != Core.ModelOption.NoEffortControl)
+            arguments.AddRange(["--effort", effort]);
+        if (resumeSessionId is not null)
+        {
+            if (resumeSessionId.Length == 0 || resumeSessionId.StartsWith('-'))
+                throw new ArgumentException("A resume session id is required.", nameof(resumeSessionId));
+            arguments.AddRange(["--resume", resumeSessionId]);
+        }
+
+        return arguments;
+    }
+
     public static bool HasForbidden(IEnumerable<string> arguments) => arguments.Any(argument =>
         Forbidden.Any(flag => argument == flag || argument.StartsWith(flag + "=", StringComparison.Ordinal)));
 }

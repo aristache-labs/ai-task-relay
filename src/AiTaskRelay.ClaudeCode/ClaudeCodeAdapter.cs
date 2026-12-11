@@ -24,6 +24,8 @@ public sealed class ClaudeCodeAdapter(
     public AgentKind Kind => AgentKind.Claude;
     public Task? Completion { get; private set; }
     public string? Executable => launch.Permit.Executable;
+    /// <summary>The session id from this run's own init frame; a later chat turn resumes exactly this session.</summary>
+    public string? SessionId { get; private set; }
 
     public AgentStart Start(AgentRun run)
     {
@@ -32,8 +34,8 @@ public sealed class ClaudeCodeAdapter(
         // The prompt is sent before the init event, so a real session's facts cannot be verified first: block until proven live.
         // Only the offline harness or the opt-in diagnostic permit can start; the diagnostic is bound to its exact sanitized environment.
         var permit = launch.Permit;
-        var environment = permit.Diagnostic ? permit.Environment : null;
-        if (!(permit.Fixture || permit.Diagnostic) || ClaudeLaunchArguments.HasForbidden(launch.Arguments) ||
+        var environment = permit.Diagnostic || permit.Chat ? permit.Environment : null;
+        if (!(permit.Fixture || permit.Diagnostic || permit.Chat) || ClaudeLaunchArguments.HasForbidden(launch.Arguments) ||
             !permit.TryConsume(AgentKind.Claude, launch.Executable, launch.Arguments, environment, launch.Model, launch.Effort))
             return AgentStart.Blocked;
         if (!File.Exists(launch.Executable))
@@ -125,6 +127,7 @@ public sealed class ClaudeCodeAdapter(
                             break;
                         }
                         session = id;
+                        SessionId = id;
                         frameObserved?.Invoke("session-model=" + Text(frame, "model"));
                         _active = true;
                     }
