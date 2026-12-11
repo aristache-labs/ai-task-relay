@@ -115,7 +115,7 @@ public sealed class DesktopDemoTests
             var switchAgent = Get<Button>(window, "SwitchButton");
             var active = Get<TextBlock>(window, "ActiveAgent");
             var preview = Get<Border>(window, "PreviewCard");
-            var check = Get<TextBlock>(window, "CheckRows");
+            var checks = Get<ItemsControl>(window, "CheckRows");
 
             await Until(() => stop.IsEnabled && approval.IsVisible);
             Assert.Contains("Codex", active.Text);
@@ -133,7 +133,6 @@ public sealed class DesktopDemoTests
             Assert.Equal("Keep my draft while streaming", composer.Text);
             await Until(() => activity.Text != streamedBefore);
 
-            Click(changeToggle);
             Assert.False(changes.IsVisible);
             Click(changeToggle);
             Assert.True(changes.IsVisible);
@@ -143,7 +142,7 @@ public sealed class DesktopDemoTests
             Assert.False(approval.IsVisible);
             Assert.Equal("Keep my draft while streaming", composer.Text);
             await Until(() => switchAgent.IsEnabled);
-            Assert.Contains("Unverified", check.Text);
+            Assert.Contains(checks.Items.Cast<DemoWindow.CheckRow>(), check => check.Status == CheckStatus.Unverified);
             Assert.False(Directory.Exists(noSaveDirectory));
             Click(switchAgent);
             await Until(() => preview.IsVisible && Get<Button>(window, "CancelPreviewButton").IsEnabled);
@@ -172,9 +171,10 @@ public sealed class DesktopDemoTests
             await Until(() => stop.IsEnabled);
             Assert.Contains("Codex", active.Text);
             Assert.Equal("Codex · simulated\ngpt-6.1-terra / medium", Get<TextBlock>(window, "RailAgent").Text);
-            Assert.Contains("MM tracked.txt", Get<TextBlock>(window, "FileRows").Text);
-            Assert.Contains("?? notes.txt", Get<TextBlock>(window, "FileRows").Text);
-            Assert.Contains("Unverified", check.Text);
+            var files = Get<ItemsControl>(window, "FileRows").Items.Cast<string>();
+            Assert.Contains("MM tracked.txt", files);
+            Assert.Contains("?? notes.txt", files);
+            Assert.Contains(checks.Items.Cast<DemoWindow.CheckRow>(), check => check.Status == CheckStatus.Unverified);
         }
         finally
         {
@@ -218,9 +218,8 @@ public sealed class DesktopDemoTests
             Assert.Equal(["General", "Agents", "Privacy", "Setup", "Keyboard"],
                 Get<TabControl>(window, "SettingsTabs").Items.Cast<TabItem>().Select(tab => (string)tab.Header!));
             Assert.Contains("No-save", Get<TextBlock>(window, "SettingsGeneral").Text);
-            var agents = Get<TextBlock>(window, "SettingsAgents").Text!;
-            Assert.Contains("Codex · simulated\nRequested gpt-6.1-sol / low", agents);
-            Assert.Contains("Claude · simulated\nRequested claude-haiku-5-5 / low", agents);
+            Assert.Contains("gpt-6.1-sol / Low", Get<TextBlock>(window, "CodexSummary").Text);
+            Assert.Contains("claude-haiku-5-5 / Low", Get<TextBlock>(window, "ClaudeSummary").Text);
             Assert.Contains("DPAPI", Get<TextBlock>(window, "SettingsPrivacy").Text);
             Assert.Contains("Esc", Get<TextBlock>(window, "SettingsKeyboard").Text);
 

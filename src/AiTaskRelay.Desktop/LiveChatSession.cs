@@ -50,6 +50,8 @@ internal sealed class LiveChatSession : IRelaySession
     private StringBuilder? _streaming;
     private string _activity = "Working";
     private DateTime _activitySince = DateTime.UtcNow;
+    private int _toolSteps;
+    private bool _hasReasoningSummary;
     private (ChatApproval Request, TaskCompletionSource<bool> Decision)? _approval;
     private string _status = "Nothing has been sent. Choose a model and effort, then send the first message.";
     private int _version;
@@ -300,16 +302,26 @@ internal sealed class LiveChatSession : IRelaySession
     }
 
     /// <summary>The operator's answer to the pending edit or command. A stale answer changes nothing.</summary>
-    private void Step(AgentKind kind, string step, string text)
+    private void Step(StringBuilder reply, AgentKind kind, string step, string text)
     {
-        if (step == "status")
-            lock (_gate)
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+        lock (_gate)
+        {
+            if (_disposed || _streaming != reply)
+                return;
+            if (step == "status")
             {
                 (_activity, _activitySince) = (text, DateTime.UtcNow);
                 _version++;
+                return;
             }
-        else
+            if (step == "tool")
+                _toolSteps++;
+            if (step == "thinking")
+                _hasReasoningSummary = true;
             AddMessage(new TaskMessage($"{kind} · {step}", text));
+        }
     }
 
     internal void Decide(bool approved)
@@ -358,12 +370,14 @@ internal sealed class LiveChatSession : IRelaySession
         var reply = new StringBuilder();
         _streaming = reply;
         (_activity, _activitySince) = ("Working", DateTime.UtcNow);
+        _toolSteps = 0;
+        _hasReasoningSummary = false;
         _providerSessions.TryGetValue(kind, out var resume);
         return _backend.CreateAgent(kind, settings with { Mode = _modes.TryGetValue(kind, out var mode) ? mode : PermissionMode.Ask }, resume, new LiveChatContext(_lease,
             delta => { lock (_gate) { reply.Append(delta); _version++; } },
             (run, outcome) => _relay?.ObserveTurnEnd(run, outcome),
             AskAsync,
-            note => AddMessage(new TaskMessage("Relay", note)), _worktree, (step, text) => Step(kind, step, text)));
+            note => AddMessage(new TaskMessage("Relay", note)), _worktree, (step, text) => Step(reply, kind, step, text)));
     }
 
     private bool Begin(LiveChatAgent agent, string status)
@@ -423,6 +437,18 @@ internal sealed class LiveChatSession : IRelaySession
             if (_disposed)
                 return;
             var text = _streaming?.ToString() ?? "";
+            if (_toolSteps > 0 || !_hasReasoningSummary && text.Length > 0)
+            {
+                var summary = _toolSteps switch
+                {
+                    0 => "",
+                    1 => "1 tool step reported.",
+                    _ => $"{_toolSteps} tool steps reported.",
+                };
+                if (!_hasReasoningSummary)
+                    summary += (_toolSteps > 0 ? " " : "") + "The provider did not send a reasoning summary.";
+                _relay!.AppendMessage(new TaskMessage($"{kind} · activity", summary));
+            }
             if (text.Length > 0)
                 _relay!.AppendMessage(new TaskMessage(kind.ToString(), text));
             if (agent.ProviderSession() is { Length: > 0 } session)

@@ -12,6 +12,41 @@ namespace AiTaskRelay.Core.Tests;
 public sealed class TranscriptLayoutTests
 {
     [AvaloniaFact]
+    public async Task CompactWorkspaceKeepsItsComposerWidthWhenTheDrawerOpens()
+    {
+        var window = new DemoWindow(noSave: true) { Width = 1024, Height = 720 };
+        window.Show();
+        try
+        {
+            var sidebar = Get<StackPanel>(window, "RailCompact");
+            var drawer = Get<Border>(window, "ChangesPanel");
+            var composer = Get<TextBox>(window, "Composer");
+            await Until(() => sidebar.IsVisible && composer.Bounds.Width > 0);
+            var width = composer.Bounds.Width;
+            Assert.False(drawer.IsVisible);
+            Click(Get<Button>(window, "ChangesToggle"));
+            await Until(() => drawer.Bounds.Width == 340);
+            Assert.Equal(width, composer.Bounds.Width);
+            Click(Get<Button>(window, "CloseChangesButton"));
+            Assert.False(drawer.IsVisible);
+
+            Click(Get<Button>(window, "SidebarToggle"));
+            Assert.False(sidebar.IsVisible);
+            Get<TextBox>(window, "TaskSearch").Text = "missing task";
+            await Until(() => !Get<Button>(window, "RailTask").IsVisible);
+            Get<TextBox>(window, "TaskSearch").Text = "fixture";
+            await Until(() => Get<Button>(window, "RailTask").IsVisible);
+        }
+        finally
+        {
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+            window.Close();
+            await Until(() => closed);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task MessagesOfVeryDifferentHeightsNeverOverlap()
     {
         var window = new DemoWindow(noSave: true, historyDirectory: Directory.CreateTempSubdirectory("relay-layout-").FullName);

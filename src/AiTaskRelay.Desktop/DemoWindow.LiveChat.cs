@@ -1,5 +1,6 @@
 using AiTaskRelay.Core;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 
 namespace AiTaskRelay.Desktop;
@@ -13,6 +14,7 @@ public sealed partial class DemoWindow
     private bool _updatingChatPicker;
     private bool _updatingPreferences;
     private AgentKind? _pickerFor;
+    private Guid? _dismissedQuotaRun;
     private LiveChatSession? Chat => _session as LiveChatSession;
 
     // Live chat: nothing is sent until the operator sends a message; switching agents always shows a handoff preview first.
@@ -25,13 +27,14 @@ public sealed partial class DemoWindow
         ModeBadge.Text = "Live";
         var plain = worktree.PrivateGitDirectory is not null;
         SidebarNote.Text = plain ? "Folder edited in place · live agents" : "Linked worktree · live agents";
-        ProjectName.Text = "⌄  " + Path.GetFileName(worktree.Path.TrimEnd(Path.DirectorySeparatorChar));
+        ProjectName.Text = Path.GetFileName(worktree.Path.TrimEnd(Path.DirectorySeparatorChar));
         TaskTitle.Text = RailTaskTitle.Text = "Live chat";
         FilesLabel.Text = plain ? "CHANGED FILES" : "WORKTREE FILES";
         Composer.Watermark = "Message…";
         ActivityLabel.Text = "LIVE";
         ActivityText.Text = "Loading the models each provider lists…";
         ChatPicker.IsVisible = true;
+        DemoComposerSettings.IsVisible = false;
         DisconnectButton.IsVisible = false;
         PreviewModelLabel.Text = "Model";
     }
@@ -69,10 +72,7 @@ public sealed partial class DemoWindow
         try
         {
             var snapshot = chat.Snapshot;
-            ShowLive(snapshot.Active, snapshot.Busy, snapshot.Streaming, snapshot.Activity, snapshot.ActivitySince);
-            // The reply streams inside the chat; this card only carries what needs attention, not routine "finished" lines.
-            ActivityCard.IsVisible = !snapshot.Busy && !snapshot.Status.EndsWith(" finished. Send a follow-up or switch agent.", StringComparison.Ordinal) &&
-                !snapshot.Status.EndsWith(" stopped. Send a follow-up or switch agent.", StringComparison.Ordinal);
+            ShowLive(snapshot);
             if (snapshot.Version == _liveSeen)
                 return;
             _liveSeen = snapshot.Version;
@@ -260,6 +260,8 @@ public sealed partial class DemoWindow
         SendButton.IsEnabled = enabled && !snapshot.Busy && !PreviewCard.IsVisible;
         StopButton.IsEnabled = enabled && snapshot.Busy;
         SwitchButton.IsEnabled = enabled && !snapshot.Busy && !_writerHeld && _record?.Agent is not null && !PreviewCard.IsVisible;
+        ContinueAfterQuota.IsEnabled = SwitchButton.IsEnabled;
+        UpdateChatNotice(snapshot);
         ConfirmButton.IsEnabled = enabled && _preview is not null;
         CancelPreviewButton.IsEnabled = enabled && PreviewCard.IsVisible;
         DemoSelectionPanel.IsEnabled = enabled;
@@ -268,6 +270,28 @@ public sealed partial class DemoWindow
         ApproveButton.IsEnabled = DenyButton.IsEnabled = !_closing && snapshot.Approval is not null;
         RecheckButton.IsEnabled = false;
         NoSaveButton.IsVisible = NewSavedButton.IsVisible = DeleteHistoryButton.IsVisible = false;
+    }
+
+    private void UpdateChatNotice(ChatSnapshot snapshot)
+    {
+        var quota = !snapshot.Busy && !_writerHeld && _record is { Outcome: RunOutcome.ConfirmedQuota, RunId: not null };
+        QuotaNotice.IsVisible = quota && _record!.RunId != _dismissedQuotaRun && !PreviewCard.IsVisible;
+        ActivityCard.IsVisible = !quota && !snapshot.Busy &&
+            !snapshot.Status.EndsWith(" finished. Send a follow-up or switch agent.", StringComparison.Ordinal) &&
+            !snapshot.Status.EndsWith(" stopped. Send a follow-up or switch agent.", StringComparison.Ordinal);
+        if (QuotaNotice.IsVisible)
+        {
+            QuotaTitle.Text = $"{snapshot.Active} reached its usage limit";
+            WaitForAgent.Content = $"Wait for {snapshot.Active}";
+            ContinueAfterQuota.Content = $"Continue with {(snapshot.Active == AgentKind.Codex ? AgentKind.Claude : AgentKind.Codex)}";
+        }
+    }
+
+    private void DismissQuotaNotice(object? sender, RoutedEventArgs args)
+    {
+        _dismissedQuotaRun = _record?.RunId;
+        QuotaNotice.IsVisible = false;
+        Composer.Focus();
     }
 
     // The handoff preview's model and effort selectors serve both Demo and Live chat.
@@ -309,7 +333,7 @@ public sealed partial class DemoWindow
         _updatingPreferences = false;
     }
 
-    private void FillPreference(LiveChatSession chat, AgentKind kind, ComboBox model, Button levels, CheckBox enabled)
+    private void FillPreference(LiveChatSession chat, AgentKind kind, ComboBox model, Button levels, ToggleButton enabled)
     {
         var preference = chat.Preference(kind);
         var all = chat.Listed(kind);

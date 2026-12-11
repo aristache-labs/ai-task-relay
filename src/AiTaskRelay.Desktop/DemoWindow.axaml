@@ -2,16 +2,63 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:AiTaskRelay.Desktop"
         x:Class="AiTaskRelay.Desktop.DemoWindow"
-        Title="AI Task Relay — Demo mode" Width="1230" Height="790" MinWidth="790" MinHeight="620"
+        Title="AI Task Relay — Demo mode" Width="1440" Height="900" MinWidth="790" MinHeight="620"
         WindowStartupLocation="CenterScreen" Background="#15181B" Foreground="#E7EAEE"
+        ExtendClientAreaToDecorationsHint="True" ExtendClientAreaChromeHints="PreferSystemChrome"
+        ExtendClientAreaTitleBarHeightHint="36"
         FontFamily="Segoe UI" FontSize="13">
   <Window.Styles>
     <Style Selector="Button">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="#323840" />
+      <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="6" />
       <Setter Property="Padding" Value="12,6" />
       <Setter Property="FontSize" Value="12.5" />
+    </Style>
+    <Style Selector="Button.tool">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="#A4ACB5" />
+    </Style>
+    <Style Selector="Button.drawerOpen">
+      <Setter Property="Background" Value="#22272C" />
+      <Setter Property="BorderBrush" Value="#3A4048" />
+    </Style>
+    <Style Selector="TextBox.composer:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="#15181B" />
+      <Setter Property="BorderBrush" Value="#2C3238" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="ComboBox.compact">
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Padding" Value="7,3" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.pill">
+      <Setter Property="Background" Value="#1E2B29" />
+      <Setter Property="BorderBrush" Value="#33564A" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Padding" Value="8,4" />
+    </Style>
+    <Style Selector="Border.card.share">
+      <Setter Property="Padding" Value="9,1" />
+      <Setter Property="Background" Value="#15181B" />
+    </Style>
+    <Style Selector="Border.share CheckBox">
+      <Setter Property="MinHeight" Value="31" />
+      <Setter Property="Padding" Value="6,3" />
     </Style>
     <Style Selector="Button.primary">
       <Setter Property="Background" Value="#6FD6B2" />
@@ -35,74 +82,112 @@
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
   </Window.Styles>
-  <Grid RowDefinitions="36,*" ColumnDefinitions="248,*">
+  <Grid x:Name="Shell" RowDefinitions="36,*" ColumnDefinitions="248,*" SizeChanged="ResizeWorkspace">
     <Border Grid.ColumnSpan="2" Background="#0C0E10" BorderBrush="#22272C" BorderThickness="0,0,0,1">
-      <DockPanel Margin="12,0" LastChildFill="False">
+      <Grid Margin="12,0" ColumnDefinitions="220,*,220">
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <TextBlock Text="◫" Foreground="#6FD6B2" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
-          <TextBlock Text="AI Task Relay" FontSize="12" FontWeight="SemiBold" Foreground="#C9CED4" VerticalAlignment="Center" />
+          <PathIcon Data="M 2,3 H 7 V 13 H 2 Z M 9,3 H 14 V 13 H 9 Z" Foreground="#6FD6B2" Width="15" Height="15" />
+          <TextBlock Text="Agent Relay" FontSize="12" FontWeight="SemiBold" Foreground="#C9CED4" VerticalAlignment="Center" />
+          <TextBlock x:Name="ModeBadge" Text="Demo mode" Foreground="#EAC784" FontSize="11" VerticalAlignment="Center" />
         </StackPanel>
-        <Border DockPanel.Dock="Right" VerticalAlignment="Center" CornerRadius="4" Background="#29251B" Padding="8,2">
-          <TextBlock x:Name="ModeBadge" Text="Demo mode" Foreground="#EAC784" FontWeight="SemiBold" FontSize="11" />
-        </Border>
-      </DockPanel>
+        <TextBlock Grid.Column="1" Classes="label" FontWeight="Normal" FontSize="12"
+                   VerticalAlignment="Center" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis">
+          <TextBlock.Text>
+            <MultiBinding StringFormat="{}{0} — {1}">
+              <Binding Path="Text" ElementName="ProjectName" />
+              <Binding Path="Text" ElementName="TaskTitle" />
+            </MultiBinding>
+          </TextBlock.Text>
+        </TextBlock>
+      </Grid>
     </Border>
     <Border Grid.Row="1" Background="#111417" BorderBrush="#22272C" BorderThickness="0,0,1,0">
-      <DockPanel Margin="13,18">
-        <StackPanel DockPanel.Dock="Bottom" Spacing="7" Margin="4,0">
-          <TextBlock x:Name="HistoryStatus" Classes="muted" TextWrapping="Wrap" />
-          <TextBlock x:Name="SidebarNote" Classes="muted" FontSize="11" Text="Local fixture · simulated agents" />
-          <Button x:Name="SettingsButton" Content="Settings" Click="OpenSettings" />
-          <Button x:Name="NoSaveButton" Content="New no-save task" Click="NewNoSave" />
-          <Button x:Name="NewSavedButton" Content="Open saved demo" Click="OpenSaved" IsVisible="False" />
-          <Button x:Name="DeleteHistoryButton" Content="Delete Relay history…" Click="AskDeleteHistory" />
-          <Border x:Name="DeleteConfirmation" Classes="card" IsVisible="False">
-            <StackPanel Spacing="7">
-              <TextBlock Text="Delete the saved conversation and its recovery copies? Your worktree files stay in place." TextWrapping="Wrap" />
-              <Button x:Name="ConfirmDeleteButton" Content="Delete history" Click="DeleteHistory" />
-              <Button Content="Cancel" Click="CancelDeleteHistory" />
-            </StackPanel>
-          </Border>
-        </StackPanel>
-        <StackPanel Spacing="13">
-          <TextBlock Classes="label" Text="PROJECTS" Margin="4,0" />
-          <TextBlock x:Name="ProjectName" Text="⌄  relay-fixture" FontWeight="SemiBold" Margin="4,0" />
-          <Border Background="#1E2328" CornerRadius="6" BorderThickness="2,0,0,0" BorderBrush="#6FD6B2" Padding="10,7">
-            <StackPanel Spacing="4">
-              <TextBlock x:Name="RailTaskTitle" Text="Continue the fixture" TextWrapping="Wrap" />
-              <TextBlock x:Name="RailAgent" Classes="muted" FontSize="11" />
-            </StackPanel>
-          </Border>
+      <DockPanel>
+        <Border DockPanel.Dock="Bottom" BorderBrush="#22272C" BorderThickness="0,1,0,0" Padding="8,6,8,12">
+          <StackPanel Spacing="5">
+            <Button x:Name="SettingsButton" HorizontalAlignment="Stretch" Click="OpenSettings" AutomationProperties.Name="Settings"
+                    BorderThickness="0" Padding="7,5">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="⚙" FontSize="15" />
+                <TextBlock Text="Settings" VerticalAlignment="Center" IsVisible="{Binding IsVisible, ElementName=RailDetails}" />
+              </StackPanel>
+            </Button>
+            <TextBlock x:Name="HistoryStatus" Classes="label" Margin="7,0" TextWrapping="Wrap"
+                       IsVisible="{Binding IsVisible, ElementName=RailDetails}" />
+          </StackPanel>
+        </Border>
+        <StackPanel Margin="8,8,8,0" Spacing="5">
+          <DockPanel>
+            <Button x:Name="SidebarToggle" DockPanel.Dock="Right" Classes="tool" Content="◫" FontSize="16"
+                    Click="ToggleSidebar" AutomationProperties.Name="Collapse sidebar" ToolTip.Tip="Toggle sidebar" />
+            <TextBlock Classes="label" Text="PROJECTS" Margin="6,0" VerticalAlignment="Center"
+                       IsVisible="{Binding IsVisible, ElementName=RailDetails}" />
+          </DockPanel>
+          <StackPanel x:Name="RailDetails" Spacing="8">
+            <TextBox x:Name="TaskSearch" Watermark="Search tasks" AutomationProperties.Name="Search tasks"
+                     ToolTip.Tip="Ctrl+K" TextChanged="FilterTasks" MinHeight="30" FontSize="12"
+                     Background="#181C20" BorderBrush="#262B31" />
+            <TextBlock x:Name="ProjectName" Text="relay-fixture" FontWeight="SemiBold" Margin="6,4,0,0"
+                       TextTrimming="CharacterEllipsis" />
+            <Button x:Name="RailTask" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="ReturnToTask"
+                    AutomationProperties.Name="{Binding Text, ElementName=RailTaskTitle}"
+                    Background="#1E2328" BorderThickness="2,0,0,0" BorderBrush="#6FD6B2" Padding="7,4"
+                    ToolTip.Tip="{Binding Text, ElementName=RailAgent}">
+              <DockPanel>
+                <Border DockPanel.Dock="Right" Classes="pill" Padding="5,1" Margin="5,0,0,0">
+                  <TextBlock x:Name="RailAgentBadge" FontSize="10" Foreground="#6FD6B2" />
+                </Border>
+                <TextBlock x:Name="RailTaskTitle" Text="Continue the fixture" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+              </DockPanel>
+            </Button>
+            <TextBlock x:Name="RailAgent" IsVisible="False" />
+            <TextBlock x:Name="SidebarNote" Classes="label" FontWeight="Normal" Margin="6,0"
+                       Text="Local fixture · simulated agents" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel x:Name="RailCompact" IsVisible="False" Spacing="5">
+            <Button Classes="tool" Content="⌕" FontSize="18" Click="SearchTasks" AutomationProperties.Name="Search tasks" ToolTip.Tip="Search tasks (Ctrl+K)" />
+            <Button Classes="tool" Content="◈" Click="ReturnToTask" Background="#1E2328" Foreground="#6FD6B2"
+                    AutomationProperties.Name="{Binding Text, ElementName=RailTaskTitle}" ToolTip.Tip="{Binding Text, ElementName=RailTaskTitle}" />
+          </StackPanel>
         </StackPanel>
       </DockPanel>
     </Border>
-    <Grid Grid.Row="1" Grid.Column="1" RowDefinitions="48,*" ColumnDefinitions="*,Auto">
+    <Grid x:Name="Workspace" Grid.Row="1" Grid.Column="1" RowDefinitions="48,*" ColumnDefinitions="*,Auto">
       <Border Grid.ColumnSpan="2" BorderBrush="#22272C" BorderThickness="0,0,0,1">
         <DockPanel Margin="20,0,12,0" VerticalAlignment="Center">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
             <Border CornerRadius="6" Background="#1A2B26" BorderBrush="#3A6B5C" BorderThickness="1" Padding="10,4" VerticalAlignment="Center">
-              <TextBlock x:Name="ActiveAgent" Foreground="#6FD6B2" FontWeight="SemiBold" FontSize="12" />
+              <TextBlock x:Name="ActiveAgent" Text="●  No active run" Foreground="#6FD6B2" FontWeight="SemiBold" FontSize="12" />
             </Border>
-            <ComboBox x:Name="ViewSelector" SelectedIndex="0" MinWidth="104" VerticalAlignment="Center" SelectionChanged="ViewChanged"
-                      ToolTip.Tip="Transcript view. Normal: replies and Relay notes. Focus: only your messages and the replies. Thinking: adds the agents' reasoning. Verbose: adds every command and tool step.">
-              <ComboBoxItem Content="Normal" />
-              <ComboBoxItem Content="Focus" />
-              <ComboBoxItem Content="Thinking" />
-              <ComboBoxItem Content="Verbose" />
+            <ComboBox x:Name="ViewSelector" Classes="compact" SelectedIndex="0" MinWidth="84" SelectionChanged="ViewChanged"
+                      AutomationProperties.Name="Transcript view"
+                      ToolTip.Tip="Choose how much activity appears in the conversation.">
+              <ComboBoxItem Content="Normal" ToolTip.Tip="Conversation, Relay notes, and simple progress." />
+              <ComboBoxItem Content="Focus" ToolTip.Tip="Messages, replies, and handoffs." />
+              <ComboBoxItem Content="Thinking" ToolTip.Tip="Detailed progress and any reasoning summaries the provider shares." />
+              <ComboBoxItem Content="Verbose" ToolTip.Tip="Detailed progress, provider summaries, and individual tool and command entries." />
             </ComboBox>
-            <Button x:Name="ChangesToggle" Content="Changes &amp; Checks" Click="ToggleChanges" />
+            <Button x:Name="ChangesToggle" Click="ToggleChanges" AutomationProperties.Name="Changes &amp; checks">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <TextBlock Text="◫" />
+                <TextBlock Text="Changes &amp; checks" />
+                <TextBlock x:Name="FileCount" Classes="muted" FontFamily="Consolas" />
+              </StackPanel>
+            </Button>
           </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="11" VerticalAlignment="Center">
-            <TextBlock x:Name="TaskTitle" Text="Continue the fixture" FontSize="14" FontWeight="SemiBold" />
-            <TextBlock x:Name="WorkspaceLabel" Text="linked worktree" Classes="muted" FontFamily="Consolas" VerticalAlignment="Center" />
-          </StackPanel>
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+            <TextBlock x:Name="TaskTitle" Text="Continue the fixture" FontSize="14" FontWeight="SemiBold" MaxWidth="225"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            <TextBlock x:Name="WorkspaceLabel" Grid.Column="1" Text="linked worktree" Classes="label" FontWeight="Normal"
+                       FontFamily="Consolas" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          </Grid>
         </DockPanel>
       </Border>
-      <Grid Grid.Row="1" Margin="28,16" MaxWidth="780" RowDefinitions="*,Auto,Auto,Auto,Auto" RowSpacing="10">
+      <Grid x:Name="Conversation" Grid.Row="1" Margin="28,12,28,16" MaxWidth="724" RowDefinitions="*,Auto,Auto,Auto,Auto">
         <local:TranscriptListBox x:Name="ChatList" Background="Transparent" BorderThickness="0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Shared conversation">
           <ListBox.ItemsPanel>
-            <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+            <ItemsPanelTemplate><VirtualizingStackPanel VerticalAlignment="Bottom" /></ItemsPanelTemplate>
           </ListBox.ItemsPanel>
           <ListBox.Styles>
             <Style Selector="ListBoxItem">
@@ -133,32 +218,65 @@
               <Setter Property="CornerRadius" Value="12"/>
               <Setter Property="HorizontalAlignment" Value="Center"/>
             </Style>
+            <Style Selector="Border.toolStep">
+              <Setter Property="Background" Value="#181C20" />
+              <Setter Property="BorderBrush" Value="#262B31" />
+              <Setter Property="BorderThickness" Value="1" />
+              <Setter Property="CornerRadius" Value="8" />
+              <Setter Property="Padding" Value="12,7" />
+              <Setter Property="HorizontalAlignment" Value="Stretch" />
+            </Style>
           </ListBox.Styles>
           <ListBox.ItemTemplate>
             <DataTemplate>
               <Border Classes.bubble="{Binding IsUser}" Classes.note="{Binding IsNote}" Classes.handoff="{Binding IsHandoff}"
+                      Classes.toolStep="{Binding IsTool}"
                       HorizontalAlignment="{Binding Alignment}" MaxWidth="{Binding Width}">
                 <StackPanel Spacing="6">
-                  <TextBlock Text="{Binding Author}" IsVisible="{Binding IsAgent}" FontSize="12" FontWeight="SemiBold" Foreground="#C9CED4" />
+                  <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsAgent}">
+                    <TextBlock Text="{Binding AgentName}" FontSize="12" FontWeight="SemiBold" Foreground="#C9CED4" />
+                    <TextBlock Text="{Binding AgentDetail}" FontSize="12" Foreground="#A4ACB5" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding DetailLabel}" IsVisible="{Binding HasDetailLabel}" Classes="label" />
                   <StackPanel Orientation="Horizontal" Spacing="7" IsVisible="{Binding HasStatus}">
                     <TextBlock Text="●" Foreground="#E0875A" FontSize="10" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding Status}" Foreground="#A4ACB5" FontSize="12.5" />
                   </StackPanel>
                   <SelectableTextBlock local:MarkdownText.Text="{Binding Text}" TextWrapping="Wrap" IsVisible="{Binding HasText}"
-                                       FontSize="{Binding TextSize}" LineHeight="{Binding TextLine}" Foreground="{Binding TextBrush}" />
+                                       FontFamily="{Binding TextFont}" FontSize="{Binding TextSize}"
+                                       LineHeight="{Binding TextLine}" Foreground="{Binding TextBrush}" />
                 </StackPanel>
               </Border>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </local:TranscriptListBox>
-        <Border x:Name="ActivityCard" Grid.Row="1" Classes="card">
-          <StackPanel Spacing="5">
-            <TextBlock x:Name="ActivityLabel" Classes="label" />
-            <TextBlock x:Name="ActivityText" TextWrapping="Wrap" Classes="muted" MinHeight="19"/>
-            <Button x:Name="RecheckButton" Content="Recheck writer" IsVisible="False" Click="RecheckWriter" />
-          </StackPanel>
-        </Border>
-        <Border x:Name="ApprovalCard" Grid.Row="2" Classes="card" IsVisible="False">
+        <Grid Grid.Row="1">
+          <Border x:Name="ActivityCard" Classes="card" Padding="12,7" Margin="0,6,0,8">
+            <StackPanel Spacing="3">
+              <TextBlock x:Name="ActivityLabel" Classes="label" />
+              <TextBlock x:Name="ActivityText" TextWrapping="Wrap" Classes="muted" MinHeight="19"/>
+              <Button x:Name="RecheckButton" Content="Recheck writer" IsVisible="False" Click="RecheckWriter" />
+            </StackPanel>
+          </Border>
+          <Border x:Name="QuotaNotice" Classes="card" Margin="0,6,0,8" IsVisible="False"
+                  Background="#26231D" BorderBrush="#675334" CornerRadius="10">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <TextBlock Text="⚠" Foreground="#F0C877" FontSize="17" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Spacing="2">
+                  <TextBlock x:Name="QuotaTitle" FontWeight="SemiBold" Foreground="#F0C877"
+                             AutomationProperties.LiveSetting="Polite" />
+                  <TextBlock Text="Your changes are saved in the worktree." Classes="muted" TextWrapping="Wrap" />
+                </StackPanel>
+              </Grid>
+              <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
+                <Button x:Name="WaitForAgent" Click="DismissQuotaNotice" />
+                <Button x:Name="ContinueAfterQuota" Classes="primary" Click="Switch" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+        </Grid>
+        <Border x:Name="ApprovalCard" Grid.Row="2" Classes="card" Margin="0,0,0,8" IsVisible="False">
           <StackPanel Spacing="8">
             <TextBlock x:Name="ApprovalTitle" Text="Simulated approval · continue the fixture check" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock x:Name="ApprovalDetail" Classes="muted" FontFamily="Consolas" TextWrapping="Wrap" IsVisible="False" />
@@ -169,139 +287,268 @@
             </StackPanel>
           </StackPanel>
         </Border>
-        <Border x:Name="PreviewCard" Grid.Row="3" Classes="card" IsVisible="False" BorderBrush="#40584E">
-          <StackPanel Spacing="8">
-            <TextBlock x:Name="PreviewTitle" FontSize="15" FontWeight="SemiBold" Foreground="#6FD6B2" />
-            <TextBlock x:Name="PreviewNote" Text="Review the exact context the receiving fake agent will get." Classes="muted" TextWrapping="Wrap" />
-            <Grid x:Name="DemoSelectionPanel" ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="False">
-              <StackPanel Spacing="4">
-                <TextBlock x:Name="PreviewModelLabel" Text="Simulated model" Classes="muted" />
-                <ComboBox x:Name="DemoModelSelector" HorizontalAlignment="Stretch" AutomationProperties.Name="Simulated receiving agent model"
-                          SelectionChanged="DemoSelectionChanged" />
-              </StackPanel>
-              <StackPanel Grid.Column="1" Spacing="4">
-                <TextBlock Text="Effort" Classes="muted" />
-                <ComboBox x:Name="DemoEffortSelector" DisplayMemberBinding="{Binding Converter={x:Static local:EffortNames.Converter}}" HorizontalAlignment="Stretch" AutomationProperties.Name="Simulated receiving agent effort"
-                          SelectionChanged="DemoSelectionChanged" />
-              </StackPanel>
-            </Grid>
-            <WrapPanel x:Name="SharePanel" ItemSpacing="14" LineSpacing="4" IsVisible="False">
-              <TextBlock Text="Share:" Classes="muted" VerticalAlignment="Center" />
-              <CheckBox x:Name="ShareRequest" Content="Request" IsChecked="True" IsCheckedChanged="ShareChanged" />
-              <CheckBox x:Name="ShareFindings" Content="Last reply (findings)" IsChecked="True" IsCheckedChanged="ShareChanged" />
-              <CheckBox x:Name="ShareFiles" Content="Changed files" IsChecked="True" IsCheckedChanged="ShareChanged" />
-              <CheckBox x:Name="ShareChecks" Content="Check results" IsChecked="True" IsCheckedChanged="ShareChanged" />
-              <CheckBox x:Name="ShareTranscript" Content="Full transcript" IsChecked="False" IsCheckedChanged="ShareChanged" />
-            </WrapPanel>
-            <TextBlock x:Name="PreviewRequested" IsVisible="False" Foreground="#EAC784" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <ScrollViewer MaxHeight="215" HorizontalScrollBarVisibility="Disabled">
-              <SelectableTextBlock x:Name="PreviewText" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" LineHeight="17" />
-            </ScrollViewer>
-            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+        <Border x:Name="PreviewCard" Grid.Row="3" Classes="card" Margin="0,0,0,12" IsVisible="False"
+                Background="#1A1E22" BorderBrush="#323840" CornerRadius="10" Padding="0">
+          <DockPanel>
+            <Border DockPanel.Dock="Top" BorderBrush="#262B31" BorderThickness="0,0,0,1" Padding="14,10">
+              <TextBlock x:Name="PreviewTitle" FontWeight="SemiBold" TextWrapping="Wrap" />
+            </Border>
+            <WrapPanel DockPanel.Dock="Bottom" Margin="14,0,14,12" ItemSpacing="8" LineSpacing="5" HorizontalAlignment="Right">
               <Button x:Name="CancelPreviewButton" Content="Cancel" Click="CancelPreview" />
               <Button x:Name="ReviewDemoSelectionButton" Content="Review updated handoff" Classes="primary" Click="Switch" IsVisible="False" />
               <Button x:Name="ConfirmButton" Classes="primary" Content="Confirm handoff" Click="Confirm" />
-            </StackPanel>
-          </StackPanel>
+            </WrapPanel>
+            <ScrollViewer x:Name="PreviewScroll" MaxHeight="390" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Spacing="8" Margin="14,10">
+                <TextBlock x:Name="PreviewNote" Text="Review the exact context the receiving fake agent will get." Classes="muted" TextWrapping="Wrap" />
+                <StackPanel x:Name="SharePanel" Spacing="5" IsVisible="False">
+                  <Border Classes="card share"><CheckBox x:Name="ShareRequest" Content="Original request" IsChecked="True" IsCheckedChanged="ShareChanged" HorizontalAlignment="Stretch" /></Border>
+                  <Border Classes="card share"><CheckBox x:Name="ShareFindings" Content="Last reply (findings)" IsChecked="True" IsCheckedChanged="ShareChanged" HorizontalAlignment="Stretch" /></Border>
+                  <Border Classes="card share"><CheckBox x:Name="ShareFiles" Content="Changed files" IsChecked="True" IsCheckedChanged="ShareChanged" HorizontalAlignment="Stretch" /></Border>
+                  <Border Classes="card share"><CheckBox x:Name="ShareChecks" Content="Check results" IsChecked="True" IsCheckedChanged="ShareChanged" HorizontalAlignment="Stretch" /></Border>
+                  <Border Classes="card share"><CheckBox x:Name="ShareTranscript" Content="Full conversation transcript" IsChecked="False" IsCheckedChanged="ShareChanged" HorizontalAlignment="Stretch" /></Border>
+                </StackPanel>
+                <TextBlock x:Name="PreviewRequested" IsVisible="False" Foreground="#EAC784" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Grid x:Name="DemoSelectionPanel" ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="False">
+                  <StackPanel Spacing="4">
+                    <TextBlock x:Name="PreviewModelLabel" Text="Simulated model" Classes="muted" />
+                    <ComboBox x:Name="DemoModelSelector" HorizontalAlignment="Stretch" AutomationProperties.Name="Receiving agent model"
+                              SelectionChanged="DemoSelectionChanged" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="4">
+                    <TextBlock Text="Effort" Classes="muted" />
+                    <ComboBox x:Name="DemoEffortSelector" DisplayMemberBinding="{Binding Converter={x:Static local:EffortNames.Converter}}"
+                              HorizontalAlignment="Stretch" AutomationProperties.Name="Receiving agent effort" SelectionChanged="DemoSelectionChanged" />
+                  </StackPanel>
+                </Grid>
+                <Border Classes="card share" Padding="10">
+                  <SelectableTextBlock x:Name="PreviewText" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" LineHeight="17" />
+                </Border>
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
         </Border>
         <Border Grid.Row="4" Classes="card" Background="#1B1F23" BorderBrush="#2C3238" CornerRadius="10" Padding="8">
-          <StackPanel Spacing="8">
+          <StackPanel Spacing="5">
             <TextBox x:Name="Composer" Watermark="Reply in the shared conversation…" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48"
-                     Background="Transparent" BorderThickness="0" FontSize="14"
+                     Classes="composer" Background="Transparent" BorderThickness="0" FontSize="14" MaxHeight="138"
                      AutomationProperties.Name="Message composer" KeyDown="ComposerKeyDown" />
-            <WrapPanel x:Name="ChatPicker" ItemSpacing="7" LineSpacing="7" IsVisible="False">
-              <Border Background="#1A2B26" BorderBrush="#3A6B5C" BorderThickness="1" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
-                <TextBlock x:Name="ChatAgentLabel" FontWeight="SemiBold" FontSize="12" Foreground="#6FD6B2" />
-              </Border>
-              <ComboBox x:Name="ChatModelSelector" MinWidth="170" AutomationProperties.Name="Model for the active agent"
-                        SelectionChanged="ChatPickerChanged" PlaceholderText="Model" />
-              <ComboBox x:Name="ChatEffortSelector" MinWidth="110" DisplayMemberBinding="{Binding Converter={x:Static local:EffortNames.Converter}}" AutomationProperties.Name="Effort for the active agent"
-                        SelectionChanged="ChatPickerChanged" PlaceholderText="Effort" />
-              <ComboBox x:Name="ChatModeSelector" MinWidth="150" AutomationProperties.Name="Permissions for the active agent"
-                        SelectionChanged="ChatModeChanged" PlaceholderText="Permissions" />
-              <TextBlock x:Name="ChatModeWarning" Foreground="#FF8A80" FontSize="11" VerticalAlignment="Center" IsVisible="False"
-                         Text="No approvals: the agent can do anything" />
-            </WrapPanel>
             <DockPanel>
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="7">
-                <Button x:Name="StopButton" Content="Stop" Click="Stop" IsEnabled="False"/>
-                <Button x:Name="SwitchButton" Content="Switch agent" Click="Switch" IsEnabled="False"/>
-                <Button x:Name="SendButton" Content="Send" Classes="primary" Click="Send" IsEnabled="False"/>
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="7">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom" Margin="6,0,0,0">
                 <TextBlock Classes="muted" Text="Enter to send" FontSize="11" VerticalAlignment="Center" />
+                <Button x:Name="SendButton" Classes="tool" Background="#2C3238" Foreground="#E7EAEE" Content="↑" FontSize="16"
+                        AutomationProperties.Name="Send" ToolTip.Tip="Send (Enter)" Click="Send" IsEnabled="False" />
               </StackPanel>
+              <WrapPanel ItemSpacing="6" LineSpacing="5">
+                <Border Classes="pill">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Ellipse Fill="#6FD6B2" Width="6" Height="6" VerticalAlignment="Center" />
+                    <TextBlock x:Name="ChatAgentLabel" Text="Idle" FontWeight="SemiBold" FontSize="12" Foreground="#6FD6B2" />
+                  </StackPanel>
+                </Border>
+                <Border x:Name="DemoComposerSettings" Classes="card" Padding="7,5" VerticalAlignment="Center" IsVisible="False">
+                  <TextBlock x:Name="DemoComposerSelection" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="270" />
+                </Border>
+                <WrapPanel x:Name="ChatPicker" ItemSpacing="6" LineSpacing="5" IsVisible="False" VerticalAlignment="Center">
+                  <ComboBox x:Name="ChatModelSelector" Classes="compact" MinWidth="110" MaxWidth="190"
+                            AutomationProperties.Name="Model for the active agent" SelectionChanged="ChatPickerChanged" PlaceholderText="Model" />
+                  <ComboBox x:Name="ChatEffortSelector" Classes="compact" MinWidth="75"
+                            DisplayMemberBinding="{Binding Converter={x:Static local:EffortNames.Converter}}" AutomationProperties.Name="Effort for the active agent"
+                            SelectionChanged="ChatPickerChanged" PlaceholderText="Effort" />
+                  <ComboBox x:Name="ChatModeSelector" Classes="compact" MinWidth="114" AutomationProperties.Name="Permissions for the active agent"
+                            SelectionChanged="ChatModeChanged" PlaceholderText="Permissions" />
+                </WrapPanel>
+                <Button x:Name="SwitchButton" Content="⇄  Switch agent" Click="Switch" IsEnabled="False" VerticalAlignment="Center"
+                        AutomationProperties.Name="Switch agent" />
+                <Button x:Name="StopButton" Content="Stop" Click="Stop" IsEnabled="False" VerticalAlignment="Center" />
+              </WrapPanel>
             </DockPanel>
+            <TextBlock x:Name="ChatModeWarning" Foreground="#FF8A80" FontSize="11" IsVisible="False"
+                       Text="No approvals: the agent can do anything" />
           </StackPanel>
         </Border>
       </Grid>
-      <Border x:Name="ChangesPanel" Grid.Row="1" Grid.Column="1" Width="300" Background="#121518"
-              BorderBrush="#22272C" BorderThickness="1,0,0,0" Padding="14">
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Spacing="13">
-            <TextBlock Text="Changes &amp; Checks" FontSize="15" FontWeight="SemiBold" />
-            <TextBlock Text="CHECKS" Classes="label" />
-            <Border Classes="card"><TextBlock x:Name="CheckRows" TextWrapping="Wrap" LineHeight="22" /></Border>
-            <StackPanel x:Name="RunsSection" Spacing="13" IsVisible="False">
-              <TextBlock Text="RUNS · MODEL AND EFFORT" Classes="label" />
-              <Border Classes="card"><TextBlock x:Name="RunRows" TextWrapping="Wrap" FontSize="12" LineHeight="19" AutomationProperties.Name="Run diagnostics" /></Border>
-              <Button x:Name="CopyDiagnosticsButton" Content="Copy diagnostics" Click="CopyDiagnostics" IsEnabled="False" />
+      <Border x:Name="ChangesPanel" Grid.Row="1" Grid.Column="1" Width="360" HorizontalAlignment="Right"
+              Background="#121518" BorderBrush="#262B31" BorderThickness="1,0,0,0" IsVisible="False" KeyDown="ChangesKeyDown">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" BorderBrush="#22272C" BorderThickness="0,0,0,1" Padding="16,4,8,4">
+            <DockPanel>
+              <Button x:Name="CloseChangesButton" DockPanel.Dock="Right" Classes="tool" Content="×" FontSize="17"
+                      Click="ToggleChanges" AutomationProperties.Name="Close changes and checks" ToolTip.Tip="Close panel" />
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Text="Changes &amp; checks" FontWeight="SemiBold" />
+                <TextBlock x:Name="ChangesAgent" Classes="muted" FontSize="12" />
+              </StackPanel>
+            </DockPanel>
+          </Border>
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="12" Margin="16,12">
+              <TextBlock Text="CHECKS" Classes="label" />
+              <TextBlock x:Name="NoChecks" Text="No checks recorded yet." Classes="muted" />
+              <ItemsControl x:Name="CheckRows">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Classes="card" Padding="10,7" Margin="0,0,0,5">
+                      <DockPanel>
+                        <Border DockPanel.Dock="Right" Background="#242931" CornerRadius="11" Padding="8,3" Margin="8,0,0,0"
+                                VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Status}" FontSize="12" Foreground="{Binding StatusBrush}" />
+                        </Border>
+                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <StackPanel x:Name="RunsSection" Spacing="13" IsVisible="False">
+                <TextBlock Text="RUNS · MODEL AND EFFORT" Classes="label" />
+                <Border Classes="card"><TextBlock x:Name="RunRows" TextWrapping="Wrap" FontSize="12" LineHeight="19" AutomationProperties.Name="Run diagnostics" /></Border>
+                <Button x:Name="CopyDiagnosticsButton" Content="Copy diagnostics" Click="CopyDiagnostics" IsEnabled="False" />
+              </StackPanel>
+              <TextBlock x:Name="FilesLabel" Text="WORKTREE FILES" Classes="label" />
+              <TextBlock x:Name="NoFiles" Text="No changed files." Classes="muted" />
+              <ItemsControl x:Name="FileRows">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Classes="card" Padding="10,7" Margin="0,0,0,5">
+                      <SelectableTextBlock Text="{Binding}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" />
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock x:Name="ChangeSummary" Classes="muted" TextWrapping="Wrap" FontSize="11" />
             </StackPanel>
-            <TextBlock x:Name="FilesLabel" Text="WORKTREE FILES" Classes="label" />
-            <Border Classes="card"><TextBlock x:Name="FileRows" TextWrapping="Wrap" FontFamily="Consolas" LineHeight="21" /></Border>
-            <TextBlock x:Name="ChangeSummary" Classes="muted" TextWrapping="Wrap" FontSize="11" />
-          </StackPanel>
-        </ScrollViewer>
+          </ScrollViewer>
+        </DockPanel>
       </Border>
     </Grid>
-    <Border x:Name="SettingsCard" Grid.Row="1" Grid.Column="1" Classes="card" Margin="24" IsVisible="False"
+    <Border x:Name="SettingsCard" Grid.Row="1" Grid.Column="1" IsVisible="False"
             Background="#15181B" ZIndex="10" KeyDown="SettingsKeyDown">
       <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-          <Button x:Name="CloseSettingsButton" DockPanel.Dock="Right" Content="Close" Click="CloseSettings" />
-          <TextBlock Text="Settings" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-        </DockPanel>
-        <TabControl x:Name="SettingsTabs">
-          <TabItem Header="General"><TextBlock x:Name="SettingsGeneral" TextWrapping="Wrap" LineHeight="20" Margin="0,10" /></TabItem>
-          <TabItem Header="Agents">
-            <StackPanel Spacing="10" Margin="0,10">
-              <TextBlock x:Name="SettingsAgents" TextWrapping="Wrap" LineHeight="20" />
-              <Grid x:Name="ChatAgentSettings" ColumnDefinitions="90,*,190,200,60" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8" IsVisible="False">
-                <TextBlock Text="Provider" Classes="label" />
-                <TextBlock Grid.Column="1" Text="Preferred model" Classes="label" />
-                <TextBlock Grid.Column="2" Text="Available reasoning levels" Classes="label" />
-                <TextBlock Grid.Column="3" Text="Permissions" Classes="label" />
-                <TextBlock Grid.Column="4" Text="On" Classes="label" />
-                <TextBlock Grid.Row="1" Text="Codex" VerticalAlignment="Center" />
-                <ComboBox x:Name="CodexPreferredModel" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex preferred model" SelectionChanged="PreferenceChanged" />
-                <Button x:Name="CodexLevels" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex reasoning levels shown in the picker" />
-                <ComboBox x:Name="CodexModeSetting" Grid.Row="1" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex permissions" SelectionChanged="ChatModeChanged" />
-                <CheckBox x:Name="CodexEnabled" Grid.Row="1" Grid.Column="4" AutomationProperties.Name="Codex on" IsCheckedChanged="PreferenceChanged" />
-                <TextBlock Grid.Row="2" Text="Claude" VerticalAlignment="Center" />
-                <ComboBox x:Name="ClaudePreferredModel" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude preferred model" SelectionChanged="PreferenceChanged" />
-                <Button x:Name="ClaudeLevels" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude reasoning levels shown in the picker" />
-                <ComboBox x:Name="ClaudeModeSetting" Grid.Row="2" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude permissions" SelectionChanged="ChatModeChanged" />
-                <CheckBox x:Name="ClaudeEnabled" Grid.Row="2" Grid.Column="4" AutomationProperties.Name="Claude on" IsCheckedChanged="PreferenceChanged" />
-              </Grid>
-              <CheckBox x:Name="BringToFrontOnApproval" IsChecked="True" IsVisible="False"
-                        Content="Bring Relay to the front when an agent asks for approval" />
-              <StackPanel x:Name="AgentStatusPanel" Spacing="8" IsVisible="False">
-                <TextBlock x:Name="AgentStatusText" TextWrapping="Wrap" FontFamily="Consolas" LineHeight="18" />
-                <ComboBox x:Name="CodexExecutable" HorizontalAlignment="Stretch" IsVisible="False" AutomationProperties.Name="Codex executable" SelectionChanged="ExecutableChosen" />
-                <ComboBox x:Name="ClaudeExecutable" HorizontalAlignment="Stretch" IsVisible="False" AutomationProperties.Name="Claude executable" SelectionChanged="ExecutableChosen" />
-                <WrapPanel ItemSpacing="8" LineSpacing="8">
-                  <Button x:Name="RefreshCodexButton" Content="Refresh Codex" Click="RefreshCodex" />
-                  <Button x:Name="RefreshClaudeButton" Content="Refresh Claude" Click="RefreshClaude" />
-                  <Button x:Name="CodexSignInButton" Content="Sign in to Codex" Click="SignInCodex" />
-                  <Button x:Name="CodexDeviceSignInButton" Content="Codex device code" Click="SignInCodexDevice" />
-                  <Button x:Name="CancelSignInButton" Content="Cancel sign-in" Click="CancelSignIn" IsVisible="False" />
-                  <Button x:Name="ClaudeSignInButton" Content="Sign in to Claude (terminal)" Click="SignInClaude" />
-                </WrapPanel>
-                <TextBlock x:Name="SignInText" TextWrapping="Wrap" />
-              </StackPanel>
-            </StackPanel>
+        <Border DockPanel.Dock="Top" Height="48" Padding="20,0" BorderBrush="#22272C" BorderThickness="0,0,0,1">
+          <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Button x:Name="CloseSettingsButton" Content="‹  Back to task" Click="CloseSettings" />
+            <TextBlock Text="Settings" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+        <TabControl x:Name="SettingsTabs" TabStripPlacement="Left" SelectedIndex="1">
+          <TabControl.Styles>
+            <Style Selector="TabItem">
+              <Setter Property="Width" Value="160" />
+              <Setter Property="Margin" Value="10,0" />
+              <Setter Property="MinHeight" Value="32" />
+              <Setter Property="HorizontalContentAlignment" Value="Left" />
+              <Setter Property="Padding" Value="12,5" />
+              <Setter Property="FontSize" Value="13" />
+            </Style>
+            <Style Selector="TabItem:selected">
+              <Setter Property="Background" Value="#1E2328" />
+              <Setter Property="Foreground" Value="#6FD6B2" />
+            </Style>
+          </TabControl.Styles>
+          <TabItem Header="General">
+            <Border Classes="card" Margin="32,18" MaxWidth="680" HorizontalAlignment="Left" VerticalAlignment="Top">
+              <TextBlock x:Name="SettingsGeneral" TextWrapping="Wrap" LineHeight="20" />
+            </Border>
           </TabItem>
-          <TabItem Header="Privacy"><TextBlock x:Name="SettingsPrivacy" TextWrapping="Wrap" LineHeight="20" Margin="0,10" /></TabItem>
+          <TabItem Header="Agents">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Spacing="10" Margin="32,18" MaxWidth="700" HorizontalAlignment="Left">
+                <TextBlock Text="Agents" FontWeight="SemiBold" FontSize="14" />
+                <TextBlock x:Name="SettingsAgents" Classes="muted" TextWrapping="Wrap" LineHeight="20" />
+                <Border x:Name="AgentSummary" Classes="card">
+                  <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">
+                    <TextBlock Text="Codex" FontWeight="SemiBold" />
+                    <TextBlock Grid.Row="1" Text="Claude" FontWeight="SemiBold" />
+                    <TextBlock x:Name="CodexSummary" Grid.Column="1" Classes="muted" TextWrapping="Wrap" />
+                    <TextBlock x:Name="ClaudeSummary" Grid.Row="1" Grid.Column="1" Classes="muted" TextWrapping="Wrap" />
+                  </Grid>
+                </Border>
+                <Border Classes="card" IsVisible="{Binding IsVisible, ElementName=ChatAgentSettings}">
+                  <Grid x:Name="ChatAgentSettings" ColumnDefinitions="60,*,1.1*,1.2*,46" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8" IsVisible="False">
+                    <TextBlock Text="Provider" Classes="label" />
+                    <TextBlock Grid.Column="1" Text="Preferred model" Classes="label" />
+                    <TextBlock Grid.Column="2" Text="Reasoning levels" Classes="label" TextWrapping="Wrap" />
+                    <TextBlock Grid.Column="3" Text="Permissions" Classes="label" TextWrapping="Wrap" />
+                    <TextBlock Grid.Column="4" Text="On" Classes="label" />
+                    <TextBlock Grid.Row="1" Text="Codex" VerticalAlignment="Center" />
+                    <ComboBox x:Name="CodexPreferredModel" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex preferred model" SelectionChanged="PreferenceChanged" />
+                    <Button x:Name="CodexLevels" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex reasoning levels shown in the picker" />
+                    <ComboBox x:Name="CodexModeSetting" Grid.Row="1" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="Codex permissions" SelectionChanged="ChatModeChanged" />
+                    <ToggleSwitch x:Name="CodexEnabled" Grid.Row="1" Grid.Column="4" OnContent="" OffContent=""
+                                  AutomationProperties.Name="Enable Codex" IsCheckedChanged="PreferenceChanged" />
+                    <TextBlock Grid.Row="2" Text="Claude" VerticalAlignment="Center" />
+                    <ComboBox x:Name="ClaudePreferredModel" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude preferred model" SelectionChanged="PreferenceChanged" />
+                    <Button x:Name="ClaudeLevels" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude reasoning levels shown in the picker" />
+                    <ComboBox x:Name="ClaudeModeSetting" Grid.Row="2" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="Claude permissions" SelectionChanged="ChatModeChanged" />
+                    <ToggleSwitch x:Name="ClaudeEnabled" Grid.Row="2" Grid.Column="4" OnContent="" OffContent=""
+                                  AutomationProperties.Name="Enable Claude" IsCheckedChanged="PreferenceChanged" />
+                  </Grid>
+                </Border>
+                <CheckBox x:Name="BringToFrontOnApproval" IsChecked="True" IsVisible="False"
+                          Content="Bring Relay to the front when an agent asks for approval" />
+                <StackPanel x:Name="AgentStatusPanel" Spacing="8" IsVisible="False">
+                  <TextBlock x:Name="AgentStatusText" TextWrapping="Wrap" FontFamily="Consolas" LineHeight="18" />
+                  <ComboBox x:Name="CodexExecutable" HorizontalAlignment="Stretch" IsVisible="False" AutomationProperties.Name="Codex executable" SelectionChanged="ExecutableChosen" />
+                  <ComboBox x:Name="ClaudeExecutable" HorizontalAlignment="Stretch" IsVisible="False" AutomationProperties.Name="Claude executable" SelectionChanged="ExecutableChosen" />
+                  <WrapPanel ItemSpacing="8" LineSpacing="8">
+                    <Button x:Name="RefreshCodexButton" Content="Refresh Codex" Click="RefreshCodex" />
+                    <Button x:Name="RefreshClaudeButton" Content="Refresh Claude" Click="RefreshClaude" />
+                    <Button x:Name="CodexSignInButton" Content="Sign in to Codex" Click="SignInCodex" />
+                    <Button x:Name="CodexDeviceSignInButton" Content="Codex device code" Click="SignInCodexDevice" />
+                    <Button x:Name="CancelSignInButton" Content="Cancel sign-in" Click="CancelSignIn" IsVisible="False" />
+                    <Button x:Name="ClaudeSignInButton" Content="Sign in to Claude (terminal)" Click="SignInClaude" />
+                  </WrapPanel>
+                  <TextBlock x:Name="SignInText" TextWrapping="Wrap" />
+                </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+          <TabItem Header="Privacy">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Spacing="10" Margin="32,18" MaxWidth="680" HorizontalAlignment="Left">
+                <TextBlock Text="Privacy" FontWeight="SemiBold" FontSize="14" />
+                <Border Classes="card">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="Local history" FontWeight="SemiBold" />
+                    <TextBlock x:Name="SettingsPrivacy" Classes="muted" TextWrapping="Wrap" LineHeight="19" />
+                    <WrapPanel ItemSpacing="8" LineSpacing="6">
+                      <Button x:Name="NoSaveButton" Content="New unsaved session" Click="NewNoSave" />
+                      <Button x:Name="NewSavedButton" Content="Open saved demo" Click="OpenSaved" IsVisible="False" />
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+                <Border x:Name="HandoffDefaults" Classes="card">
+                  <StackPanel Spacing="1">
+                    <TextBlock Text="Shared at handoff" FontWeight="SemiBold" />
+                    <TextBlock Text="Defaults for the review. You always confirm before the handoff." Classes="muted" TextWrapping="Wrap" Margin="0,2,0,4" />
+                    <CheckBox Content="Original request" IsChecked="{Binding IsChecked, ElementName=ShareRequest, Mode=TwoWay}" />
+                    <CheckBox Content="Last reply (findings)" IsChecked="{Binding IsChecked, ElementName=ShareFindings, Mode=TwoWay}" />
+                    <CheckBox Content="Changed files" IsChecked="{Binding IsChecked, ElementName=ShareFiles, Mode=TwoWay}" />
+                    <CheckBox Content="Check results" IsChecked="{Binding IsChecked, ElementName=ShareChecks, Mode=TwoWay}" />
+                    <CheckBox Content="Full conversation transcript" IsChecked="{Binding IsChecked, ElementName=ShareTranscript, Mode=TwoWay}" />
+                  </StackPanel>
+                </Border>
+                <Border Classes="card" IsVisible="{Binding IsVisible, ElementName=DeleteHistoryButton}">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="Delete Relay history" FontWeight="SemiBold" />
+                    <TextBlock Text="Removes the conversation and its recovery copies from this device. Your worktree files stay in place."
+                               Classes="muted" TextWrapping="Wrap" />
+                    <Button x:Name="DeleteHistoryButton" Content="Delete history…" Foreground="#F2A3A3" Click="AskDeleteHistory" />
+                    <Border x:Name="DeleteConfirmation" Classes="card share" IsVisible="False" Padding="10">
+                      <StackPanel Spacing="7">
+                        <TextBlock Text="Delete the saved conversation and its recovery copies?" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <Button x:Name="ConfirmDeleteButton" Content="Delete history" Foreground="#F2A3A3" Click="DeleteHistory" />
+                          <Button Content="Cancel" Click="CancelDeleteHistory" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
           <TabItem Header="Setup">
             <ScrollViewer>
               <StackPanel Spacing="10" Margin="0,10">

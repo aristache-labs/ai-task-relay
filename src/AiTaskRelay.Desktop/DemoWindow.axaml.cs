@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using AiTaskRelay.Core;
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -47,6 +49,7 @@ public sealed partial class DemoWindow : Window
     private int _batches;
     private string? _error;
     private string? _startupError;
+    private bool? _sidebarOverride;
 
     public DemoWindow() : this(noSave: false) { }
 
@@ -80,6 +83,7 @@ public sealed partial class DemoWindow : Window
         _historyDirectory = historyDirectory ?? DemoHistory.DefaultDirectory;
         InitializeComponent();
         ChatList.ItemsSource = _chat;
+        AddHandler(KeyDownEvent, WorkspaceKeyDown, RoutingStrategies.Tunnel);
         ActivityLabel.Text = "STARTING DEMO";
         ActivityText.Text = "Preparing the disposable Git worktree…";
         _stream.Tick += (_, _) => RenderStream();
@@ -90,6 +94,64 @@ public sealed partial class DemoWindow : Window
                 RunAction(() => InitializeDemo(createAfterDeletion: false));
         };
         Closing += CloseAfterCleanup;
+    }
+
+    private void ResizeWorkspace(object? sender, SizeChangedEventArgs args)
+    {
+        var compact = args.NewSize.Width < 1200;
+        SetSidebar(_sidebarOverride ?? !compact);
+        Grid.SetColumn(ChangesPanel, compact ? 0 : 1);
+        ChangesPanel.Width = compact ? 340 : 360;
+        FileCount.IsVisible = args.NewSize.Width >= 900;
+        PreviewScroll.MaxHeight = Math.Clamp(args.NewSize.Height - 310, 170, 425);
+    }
+
+    private void SetSidebar(bool expanded)
+    {
+        RailDetails.IsVisible = expanded;
+        RailCompact.IsVisible = !expanded;
+        Shell.ColumnDefinitions[0].Width = new GridLength(expanded ? 248 : 48);
+        AutomationProperties.SetName(SidebarToggle, expanded ? "Collapse sidebar" : "Expand sidebar");
+    }
+
+    private void ToggleSidebar(object? sender, RoutedEventArgs args)
+    {
+        _sidebarOverride = !RailDetails.IsVisible;
+        SetSidebar(_sidebarOverride.Value);
+        SidebarToggle.Focus();
+    }
+
+    private void WorkspaceKeyDown(object? sender, KeyEventArgs args)
+    {
+        if (args.Key != Key.K || args.KeyModifiers != KeyModifiers.Control || ModeConfirmCard.IsVisible)
+            return;
+        SearchTasks(sender, args);
+        args.Handled = true;
+    }
+
+    private void SearchTasks(object? sender, RoutedEventArgs args)
+    {
+        SetSidebar(true);
+        TaskSearch.Focus();
+        TaskSearch.SelectAll();
+    }
+
+    private void FilterTasks(object? sender, TextChangedEventArgs args)
+    {
+        if (RailTask is null)
+            return;
+        var query = TaskSearch.Text?.Trim() ?? "";
+        RailTask.IsVisible = (RailTaskTitle.Text?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (ProjectName.Text?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
+    }
+
+    private void ReturnToTask(object? sender, RoutedEventArgs args)
+    {
+        SettingsCard.IsVisible = false;
+        Workspace.IsVisible = true;
+        DeleteConfirmation.IsVisible = false;
+        if (!Composer.Focus())
+            ChangesToggle.Focus();
     }
 
     public void SeedHistory(int count)
@@ -114,21 +176,28 @@ public sealed partial class DemoWindow : Window
             return;
         _view = (TranscriptView)ViewSelector.SelectedIndex;
         _chat.Clear();
+        _live = null;
         foreach (var line in _lines.Where(line => line.ShownIn(_view)))
             _chat.Add(line);
-        if (_live is not null)
-            _chat.Add(_live);
+        if (Chat?.Snapshot is { } snapshot)
+            ShowLive(snapshot, follow: false);
         if (_chat.Count > 0)
-            ChatList.ScrollIntoView(_chat[^1]);
+            ScrollToMessage(_chat[^1]);
     }
 
-    /// <summary>The running turn's reply grows inside the transcript, under a "Thinking 12s" style line, until the turn ends.</summary>
-    private void ShowLive(AgentKind agent, bool busy, string text, string activity, DateTime since)
+    private void ShowLive(ChatSnapshot snapshot, bool follow = true)
     {
-        var line = busy ? new ChatLine(agent.ToString(), text, false, $"{activity} {Math.Max(0, (int)(DateTime.UtcNow - since).TotalSeconds)}s") : null;
+        var line = snapshot.Busy && (_view != TranscriptView.Focus || !string.IsNullOrWhiteSpace(snapshot.Streaming))
+            ? new ChatLine(snapshot.Active.ToString(), snapshot.Streaming, false, _view switch
+            {
+                TranscriptView.Focus => null,
+                TranscriptView.Normal => "Working…",
+                _ => $"{snapshot.Activity} {Math.Max(0, (int)(DateTime.UtcNow - snapshot.ActivitySince).TotalSeconds)}s",
+            })
+            : null;
         if (line == _live)
             return;
-        var grew = line is not null && line.Text != _live?.Text;
+        var followReply = follow && line is not null && line.Text != _live?.Text && NearBottom();
         if (_live is not null && line is not null)
             _chat[^1] = line;
         else if (_live is not null)
@@ -136,9 +205,13 @@ public sealed partial class DemoWindow : Window
         else
             _chat.Add(line!);
         _live = line;
-        if (line is not null && (grew || _chat.Count == 1) && NearBottom())
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => ChatList.ScrollIntoView(line), Avalonia.Threading.DispatcherPriority.Background);
+        if (followReply)
+            ScrollToMessage(line!);
     }
+
+    // Let virtualized items be measured before bringing the tail into view.
+    private void ScrollToMessage(ChatLine line) =>
+        Dispatcher.UIThread.Post(() => ChatList.ScrollIntoView(line), DispatcherPriority.Background);
 
     // Follow the stream only when the reader is already at the end, so scrolling up to read is not undone.
     private bool NearBottom() => ChatList.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is not { } viewer ||
@@ -325,8 +398,12 @@ public sealed partial class DemoWindow : Window
         _shown = 0;
         _live = null;
         Composer.Text = "";
-        CheckRows.Text = FileRows.Text = ChangeSummary.Text = "";
+        SetChangeRows([], []);
+        ChangeSummary.Text = "";
         ActiveAgent.Text = RailAgent.Text = "No active run";
+        RailAgentBadge.Text = ChatAgentLabel.Text = "Idle";
+        ChangesAgent.Text = "";
+        DemoComposerSettings.IsVisible = false;
     }
 
     private void StartStream()
@@ -404,10 +481,18 @@ public sealed partial class DemoWindow : Window
 
     private void Switch(object? sender, RoutedEventArgs args) => RunAction(async () =>
     {
+        if (Live is null)
+            _session!.Share = SelectedShare();
         _preview = await Task.Run(_session!.Preview);
         if (_preview is not { } preview)
             return;
         PreviewTitle.Text = Live is null && Chat is null ? $"Continue with {preview.Receiver}" : $"Continue with {preview.Receiver} · live";
+        if (Chat is not null)
+        {
+            if (_record?.Outcome == RunOutcome.ConfirmedQuota)
+                PreviewTitle.Text = $"{_record.Agent} reached its usage limit — continue with {preview.Receiver}";
+            ConfirmButton.Content = $"Share and continue with {preview.Receiver}";
+        }
         PreviewNote.Text = Chat is not null ? $"Review what {preview.Receiver} will receive. Nothing is sent until you confirm. Any change to the worktree or the model and effort needs a fresh review."
             : Live is null ? DemoPreviewNote
             : $"Review the exact text that will be sent to {preview.Receiver}. Nothing is sent until you confirm. Cancel sends nothing and starts no Claude process. Any change to the payload or worktree invalidates this preview.";
@@ -432,6 +517,7 @@ public sealed partial class DemoWindow : Window
             ConfirmButton.IsVisible = true;
         }
         PreviewText.Text = preview.Text;
+        PreviewScroll.Offset = default;
         PreviewCard.IsVisible = true;
         ConfirmButton.Focus();
     });
@@ -441,14 +527,16 @@ public sealed partial class DemoWindow : Window
     {
         if (_session is null)
             return;
-        _session.Share = new HandoffShare(ShareRequest.IsChecked == true, ShareFindings.IsChecked == true, ShareFiles.IsChecked == true,
-            ShareChecks.IsChecked == true, ShareTranscript.IsChecked == true);
+        _session.Share = SelectedShare();
         if (_preview is not { } shown || !PreviewCard.IsVisible)
             return;
         _session.Cancel(shown.Id);
         _preview = null;
         Switch(sender, args);
     }
+
+    private HandoffShare SelectedShare() => new(ShareRequest.IsChecked == true, ShareFindings.IsChecked == true,
+        ShareFiles.IsChecked == true, ShareChecks.IsChecked == true, ShareTranscript.IsChecked == true);
 
     private void DemoSelectionChanged(object? sender, SelectionChangedEventArgs args)
     {
@@ -587,38 +675,61 @@ public sealed partial class DemoWindow : Window
         }
     }
 
-    private void ToggleChanges(object? sender, RoutedEventArgs args) => ChangesPanel.IsVisible = !ChangesPanel.IsVisible;
+    private void ToggleChanges(object? sender, RoutedEventArgs args)
+    {
+        ChangesPanel.IsVisible = !ChangesPanel.IsVisible;
+        ChangesToggle.Classes.Set("drawerOpen", ChangesPanel.IsVisible);
+        if (ChangesPanel.IsVisible)
+            CloseChangesButton.Focus();
+        else
+            ChangesToggle.Focus();
+    }
+
+    private void ChangesKeyDown(object? sender, KeyEventArgs args)
+    {
+        if (args.Key != Key.Escape)
+            return;
+        ToggleChanges(sender, args);
+        args.Handled = true;
+    }
 
     private void OpenSettings(object? sender, RoutedEventArgs args)
     {
         ChatAgentSettings.IsVisible = false;
-        // Read-only summary: every value shown here is changed where it already lives (handoff preview, rail buttons).
+        AgentSummary.IsVisible = Chat is null;
         SettingsGeneral.Text = (Live is null ? "Mode: Demo · simulated agents on a local fixture" : "Mode: Live") +
             $"\nHistory: {(_noSave ? "No-save · kept in memory only" : "Saved · encrypted local history")}";
-        SettingsAgents.Text = string.Join("\n\n", new[] { AgentKind.Codex, AgentKind.Claude }.Select(kind =>
+        SettingsAgents.Text = "One agent works on a task at a time. Choose the receiving agent’s model and effort during handoff.";
+        CodexSummary.Text = AgentSettingsSummary(AgentKind.Codex);
+        ClaudeSummary.Text = AgentSettingsSummary(AgentKind.Claude);
+        string AgentSettingsSummary(AgentKind kind)
         {
             if (Live is { } live)
-                return $"{kind}\n{live.Requested(kind).Describe(kind)}";
+                return live.Requested(kind).Describe(kind);
             if (_session is DemoSession demo)
             {
                 var selection = demo.Selection(kind);
-                return $"{kind} · simulated\nRequested {selection.Model} / {selection.Effort}. Change it in the handoff preview.";
+                return $"Simulated · {selection.Model} / {AgentPreference.Label(selection.Effort)}";
             }
-            return $"{kind}\nNo session.";
-        })) + "\n\nRequested effort is not proof of effective effort; session-reported values appear in Changes & Checks.";
-        SettingsPrivacy.Text = "Saved history is always encrypted with Windows CurrentUser DPAPI; there is no unencrypted mode.\n" +
-            "No-save tasks write no Relay history files.\n" +
-            "Use \"Delete Relay history…\" in the sidebar to remove the saved conversation and its recovery copies. Worktree files stay in place.";
+            return "No session";
+        }
+        SettingsPrivacy.Text = Live is not null || Chat is not null
+            ? "Relay keeps this conversation in memory. The providers process messages you send."
+            : "Relay encrypts saved history with Windows CurrentUser DPAPI. An unsaved session keeps the conversation in memory.";
+        HandoffDefaults.IsVisible = Live is null;
         if (Chat is { } chat)
             ShowChatSettings(chat);
-        SettingsKeyboard.Text = "Enter          Send message\nShift+Enter    New line\nTab            Move focus\nEsc            Close Settings";
+        SettingsKeyboard.Text = "Enter          Send message\nShift+Enter    New line\nCtrl+K         Search tasks\nTab            Move focus\nEsc            Close Settings";
         SettingsCard.IsVisible = true;
+        Workspace.IsVisible = false;
         CloseSettingsButton.Focus();
     }
 
     private void CloseSettings(object? sender, RoutedEventArgs args)
     {
         SettingsCard.IsVisible = false;
+        Workspace.IsVisible = true;
+        DeleteConfirmation.IsVisible = false;
         SettingsButton.Focus();
     }
 
@@ -663,13 +774,23 @@ public sealed partial class DemoWindow : Window
     {
         (_record, _changes, _writerHeld) = await Task.Run(() => (_session!.Record, _session.Changes, _session.WriterHeld));
         ActiveAgent.Text = _record.Agent is null ? "●  No active run" : $"●  {_record.Agent} active";
+        RailAgentBadge.Text = _record.Agent?.ToString() ?? "Idle";
+        ChatAgentLabel.Text = (Chat?.Snapshot.Active ?? _record.Agent)?.ToString() ?? "Idle";
+        if (Live is null)
+            Composer.Watermark = _record.Agent is { } replyingTo ? $"Reply to {replyingTo}…" : "Message…";
+        ChangesAgent.Text = _record.Agent is { } agent ? $"· {agent} active" : "";
         RailAgent.Text = _record.Agent is null ? "No active run" : $"{_record.Agent} · {(Live is null && Chat is null ? "simulated" : "live")}";
         if (Chat is { } live && live.Selection(live.Snapshot.Active) is { } chosen)
             RailAgent.Text = $"{live.Snapshot.Active} · live\n{chosen.Model} / {chosen.Effort}";
+        DemoComposerSettings.IsVisible = _record.Agent is not null && _session is DemoSession;
         if (_record.Agent is not null && _session is DemoSession { ActiveAdapter: { Requested: { } settings } adapter })
+        {
             RailAgent.Text = $"{adapter.Kind} · simulated\n{settings.Model} / {settings.Effort}";
-        CheckRows.Text = string.Join(Environment.NewLine, _record.Checks.TakeLast(4).Select(check => $"{check.Name}  ·  {check.Status}"));
-        FileRows.Text = string.Join(Environment.NewLine, _changes);
+            DemoComposerSelection.Text = $"{settings.Model}  ·  {AgentPreference.Label(settings.Effort)}";
+        }
+        else if (DemoComposerSettings.IsVisible)
+            DemoComposerSelection.Text = "Simulated";
+        SetChangeRows(_record.Checks.TakeLast(4).Select(check => new CheckRow(check.Name, check.Status)).ToArray(), _changes);
         RunsSection.IsVisible = Live is not null;
         if (Live is { } runs)
         {
@@ -677,6 +798,30 @@ public sealed partial class DemoWindow : Window
             CopyDiagnosticsButton.Content = "Copy diagnostics";
         }
         ChangeSummary.Text = Chat is not null ? Chat.PlainFolder ? "Changes in this folder since Relay opened it, tracked in Relay's own history." : "Changes in the linked worktree. Your main checkout is untouched." : Live is null ? "MM  Staged and unstaged changes\n??   Untracked file" : "Synthetic fixture only. Any change here stops the test.";
+    }
+
+    private void SetChangeRows(IReadOnlyList<CheckRow> checks, IReadOnlyList<string> files)
+    {
+        CheckRows.ItemsSource = checks;
+        FileRows.ItemsSource = files;
+        NoChecks.IsVisible = checks.Count == 0;
+        NoFiles.IsVisible = files.Count == 0;
+        FileCount.Text = files.Count == 1 ? "1 file" : $"{files.Count} files";
+    }
+
+    internal sealed record CheckRow(string Name, CheckStatus Status)
+    {
+        public IBrush StatusBrush => Status switch
+        {
+            CheckStatus.Passed => PassedBrush,
+            CheckStatus.Failed => FailedBrush,
+            CheckStatus.Unverified => UnverifiedBrush,
+            _ => Brushes.LightGray,
+        };
+
+        private static readonly IBrush PassedBrush = new SolidColorBrush(Color.Parse("#6FD6B2"));
+        private static readonly IBrush FailedBrush = new SolidColorBrush(Color.Parse("#F2A3A3"));
+        private static readonly IBrush UnverifiedBrush = new SolidColorBrush(Color.Parse("#9DB8F0"));
     }
 
     private async Task Add(string author, string message, bool user = false)
@@ -693,12 +838,13 @@ public sealed partial class DemoWindow : Window
         _shown++;
         if (!line.ShownIn(_view))
             return;
+        var follow = NearBottom();
         if (_live is not null)
             _chat.Insert(_chat.Count - 1, line);
         else
             _chat.Add(line);
-        // Scrolling a just-added item into view before it is measured can leave virtualized rows drawn on top of each other.
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => ChatList.ScrollIntoView(line), Avalonia.Threading.DispatcherPriority.Background);
+        if (follow)
+            ScrollToMessage(_live ?? line);
     }
 
     private void RunAction(Func<Task> action)
@@ -800,17 +946,22 @@ public sealed partial class DemoWindow : Window
     /// <summary>Which lines the transcript shows, like Claude Code's Transcript view. Your messages and agent replies always show.</summary>
     internal enum TranscriptView { Normal, Focus, Thinking, Verbose }
 
-    /// <param name="Status">Only on the live line of a running turn: what the agent is doing and for how long.</param>
+    /// <param name="Status">The progress line shown during a running turn, when the selected view includes it.</param>
     public sealed record ChatLine(string Author, string Text, bool IsUser, string? Status = null)
     {
-        public bool IsDetail => !IsUser && (Author.EndsWith(" · thinking", StringComparison.Ordinal) || Author.EndsWith(" · tool", StringComparison.Ordinal));
+        public bool IsTool => !IsUser && Author.EndsWith(" · tool", StringComparison.Ordinal);
+        public bool IsThinking => !IsUser && Author.EndsWith(" · thinking", StringComparison.Ordinal);
+        public bool IsActivity => !IsUser && Author.EndsWith(" · activity", StringComparison.Ordinal);
+        public bool IsDetail => IsTool || IsThinking || IsActivity;
+        public bool HasDetailLabel => IsThinking || IsActivity;
+        public string DetailLabel => $"{AgentName} · {(IsThinking ? "Reasoning summary" : "Turn activity")}";
         public bool HasStatus => Status is not null;
         public bool HasText => Text.Length > 0;
         internal bool ShownIn(TranscriptView view) => view switch
         {
             TranscriptView.Focus => !IsNote && !IsDetail || IsHandoff,
             TranscriptView.Normal => !IsDetail,
-            TranscriptView.Thinking => !IsDetail || Author.EndsWith(" · thinking", StringComparison.Ordinal),
+            TranscriptView.Thinking => !IsTool,
             _ => true,
         };
         public string AccessibleName => $"{Author}: {Text}";
@@ -819,7 +970,16 @@ public sealed partial class DemoWindow : Window
         public bool IsNote => !IsUser && Author.StartsWith("Relay", StringComparison.Ordinal);
         public bool IsHandoff => IsNote && Text.Contains(" → ", StringComparison.Ordinal);
         public bool IsAgent => !IsUser && !IsNote && !IsDetail;
-        public HorizontalAlignment Alignment => IsUser ? HorizontalAlignment.Right : IsHandoff ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+        public string AgentName => Author.Split(" · ", 2)[0];
+        public string AgentDetail => Author.Split(" · ", 2) is [_, var detail] ? detail : AgentName switch
+        {
+            "Codex" => "OpenAI",
+            "Claude" => "Anthropic",
+            _ => "",
+        };
+        public FontFamily TextFont => IsTool ? ToolFont : MessageFont;
+        public HorizontalAlignment Alignment => IsTool ? HorizontalAlignment.Stretch :
+            IsUser ? HorizontalAlignment.Right : IsHandoff ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         public double Width => IsUser ? 600 : double.PositiveInfinity;
         public double TextSize => IsNote || IsDetail ? 12.5 : 14;
         public double TextLine => IsNote || IsDetail ? 18 : 21;
@@ -828,5 +988,7 @@ public sealed partial class DemoWindow : Window
         private static readonly IBrush NoteBrush = new SolidColorBrush(Color.Parse("#A4ACB5"));
         private static readonly IBrush AgentBrush = new SolidColorBrush(Color.Parse("#DADDE1"));
         private static readonly IBrush UserBrush = new SolidColorBrush(Color.Parse("#E7EAEE"));
+        private static readonly FontFamily ToolFont = new("Consolas");
+        private static readonly FontFamily MessageFont = new("Segoe UI");
     }
 }

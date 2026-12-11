@@ -14,6 +14,7 @@ internal sealed class FakeChatBackend : ILiveChatBackend
     public bool AskApproval;
     /// <summary>The fake turn reports a status, a thinking step and a command, and streams part of its reply before it is finished.</summary>
     public bool Steps;
+    public bool ReasoningSummary = true;
     public Func<AgentKind, IReadOnlyList<ModelOption>?>? Models;
     public Exception? Failure;
     public RunOutcome Outcome = RunOutcome.Completed;
@@ -72,9 +73,12 @@ internal sealed class FakeChatAgent(AgentKind kind, RequestedSettings settings, 
             if (backend.Steps)
             {
                 context.Activity?.Invoke("status", "Thinking");
-                context.Activity?.Invoke("thinking", "Check the README first.");
+                if (backend.ReasoningSummary)
+                {
+                    context.Activity?.Invoke("thinking", "Check the README first.");
+                    context.Delta("Partial ");
+                }
                 context.Activity?.Invoke("tool", "Ran `git status`");
-                context.Delta("Partial ");
             }
             await _finish.Task;
             context.Delta($"{Kind} reply to: {run.Input.Split('\n')[0]}");

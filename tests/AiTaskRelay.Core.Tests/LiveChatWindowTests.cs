@@ -10,6 +10,44 @@ namespace AiTaskRelay.Core.Tests;
 
 public sealed class LiveChatWindowTests
 {
+    [AvaloniaFact]
+    public async Task QuotaNoticeOpensTheReviewedHandoffAndWaitingDoesNotStartAnotherTurn()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var backend = new FakeChatBackend { Outcome = RunOutcome.ConfirmedQuota };
+        var window = new DemoWindow(backend, fixture.Worktree);
+        window.Show();
+        try
+        {
+            var send = Get<Button>(window, "SendButton");
+            await Until(() => send.IsEnabled);
+            Get<TextBox>(window, "Composer").Text = "Check the task";
+            Click(send);
+            await Until(() => backend.Agents.Count == 1 && backend.Agents[0].Run is not null);
+            backend.Agents[0].Finish();
+            var quota = Get<Border>(window, "QuotaNotice");
+            await Until(() => quota.IsVisible);
+
+            Click(Get<Button>(window, "ContinueAfterQuota"));
+            await Until(() => Get<Button>(window, "ConfirmButton").IsEnabled);
+            Assert.False(quota.IsVisible);
+            Assert.Contains("usage limit", Get<TextBlock>(window, "PreviewTitle").Text);
+            Assert.Single(backend.Agents);
+            Click(Get<Button>(window, "CancelPreviewButton"));
+            await Until(() => quota.IsVisible);
+            Click(Get<Button>(window, "WaitForAgent"));
+            Assert.False(quota.IsVisible);
+            Assert.Single(backend.Agents);
+        }
+        finally
+        {
+            await Close(window);
+            backend.Cleanup();
+        }
+    }
+
     private static string[] Lines(Window window) =>
         Get<ListBox>(window, "ChatList").Items.Cast<DemoWindow.ChatLine>().Select(line => $"{line.Author}: {line.Text}").ToArray();
 
@@ -169,14 +207,16 @@ public sealed class LiveChatWindowTests
         }
     }
 
-    [AvaloniaFact]
-    public async Task TheReplyStreamsInsideTheChatAndTheViewChoosesWhichStepsShow()
+    [AvaloniaTheory]
+    [InlineData(AgentKind.Codex, true)]
+    [InlineData(AgentKind.Claude, false)]
+    public async Task TheReplyStreamsInsideTheChatAndTheViewChoosesWhichStepsShow(AgentKind agent, bool hasSummary)
     {
         if (!OperatingSystem.IsWindows())
             return;
         using var fixture = new FixtureScenario();
-        var backend = new FakeChatBackend { Steps = true };
-        var window = new DemoWindow(backend, fixture.Worktree);
+        var backend = new FakeChatBackend { Steps = true, ReasoningSummary = hasSummary };
+        var window = new DemoWindow(backend, fixture.Worktree, agent);
         window.Show();
         try
         {
@@ -187,25 +227,42 @@ public sealed class LiveChatWindowTests
 
             var chat = Get<ListBox>(window, "ChatList");
             DemoWindow.ChatLine? Live() => chat.Items.Cast<DemoWindow.ChatLine>().LastOrDefault(line => line.HasStatus);
-            await Until(() => Live() is { Text: "Partial " } live && live.Status!.StartsWith("Thinking ", StringComparison.Ordinal));
+            var partial = hasSummary ? "Partial " : "";
+            var reply = $"{agent}: {partial}{agent} reply to: Update the README";
+            var summary = $"{agent} · thinking: Check the README first.";
+            var tool = $"{agent} · tool: Ran `git status`";
+            var activity = $"{agent} · activity: 1 tool step reported." +
+                (hasSummary ? "" : " The provider did not send a reasoning summary.");
+            await Until(() => Live() is { Status: "Working…" } live && live.Text == partial &&
+                Lines(window).Contains("You: Update the README"));
             Assert.False(Get<Border>(window, "ActivityCard").IsVisible);
-            Assert.DoesNotContain(Lines(window), line => line.Contains("git status", StringComparison.Ordinal));
+            Assert.DoesNotContain(tool, Lines(window));
+            Assert.DoesNotContain(summary, Lines(window));
 
             var view = Get<ComboBox>(window, "ViewSelector");
+            view.SelectedIndex = 1;
+            Assert.Null(Live());
+            Assert.Equal(hasSummary ? ["You: Update the README", $"{agent}: Partial "] : ["You: Update the README"], Lines(window));
+
             view.SelectedIndex = 3;
-            await Until(() => Lines(window).Contains("Codex · thinking: Check the README first."));
-            Assert.Contains("Codex · tool: Ran `git status`", Lines(window));
-            Assert.True(Live() is not null);
+            await Until(() => Lines(window).Contains(tool) && Live()?.Status?.StartsWith("Thinking ", StringComparison.Ordinal) == true);
+            Assert.Equal(hasSummary, Lines(window).Contains(summary));
             view.SelectedIndex = 2;
-            Assert.Contains("Codex · thinking: Check the README first.", Lines(window));
-            Assert.DoesNotContain("Codex · tool: Ran `git status`", Lines(window));
+            Assert.Equal(hasSummary, Lines(window).Contains(summary));
+            Assert.DoesNotContain(tool, Lines(window));
+            Assert.StartsWith("Thinking ", Live()!.Status);
 
             backend.Agents[0].Finish();
-            await Until(() => Live() is null && Lines(window).Contains("Codex: Partial Codex reply to: Update the README"));
+            await Until(() => Live() is null && Lines(window).Contains(reply));
+            Assert.Contains(activity, Lines(window));
+            Assert.DoesNotContain(tool, Lines(window));
+            view.SelectedIndex = 3;
+            Assert.Contains(tool, Lines(window));
+            view.SelectedIndex = 0;
+            Assert.DoesNotContain(activity, Lines(window));
+            Assert.Contains(Lines(window), line => line.StartsWith($"Relay: {agent} reported model", StringComparison.Ordinal));
             view.SelectedIndex = 1;
-            Assert.Equal(["You: Update the README", "Codex: Partial Codex reply to: Update the README"],
-                Lines(window).Where(line => !line.StartsWith("Relay", StringComparison.Ordinal)));
-            Assert.DoesNotContain(Lines(window), line => line.StartsWith("Relay:", StringComparison.Ordinal) && !line.Contains(" → "));
+            Assert.Equal(["You: Update the README", reply], Lines(window));
         }
         finally
         {

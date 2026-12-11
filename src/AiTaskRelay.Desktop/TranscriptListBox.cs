@@ -61,7 +61,14 @@ public sealed class TranscriptListBox : ListBox
 
         e.Handled = true;
         target = Math.Clamp(target, 0, ItemCount - 1);
-        ScrollIntoView(target);
+        if (e.Key == Key.Home && this.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is { } viewer)
+        {
+            // Index 0 has a known offset, even when the virtual panel is still estimating the extent.
+            viewer.Offset = new Vector(viewer.Offset.X, 0);
+            UpdateLayout();
+        }
+        else
+            ScrollIntoView(target);
         ContainerFromIndex(target)?.Focus(NavigationMethod.Directional);
     }
 
