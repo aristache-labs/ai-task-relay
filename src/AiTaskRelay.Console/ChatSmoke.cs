@@ -6,7 +6,8 @@ using AiTaskRelay.Platform.Windows;
 namespace AiTaskRelay.Harness;
 
 /// <summary>
-/// One real Live chat turn on a throwaway repository: status first (no prompt), then one fixed prompt with the chat permit.
+/// Real Live chat turns on a throwaway repository: status first (no prompt), then one fixed prompt with the chat permit, and with
+/// resume a second turn that continues the first provider session and must repeat a code only the first turn saw.
 /// Every approval request is denied, so the agent cannot run commands or change files. Prints requested and reported values.
 /// </summary>
 internal static class ChatSmoke
@@ -14,7 +15,9 @@ internal static class ChatSmoke
     internal const string Prompt = "This is a connectivity check from AI Task Relay. Do not run commands, use tools, or edit files. Reply with exactly: RELAY-CHAT-OK";
     private static readonly TimeSpan TurnTimeout = TimeSpan.FromMinutes(3);
 
-    internal static async Task<int> RunAsync(AgentKind kind, string model, string effort, string? executable = null)
+    private sealed record Turn(bool Ok, string Reply, string? Session);
+
+    internal static async Task<int> RunAsync(AgentKind kind, string model, string effort, string? executable = null, bool resume = false)
     {
         var backend = new RealLiveChatBackend();
         if (executable is not null)
@@ -32,11 +35,33 @@ internal static class ChatSmoke
         File.WriteAllText(Path.Combine(repo.FullName, "README.md"), "Relay chat smoke fixture.\n");
         git.Run("add", "README.md");
         git.Run("-c", "user.name=relay", "-c", "user.email=relay@example.invalid", "commit", "-q", "-m", "fixture");
+        var settings = new RequestedSettings(model, effort);
 
-        using var lease = new WindowsWriterLease(repo.FullName);
+        if (!resume)
+        {
+            var only = await TurnAsync(backend, kind, settings, null, repo.FullName, Prompt, "RELAY-CHAT-OK");
+            return Clean(git) && only.Ok ? 0 : 1;
+        }
+
+        var code = "RELAY-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var first = await TurnAsync(backend, kind, settings, null, repo.FullName,
+            $"This is a memory check from AI Task Relay. Do not run commands, use tools, or edit files. Remember this code: {code}. Reply with exactly: STORED", "STORED");
+        if (!first.Ok || first.Session is null)
+            return Fail("The first turn did not finish with a provider session; no resume was attempted.");
+        var second = await TurnAsync(backend, kind, settings, first.Session, repo.FullName,
+            "Do not run commands, use tools, or edit files. Reply with exactly the code I asked you to remember earlier in this conversation, and nothing else.", code);
+        Console.WriteLine($"\nResume: second turn {(second.Session == first.Session ? "kept" : "reported a different")} provider session; " +
+            $"it {(second.Reply.Contains(code, StringComparison.Ordinal) ? "repeated" : "did NOT repeat")} the code only the first turn saw.");
+        return Clean(git) && second.Ok && second.Session == first.Session ? 0 : 1;
+    }
+
+    private static async Task<Turn> TurnAsync(RealLiveChatBackend backend, AgentKind kind, RequestedSettings settings, string? resume,
+        string worktree, string prompt, string expected)
+    {
+        using var lease = new WindowsWriterLease(worktree);
         var runId = Guid.NewGuid();
         if (!lease.TryAcquire(runId))
-            return Fail("Could not reserve the writer.");
+            return Failed("Could not reserve the writer.");
         var reply = new StringBuilder();
         var ended = new TaskCompletionSource<RunOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         var denied = 0;
@@ -50,19 +75,19 @@ internal static class ChatSmoke
             note => Console.WriteLine("Note: " + note));
 
         LiveChatAgent agent;
-        try { agent = backend.CreateAgent(kind, new RequestedSettings(model, effort), null, context); }
-        catch (InvalidOperationException error)
+        try { agent = backend.CreateAgent(kind, settings, resume, context); }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException)
         {
             lease.ReleaseWithoutStarting(runId);
-            return Fail("Gate refused: " + error.Message);
+            return Failed("Gate refused: " + error.Message);
         }
 
-        Console.WriteLine($"\nSending to {kind}: {Prompt}\nRequested: {model} / {effort}");
-        var started = agent.Adapter.Start(new AgentRun(runId, repo.FullName, Prompt));
+        Console.WriteLine($"\nSending to {kind}{(resume is null ? "" : " (resuming the earlier session)")}: {prompt}\nRequested: {settings.Model} / {settings.Effort}");
+        var started = agent.Adapter.Start(new AgentRun(runId, worktree, prompt));
         if (started != AgentStart.Started)
         {
             lease.ReleaseWithoutStarting(runId);
-            return Fail($"Adapter did not start: {started}");
+            return Failed($"Adapter did not start: {started}");
         }
 
         var finished = await Task.WhenAny(ended.Task, Task.Delay(TurnTimeout)) == ended.Task;
@@ -78,16 +103,26 @@ internal static class ChatSmoke
                 await Task.Delay(100);
         }
 
-        var changes = git.Run("status", "--porcelain").Trim();
-        Console.WriteLine($"\nOutcome: {(finished ? ended.Task.Result.ToString() : "timed out, interrupted")}");
-        Console.WriteLine($"Reply: {reply.ToString().Trim()}");
-        Console.WriteLine($"Requested: {model} / {effort}");
+        var text = reply.ToString().Trim();
+        var session = agent.ProviderSession();
+        Console.WriteLine($"Outcome: {(finished ? ended.Task.Result.ToString() : "timed out, interrupted")}");
+        Console.WriteLine($"Reply: {text}");
         Console.WriteLine($"Reported model: {LiveDiagnostics.Sanitize(agent.ReportedModel() ?? "") ?? "not reported"}; effective effort: not reported by the provider");
-        Console.WriteLine($"Provider session for resume: {(agent.ProviderSession() is { Length: > 0 } ? "recorded" : "none")}");
-        Console.WriteLine($"Approval requests denied: {denied}");
-        Console.WriteLine($"Windows job empty: {empty}");
+        Console.WriteLine($"Provider session: {(session is { Length: > 0 } ? "recorded" : "none")}; approval requests denied: {denied}; Windows job empty: {empty}");
+        return new(finished && ended.Task.Result == RunOutcome.Completed && empty && text.Contains(expected, StringComparison.Ordinal), text, session);
+    }
+
+    private static Turn Failed(string message)
+    {
+        Console.WriteLine(message);
+        return new(false, "", null);
+    }
+
+    private static bool Clean(GitWorktree git)
+    {
+        var changes = git.Run("status", "--porcelain").Trim();
         Console.WriteLine($"Fixture repo changes: {(changes.Length == 0 ? "none" : changes)}");
-        return finished && empty && changes.Length == 0 && reply.ToString().Contains("RELAY-CHAT-OK", StringComparison.Ordinal) ? 0 : 1;
+        return changes.Length == 0;
     }
 
     private static int Fail(string message)
