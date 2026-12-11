@@ -1,0 +1,48 @@
+using System.Collections.ObjectModel;
+using AiTaskRelay.Desktop;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
+using Xunit;
+using static AiTaskRelay.Core.Tests.LiveHandoffWindowTests;
+
+namespace AiTaskRelay.Core.Tests;
+
+public sealed class TranscriptLayoutTests
+{
+    [AvaloniaFact]
+    public async Task MessagesOfVeryDifferentHeightsNeverOverlap()
+    {
+        var window = new DemoWindow(noSave: true, historyDirectory: Directory.CreateTempSubdirectory("relay-layout-").FullName);
+        window.Show();
+        try
+        {
+            var chat = Get<ListBox>(window, "ChatList");
+            var lines = new ObservableCollection<DemoWindow.ChatLine>();
+            chat.ItemsSource = lines;
+            var paragraph = string.Join("\n\n", Enumerable.Repeat("A long reply line that wraps across the bubble width several times over and over again.", 12));
+            for (var index = 0; index < 40; index++)
+            {
+                lines.Add(new DemoWindow.ChatLine(index % 3 == 0 ? "You" : "Codex", index % 4 == 1 ? paragraph : "Short " + index, index % 3 == 0));
+                chat.ScrollIntoView(lines[^1]);
+                await Task.Delay(10);
+            }
+
+            var viewer = chat.GetVisualDescendants().OfType<ScrollViewer>().First();
+            foreach (var (width, offset) in new[] { (1600.0, 0.0), (900, 900), (1600, 2500), (700, 4000), (1400, 1e6), (800, 1e6), (1600, 3000) })
+            {
+                window.Width = width;
+                await Task.Delay(60);
+                viewer.Offset = new Vector(0, offset);
+                await Task.Delay(60);
+                var items = chat.GetVisualDescendants().OfType<ListBoxItem>().Where(item => item.IsVisible)
+                    .Select(item => item.Bounds).OrderBy(bounds => bounds.Top).ToList();
+                for (var index = 1; index < items.Count; index++)
+                    Assert.True(items[index].Top >= items[index - 1].Bottom - 0.5,
+                        $"At width {width}, offset {offset}: item {index} starts at {items[index].Top} but the previous one ends at {items[index - 1].Bottom}");
+            }
+        }
+        finally { window.Close(); }
+    }
+}

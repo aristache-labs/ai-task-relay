@@ -199,6 +199,7 @@ public sealed class CodexAdapter(
                 var earlyFrames = new Queue<JsonElement>();
                 var turn = await Response(output, 5, earlyFrames);
                 var turnId = turn.GetProperty("turn").GetProperty("id").GetString()!;
+                string? lastMessageItem = null;
                 lock (_turnGate)
                     _turn = (threadId, turnId);
 
@@ -242,7 +243,14 @@ public sealed class CodexAdapter(
                         !await review(changed.Clone()))
                         await InterruptAsync();
                     if (method == "item/agentMessage/delta" && Text(parameters, "turnId") == turnId)
+                    {
+                        // Codex sends one turn's reply as several message items; keep them apart as paragraphs.
+                        var itemId = Text(parameters, "itemId");
+                        if (lastMessageItem is not null && itemId != lastMessageItem)
+                            messageDelta("\n\n");
+                        lastMessageItem = itemId;
                         messageDelta(parameters.GetProperty("delta").GetString()!);
+                    }
                     if (method == "error" && Text(parameters, "turnId") == turnId)
                         failure = Classify(parameters.GetProperty("error"), parameters.TryGetProperty("willRetry", out var retry) && retry.ValueKind == JsonValueKind.True);
                     if (method != "turn/completed" || Text(parameters.GetProperty("turn"), "id") != turnId)

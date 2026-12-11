@@ -255,7 +255,7 @@ public sealed class LiveChatSessionTests
         try
         {
             session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "max"));
-            session.SetPreference(AgentKind.Claude, new("claude-sonnet-5-5", "medium"));
+            session.SetPreference(AgentKind.Claude, new("claude-sonnet-5-5", new HashSet<string> { "low", "medium" }));
             Assert.Equal(new RequestedSettings("claude-sonnet-5-5", "low"), session.Selection(AgentKind.Claude));
             var offered = await session.ModelsAsync(AgentKind.Claude);
             Assert.All(offered, model => Assert.DoesNotContain("high", model.Efforts));

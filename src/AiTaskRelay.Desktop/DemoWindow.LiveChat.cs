@@ -23,7 +23,11 @@ public sealed partial class DemoWindow
         _chatFirst = first;
         Title = "AI Task Relay — Live";
         ModeBadge.Text = "Live";
-        SidebarNote.Text = "Linked worktree · live agents";
+        var plain = worktree.PrivateGitDirectory is not null;
+        SidebarNote.Text = plain ? "Folder edited in place · live agents" : "Linked worktree · live agents";
+        ProjectName.Text = "⌄  " + Path.GetFileName(worktree.Path.TrimEnd(Path.DirectorySeparatorChar));
+        TaskTitle.Text = RailTaskTitle.Text = "Live chat";
+        FilesLabel.Text = plain ? "CHANGED FILES" : "WORKTREE FILES";
         Composer.Watermark = "Message…";
         ActivityLabel.Text = "LIVE";
         ActivityText.Text = "Loading the models each provider lists…";
@@ -145,7 +149,8 @@ public sealed partial class DemoWindow
         {
             // Not applied until the operator confirms; the pickers go back to the current mode meanwhile.
             _pendingMode = choice;
-            FillModeSetting(chat, choice.Agent, sender == ChatModeSelector ? ChatModeSelector : (ComboBox)sender);
+            // A ComboBox ignores a reset made inside its own SelectionChanged, so both pickers are reset after it.
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowCurrentMode(chat, choice.Agent));
             ShowModeConfirm(choice);
             return;
         }
@@ -172,6 +177,8 @@ public sealed partial class DemoWindow
 
     private void CancelModeConfirm(object? sender, RoutedEventArgs args)
     {
+        if (_pendingMode is { } choice && Chat is { } chat)
+            ShowCurrentMode(chat, choice.Agent);
         _pendingMode = null;
         ModeConfirmCard.IsVisible = false;
     }
@@ -187,9 +194,16 @@ public sealed partial class DemoWindow
     private void ApplyMode(LiveChatSession chat, ModeChoice choice, object? sender)
     {
         chat.SetMode(choice.Agent, choice.Mode);
-        FillModeSetting(chat, choice.Agent, choice.Agent == AgentKind.Codex ? CodexModeSetting : ClaudeModeSetting);
-        if (_pickerFor == choice.Agent)
-            _pickerFor = null;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowCurrentMode(chat, choice.Agent));
+        ChatModeWarning.IsVisible = PermissionModes.Unrestricted(chat.Mode(chat.Snapshot.Active));
+    }
+
+    /// <summary>Shows the agent's applied mode in Settings and, when it is the active agent, in the composer.</summary>
+    private void ShowCurrentMode(LiveChatSession chat, AgentKind kind)
+    {
+        FillModeSetting(chat, kind, kind == AgentKind.Codex ? CodexModeSetting : ClaudeModeSetting);
+        if (chat.Snapshot.Active == kind)
+            FillModeSetting(chat, kind, ChatModeSelector);
         ChatModeWarning.IsVisible = PermissionModes.Unrestricted(chat.Mode(chat.Snapshot.Active));
     }
 
@@ -285,28 +299,55 @@ public sealed partial class DemoWindow
         FillModeSetting(chat, AgentKind.Claude, ClaudeModeSetting);
         ShowAgentStatus();
         _updatingPreferences = true;
-        FillPreference(chat, AgentKind.Codex, CodexPreferredModel, CodexMaxEffort, CodexEnabled);
-        FillPreference(chat, AgentKind.Claude, ClaudePreferredModel, ClaudeMaxEffort, ClaudeEnabled);
+        FillPreference(chat, AgentKind.Codex, CodexPreferredModel, CodexLevels, CodexEnabled);
+        FillPreference(chat, AgentKind.Claude, ClaudePreferredModel, ClaudeLevels, ClaudeEnabled);
         _updatingPreferences = false;
     }
 
-    private static void FillPreference(LiveChatSession chat, AgentKind kind, ComboBox model, ComboBox effort, CheckBox enabled)
+    private void FillPreference(LiveChatSession chat, AgentKind kind, ComboBox model, Button levels, CheckBox enabled)
     {
         var preference = chat.Preference(kind);
         var all = chat.Listed(kind);
         model.ItemsSource = all.Select(option => option.Id).ToList();
         model.SelectedItem = preference.PreferredModel;
-        effort.ItemsSource = AgentPreference.EffortRank;
-        effort.SelectedItem = preference.MaxEffort;
         enabled.IsChecked = preference.Enabled;
+
+        // Every level any of this provider's models lists, in the provider's order; each is a checkbox in the button's flyout.
+        var listed = all.SelectMany(option => option.Efforts).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var boxes = listed.Select(effort => new CheckBox { Content = AgentPreference.Label(effort), Tag = effort, IsChecked = preference.Allows(effort) }).ToList();
+        foreach (var box in boxes)
+            box.IsCheckedChanged += (_, _) => LevelsChanged(chat, kind, levels, boxes);
+        levels.Flyout = new Flyout { Content = new StackPanel { Spacing = 2, Children = { new TextBlock {
+            Text = "Choose which levels appear in the picker. Availability varies by model.", TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 240,
+            Classes = { "muted" } } } } };
+        foreach (var box in boxes)
+            ((StackPanel)((Flyout)levels.Flyout).Content!).Children.Add(box);
+        levels.Content = LevelsSummary(listed, preference);
+    }
+
+    private static string LevelsSummary(IReadOnlyList<string> listed, AgentPreference preference)
+    {
+        var shown = listed.Where(preference.Allows).ToList();
+        return shown.Count == listed.Count ? "All levels" : shown.Count == 0 ? "None" : string.Join(", ", shown.Select(AgentPreference.Label));
+    }
+
+    private void LevelsChanged(LiveChatSession chat, AgentKind kind, Button levels, IReadOnlyList<CheckBox> boxes)
+    {
+        if (_updatingPreferences)
+            return;
+        var shown = boxes.Where(box => box.IsChecked == true).Select(box => (string)box.Tag!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var preference = chat.Preference(kind) with { Levels = shown };
+        chat.SetPreference(kind, preference);
+        levels.Content = LevelsSummary(boxes.Select(box => (string)box.Tag!).ToList(), preference);
+        _pickerFor = null;
     }
 
     private void PreferenceChanged(object? sender, RoutedEventArgs args)
     {
         if (_updatingPreferences || Chat is not { } chat)
             return;
-        chat.SetPreference(AgentKind.Codex, new(CodexPreferredModel.SelectedItem as string, CodexMaxEffort.SelectedItem as string ?? "max", CodexEnabled.IsChecked != false));
-        chat.SetPreference(AgentKind.Claude, new(ClaudePreferredModel.SelectedItem as string, ClaudeMaxEffort.SelectedItem as string ?? "max", ClaudeEnabled.IsChecked != false));
+        chat.SetPreference(AgentKind.Codex, chat.Preference(AgentKind.Codex) with { PreferredModel = CodexPreferredModel.SelectedItem as string, Enabled = CodexEnabled.IsChecked != false });
+        chat.SetPreference(AgentKind.Claude, chat.Preference(AgentKind.Claude) with { PreferredModel = ClaudePreferredModel.SelectedItem as string, Enabled = ClaudeEnabled.IsChecked != false });
         _pickerFor = null;
     }
 }

@@ -101,14 +101,23 @@ public sealed class LiveChatWindowTests
             Assert.Equal("Ask for approval", modes.SelectedItem!.ToString());
             Choice(modes, "Full access");
             Assert.True(Get<Border>(window, "ModeConfirmCard").IsVisible);
-            Assert.Equal("Ask for approval", modes.SelectedItem!.ToString());
+            await Until(() => modes.SelectedItem?.ToString() == "Ask for approval");
             Click(Get<Button>(window, "ModeConfirmCancel"));
             Assert.False(Get<Border>(window, "ModeConfirmCard").IsVisible);
+            Assert.Equal("Ask for approval", modes.SelectedItem!.ToString());
+
+            // The same choice made in Settings → Agents and cancelled must not leave Settings showing Full access.
+            var setting = Get<ComboBox>(window, "CodexModeSetting");
+            Choice(setting, "Full access");
+            Assert.True(Get<Border>(window, "ModeConfirmCard").IsVisible);
+            Click(Get<Button>(window, "ModeConfirmCancel"));
+            await Until(() => setting.SelectedItem?.ToString() == "Ask for approval");
             Assert.Equal("Ask for approval", modes.SelectedItem!.ToString());
 
             Choice(modes, "Full access");
             Click(Get<Button>(window, "ModeConfirmOk"));
             await Until(() => modes.SelectedItem?.ToString() == "Full access");
+            await Until(() => setting.SelectedItem?.ToString() == "Full access");
             Assert.True(Get<TextBlock>(window, "ChatModeWarning").IsVisible);
 
             Get<TextBox>(window, "Composer").Text = "go";
@@ -143,7 +152,11 @@ public sealed class LiveChatWindowTests
             Get<TabControl>(window, "SettingsTabs").SelectedIndex = 1;
             Assert.True(Get<Grid>(window, "ChatAgentSettings").IsVisible);
             Get<ComboBox>(window, "CodexPreferredModel").SelectedItem = "gpt-6.1-terra";
-            Get<ComboBox>(window, "CodexMaxEffort").SelectedItem = "low";
+            var levels = Get<Button>(window, "CodexLevels");
+            Assert.Equal("All levels", levels.Content);
+            foreach (var box in ((StackPanel)((Flyout)levels.Flyout!).Content!).Children.OfType<CheckBox>())
+                box.IsChecked = (string)box.Tag! == "low";
+            Assert.Equal("Low", levels.Content);
             Click(Get<Button>(window, "CloseSettingsButton"));
 
             await Until(() => (models.SelectedItem as ModelOption)?.Id == "gpt-6.1-terra");

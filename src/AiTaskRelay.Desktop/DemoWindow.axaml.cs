@@ -626,7 +626,8 @@ public sealed partial class DemoWindow : Window
     {
         var line = new ChatLine(entry.Author, entry.Text, entry.IsUser);
         _chat.Add(line);
-        ChatList.ScrollIntoView(line);
+        // Scrolling a just-added item into view before it is measured can leave virtualized rows drawn on top of each other.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => ChatList.ScrollIntoView(line), Avalonia.Threading.DispatcherPriority.Background);
     }
 
     private void RunAction(Func<Task> action)
