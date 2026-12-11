@@ -231,9 +231,19 @@ public sealed partial class DemoWindow : Window
         if (ViewSelector is null || ViewSelector.SelectedIndex < 0 || (TranscriptView)ViewSelector.SelectedIndex == _view)
             return;
         _view = (TranscriptView)ViewSelector.SelectedIndex;
+        RebuildChat();
+    }
+
+    private void TurnStatsChanged(object? sender, RoutedEventArgs args) => RebuildChat();
+
+    // Model and token notes are for diagnosing; they show only when Settings asks for them.
+    private bool Shown(ChatLine line) => line.ShownIn(_view) && (!line.IsTurnStats || ShowTurnStats.IsChecked == true);
+
+    private void RebuildChat()
+    {
         _chat.Clear();
         _live = null;
-        foreach (var line in _lines.Where(line => line.ShownIn(_view)))
+        foreach (var line in _lines.Where(Shown))
             AppendVisibleLine(line);
         if (Chat?.Snapshot is { } snapshot)
             ShowLive(snapshot, follow: false);
@@ -749,6 +759,27 @@ public sealed partial class DemoWindow : Window
             ChangesToggle.Focus();
     }
 
+    private void ViewChanges(object? sender, RoutedEventArgs args)
+    {
+        if (!ChangesPanel.IsVisible)
+            ToggleChanges(sender, args);
+    }
+
+    private void UndoChanges(object? sender, RoutedEventArgs args) => RunAction(async () =>
+    {
+        if (Chat is not { } chat || (sender as Control)?.DataContext is not ChatLine { Undo: { CanUndo: true } undo } line)
+            return;
+        var paths = line.Steps.Select(step => step.FullTarget).ToList();
+        if (await Task.Run(() => chat.Undo(undo.Tree, paths)) is { } refused)
+        {
+            ActivityText.Text = refused;
+            return;
+        }
+        undo.MarkDone();
+        await Refresh();
+        SyncMessages();
+    });
+
     private void ChangesKeyDown(object? sender, KeyEventArgs args)
     {
         if (args.Key != Key.Escape)
@@ -900,7 +931,7 @@ public sealed partial class DemoWindow : Window
         var line = new ChatLine(entry.Author, entry.Text, entry.IsUser) { HasOrderedParts = entry.HasOrderedParts };
         _lines.Add(line);
         _shown++;
-        if (!line.ShownIn(_view))
+        if (!Shown(line))
             return;
         var follow = NearBottom();
         var visible = AppendVisibleLine(line);
@@ -1046,6 +1077,8 @@ public sealed partial class DemoWindow : Window
             IsUser ? [] : Author.EndsWith(" · tool", StringComparison.Ordinal) ? [ToolStep.Parse(Text)]
             : Author.EndsWith(" · changes", StringComparison.Ordinal) ? ToolStep.Changed(Text) : [];
         public bool IsChanges => !IsUser && Author.EndsWith(" · changes", StringComparison.Ordinal);
+        public ChangesUndo? Undo { get; init; } =
+            !IsUser && Author.EndsWith(" · changes", StringComparison.Ordinal) && ToolStep.Baseline(Text) is { } tree ? new(tree) : null;
         public string ChangesHeading => $"Changed {Steps.Count} {(Steps.Count == 1 ? "file" : "files")}";
         public string ToolHeading => ToolStep.Summarize(Steps);
         private int Added => Steps.Sum(step => step.Added);
@@ -1073,6 +1106,7 @@ public sealed partial class DemoWindow : Window
         // Layout from the Agent Relay prototype: your messages are bubbles on the right, agent replies are plain text under
         // the agent's name, and Relay's own notes are small muted lines; a handoff note is a centred pill.
         public bool IsNote => !IsUser && Author.StartsWith("Relay", StringComparison.Ordinal);
+        public bool IsTurnStats => IsNote && (Text.Contains(" reported model ", StringComparison.Ordinal) || Text.Contains(" usage: ", StringComparison.Ordinal));
         public bool IsHandoff => IsNote && Text.Contains(" → ", StringComparison.Ordinal);
         public bool IsAgent => !IsUser && !IsNote && !IsDetail;
         public string AgentName => Author.Split(" · ", 2)[0];

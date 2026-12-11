@@ -29,6 +29,21 @@ public sealed class MarkdownTextTests
     }
 
     [Fact]
+    public void LinksKeepTheirLabelAndTargetAndFileLinksDropTheLineSuffix()
+    {
+        var parts = MarkdownText.Parse("- [README.md](C:/x/README.md:16) done");
+
+        Assert.Contains(("README.md", "C:/x/README.md:16"), parts.Select(part => (part.Text, part.Link)));
+        var file = Path.GetTempFileName();
+        try
+        {
+            Assert.Equal(file, MarkdownText.FilePath(file.Replace('\\', '/') + ":16:3"));
+            Assert.Null(MarkdownText.FilePath("relative/README.md"));
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
     public void TablesBecomeAlignedRowsWithABoldHeader()
     {
         var parts = MarkdownText.Parse("Results:\n| Test | Result |\n| :--- | :--- |\n| `no_mocks` | Pass |\n| updater_check | **Fail** |\nDone.");

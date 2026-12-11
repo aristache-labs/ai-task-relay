@@ -43,8 +43,9 @@ public sealed partial class ToolStep : INotifyPropertyChanged
             return $"· {found.Groups[1].Value} {(found.Groups[1].Value == "1" ? "file" : "files")}";
         if (lines[0].Text.StartsWith("No ", StringComparison.Ordinal))
             return "· no matches";
-        var count = lines.Count(line => line.Text.Length > 0 && !line.Text.StartsWith("… ", StringComparison.Ordinal));
-        return $"· {count} {(count == 1 ? "match" : "matches")}";
+        var count = lines.Count(line => !line.IsHeader && line.Text.Length > 0 && !line.Text.StartsWith("… ", StringComparison.Ordinal));
+        var files = lines.Count(line => line.IsHeader);
+        return $"· {count} {(count == 1 ? "match" : "matches")}" + (files > 0 ? $" in {files} {(files == 1 ? "file" : "files")}" : "");
     }
 
     public string Note { get; }
@@ -160,8 +161,16 @@ public sealed partial class ToolStep : INotifyPropertyChanged
     private static List<ToolLine> Plain(string body, StepKind kind)
     {
         var lines = new List<ToolLine>();
+        string? file = null;
         foreach (var line in Split(body))
-            lines.Add(kind == StepKind.Read && Numbered().Match(line) is { Success: true } numbered
+            // Grep's content mode prints "path:line:text"; group it under each file like Claude Code.
+            if (kind == StepKind.Search && GrepLine().Match(line) is { Success: true } hit)
+            {
+                if (hit.Groups[1].Value != file)
+                    lines.Add(new("", file = hit.Groups[1].Value, ' ', IsHeader: true));
+                lines.Add(new(hit.Groups[2].Value, hit.Groups[3].Value, ' '));
+            }
+            else lines.Add(kind == StepKind.Read && Numbered().Match(line) is { Success: true } numbered
                 ? new(numbered.Groups[1].Value, numbered.Groups[2].Value, ' ')
                 : new("", line, ' ', IsCommand: kind == StepKind.Command && line.StartsWith("$ ", StringComparison.Ordinal)));
         return lines;
@@ -178,12 +187,17 @@ public sealed partial class ToolStep : INotifyPropertyChanged
     }
 
     internal const char Separator = '\u001e';
+    internal const string TreePrefix = "tree:";
+
+    /// <summary>The Git tree the turn started from, when the changes message carries one; Undo restores to it.</summary>
+    internal static string? Baseline(string joined) =>
+        joined.StartsWith(TreePrefix, StringComparison.Ordinal) ? joined[TreePrefix.Length..].Split(Separator, 2)[0] : null;
 
     /// <summary>A turn's edit steps, one row per file (several edits to a file join their hunks), for the "Changed N files" card.</summary>
     internal static IReadOnlyList<ToolStep> Changed(string joined)
     {
         var files = new List<(string Key, string Title, List<string> Bodies)>();
-        foreach (var text in joined.Split(Separator, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var text in joined.Split(Separator, StringSplitOptions.RemoveEmptyEntries).SelectMany(PerFile))
         {
             var step = Parse(text);
             if (step.Kind != StepKind.Edit)
@@ -196,6 +210,32 @@ public sealed partial class ToolStep : INotifyPropertyChanged
                 files.Add((key, parts[0], [parts.Length > 1 ? parts[1] : ""]));
         }
         return [.. files.Select(file => Parse(file.Title + "\n" + string.Join("\n", file.Bodies.Where(body => body.Length > 0))))];
+    }
+
+    // A Codex change lists several files under one title: each file's path line, then its hunks. Give each file its own step.
+    private static IEnumerable<string> PerFile(string text)
+    {
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        if (lines[0].Contains('`') || !lines[0].StartsWith("Edit", StringComparison.Ordinal))
+        {
+            yield return text;
+            yield break;
+        }
+        string? path = null;
+        var hunks = new List<string>();
+        foreach (var line in lines.Skip(1))
+        {
+            if (line.Length > 0 && line[0] is not ('+' or '-' or ' ' or '@'))
+            {
+                if (path is not null)
+                    yield return $"Edit `{path}`\n" + string.Join("\n", hunks);
+                (path, hunks) = (line, []);
+            }
+            else
+                hunks.Add(line);
+        }
+        if (path is not null)
+            yield return $"Edit `{path}`\n" + string.Join("\n", hunks);
     }
 
     /// <summary>The group's one-line heading: "Searched code, read 4 files, edited 3 files".</summary>
@@ -227,6 +267,9 @@ public sealed partial class ToolStep : INotifyPropertyChanged
     [GeneratedRegex(@"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")]
     private static partial Regex Hunk();
 
+    [GeneratedRegex(@"^((?:[A-Za-z]:)?[^:\n]+):(\d+)[:-](.*)$")]
+    private static partial Regex GrepLine();
+
     [GeneratedRegex(@"^Found (\d+) files?")]
     private static partial Regex FoundFiles();
 
@@ -234,10 +277,30 @@ public sealed partial class ToolStep : INotifyPropertyChanged
     private static partial Regex Numbered();
 }
 
+/// <summary>The Undo button of one "Changed files" card: the tree its turn started from, and whether it was used.</summary>
+public sealed class ChangesUndo(string tree) : INotifyPropertyChanged
+{
+    private bool _done;
+    public event PropertyChangedEventHandler? PropertyChanged;
+    internal string Tree { get; } = tree;
+    public bool CanUndo => !_done;
+    public string Label => _done ? "Undone" : "Undo";
+
+    internal void MarkDone()
+    {
+        _done = true;
+        PropertyChanged?.Invoke(this, new(nameof(CanUndo)));
+        PropertyChanged?.Invoke(this, new(nameof(Label)));
+    }
+}
+
 /// <summary>One numbered line of a step's output or diff.</summary>
 public sealed record ToolLine(string Number, string Text, char Change, bool IsHeader = false, bool IsCommand = false)
 {
     public string Sign => Change == ' ' ? "" : Change == '-' ? "−" : "+";
+    public IBrush Bar => Change switch { '+' => AddedBar, '-' => RemovedBar, _ => Brushes.Transparent };
+    private static readonly IBrush AddedBar = new SolidColorBrush(Color.Parse("#3FB97A"));
+    private static readonly IBrush RemovedBar = new SolidColorBrush(Color.Parse("#E5646E"));
     public IBrush Background => Change switch { '+' => AddedBack, '-' => RemovedBack, _ => Brushes.Transparent };
     public IBrush Foreground => IsHeader ? HeaderInk : IsCommand ? CommandInk : Change switch { '+' => AddedInk, '-' => RemovedInk, _ => PlainInk };
     public FontWeight Weight => IsHeader ? FontWeight.SemiBold : FontWeight.Normal;

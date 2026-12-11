@@ -32,7 +32,8 @@ public sealed class ToolStepTests
         Assert.Equal("(1–140)", ToolStep.Parse("Read `a.cs`\n     1→x\n   140→y").Note);
         Assert.Equal("· 7 files", ToolStep.Parse("Grep `Switch`\nFound 7 files\na.cs").Note);
         Assert.Equal("· 2 matches", ToolStep.Parse("Glob `*.cs`\na.cs\nb.cs").Note);
-        Assert.Equal("· no matches", ToolStep.Parse("Grep `zzz`\nNo matches found").Note);
+        Assert.Equal("· 3 matches in 2 files", ToolStep.Parse("Grep `x`\nC:\\a.cs:4:x\nC:\\a.cs:9:x\nb.cs:2:x").Note);
+        Assert.Equal("· no matches",ToolStep.Parse("Grep `zzz`\nNo matches found").Note);
     }
 
     [Fact]
@@ -43,6 +44,15 @@ public sealed class ToolStepTests
         var files = ToolStep.Changed(joined);
 
         Assert.Equal([("a.cs", 2, 1), ("b.cs", 1, 0)], files.Select(file => (file.Target, file.Added, file.Removed)));
+    }
+
+    [Fact]
+    public void ChangedCardSplitsACodexChangeIntoOneRowPerFileAndReadsTheBaseline()
+    {
+        var joined = ToolStep.TreePrefix + "abc" + ToolStep.Separator + "Edited 2 files · +2 −0\nC:\\a.md\n@@ -1 +1,2 @@\n+x\nC:\\b.md\n@@ -3 +3,2 @@\n+y";
+
+        Assert.Equal("abc", ToolStep.Baseline(joined));
+        Assert.Equal([("a.md", 1), ("b.md", 1)], ToolStep.Changed(joined).Select(file => (file.Target, file.Added)));
     }
 
     [Fact]

@@ -335,10 +335,14 @@ public sealed class LiveChatWindowTests
             }
             view.SelectedIndex = 0;
             Assert.DoesNotContain(activity, Lines(window));
+            Assert.DoesNotContain(Lines(window), line => line.StartsWith($"Relay: {agent} reported model", StringComparison.Ordinal));
+            Get<CheckBox>(window, "ShowTurnStats").IsChecked = true;
             Assert.Contains(Lines(window), line => line.StartsWith($"Relay: {agent} reported model", StringComparison.Ordinal));
+            Get<CheckBox>(window, "ShowTurnStats").IsChecked = false;
             view.SelectedIndex = 1;
             // The turn's "Changed files" card shows in every view, like Claude Code's.
-            Assert.Equal(["You: Update the README", reply, $"{agent} · changes: Ran `git status`{ToolStep.Separator}Edited 1 file · +1 −0\nREADME.md"], Lines(window));
+            Assert.Equal(["You: Update the README", reply], Lines(window)[..2]);
+            Assert.EndsWith($"Ran `git status`{ToolStep.Separator}Edited 1 file · +1 −0\nREADME.md", Assert.Single(Lines(window)[2..]));
         }
         finally
         {

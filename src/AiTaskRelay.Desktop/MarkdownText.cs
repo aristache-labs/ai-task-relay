@@ -8,7 +8,8 @@ namespace AiTaskRelay.Desktop;
 
 /// <summary>
 /// Shows agent replies with the little markdown they use: **bold**, `code`, # headings and | tables |. Everything else stays plain text.
-/// shortcut: tables are aligned monospace text (a long row wraps), and there are no links or nested emphasis; switch to a markdown control if replies need them.
+/// [label](target) links are clickable (see <see cref="Open"/>).
+/// shortcut: tables are aligned monospace text (a long row wraps), and there is no nested emphasis; switch to a markdown control if replies need it.
 /// </summary>
 public static partial class MarkdownText
 {
@@ -24,9 +25,9 @@ public static partial class MarkdownText
 
     public static void SetText(SelectableTextBlock block, string? value) => block.SetValue(TextProperty, value);
 
-    internal static IReadOnlyList<(string Text, bool Bold, bool Code, bool Table)> Parse(string text)
+    internal static IReadOnlyList<(string Text, bool Bold, bool Code, bool Table, string? Link)> Parse(string text)
     {
-        var parts = new List<(string, bool, bool, bool)>();
+        var parts = new List<(string, bool, bool, bool, string?)>();
         var lines = text.Replace("\r\n", "\n").Split('\n');
         for (var index = 0; index < lines.Length; index++)
         {
@@ -41,30 +42,31 @@ public static partial class MarkdownText
                 index = end - 1;
             }
             else if (heading.Success)
-                parts.Add((heading.Groups[1].Value, true, false, false));
+                parts.Add((heading.Groups[1].Value, true, false, false, null));
             else
                 foreach (Match token in Inline().Matches(line))
-                    parts.Add(token.Groups["bold"].Success ? (token.Groups["bold"].Value, true, false, false)
-                        : token.Groups["code"].Success ? (token.Groups["code"].Value, false, true, false)
-                        : (token.Value, false, false, false));
+                    parts.Add(token.Groups["label"].Success ? (token.Groups["label"].Value, false, false, false, token.Groups["link"].Value)
+                        : token.Groups["bold"].Success ? (token.Groups["bold"].Value, true, false, false, null)
+                        : token.Groups["code"].Success ? (token.Groups["code"].Value, false, true, false, null)
+                        : (token.Value, false, false, false, null));
             if (index < lines.Length - 1)
-                parts.Add(("\n", false, false, false));
+                parts.Add(("\n", false, false, false, null));
         }
 
         return parts;
     }
 
     /// <summary>A table as aligned monospace rows: the header bold, then a rule, then each row. Cell markup (** and `) is dropped.</summary>
-    private static void AddTable(List<(string, bool, bool, bool)> parts, string header, IReadOnlyList<string> rows)
+    private static void AddTable(List<(string, bool, bool, bool, string?)> parts, string header, IReadOnlyList<string> rows)
     {
         var table = new[] { header }.Concat(rows).Select(Cells).ToList();
         var columns = table.Max(cells => cells.Count);
         var widths = Enumerable.Range(0, columns).Select(column => table.Max(cells => column < cells.Count ? cells[column].Length : 0)).ToList();
         string Row(List<string> cells) => string.Join(" │ ", widths.Select((width, column) => (column < cells.Count ? cells[column] : "").PadRight(width))).TrimEnd();
-        parts.Add((Row(table[0]), true, false, true));
-        parts.Add(("\n" + string.Join("─┼─", widths.Select(width => new string('─', width))), false, false, true));
+        parts.Add((Row(table[0]), true, false, true, null));
+        parts.Add(("\n" + string.Join("─┼─", widths.Select(width => new string('─', width))), false, false, true, null));
         foreach (var cells in table.Skip(1))
-            parts.Add(("\n" + Row(cells), false, false, true));
+            parts.Add(("\n" + Row(cells), false, false, true, null));
     }
 
     private static List<string> Cells(string row) =>
@@ -73,7 +75,7 @@ public static partial class MarkdownText
     private static void Render(SelectableTextBlock block, string? text)
     {
         var parts = Parse(text ?? "");
-        if (parts.All(part => !part.Bold && !part.Code && !part.Table))
+        if (parts.All(part => !part.Bold && !part.Code && !part.Table && part.Link is null))
         {
             // Plain text keeps the simple Text path, which selection and copy use.
             block.Inlines?.Clear();
@@ -89,10 +91,15 @@ public static partial class MarkdownText
     }
 
     /// <summary>Only code runs get their own font and colour; setting Foreground to null would make the text invisible.</summary>
-    internal static IEnumerable<Run> Runs(IReadOnlyList<(string Text, bool Bold, bool Code, bool Table)> parts)
+    internal static IEnumerable<Inline> Runs(IReadOnlyList<(string Text, bool Bold, bool Code, bool Table, string? Link)> parts)
     {
-        foreach (var (part, bold, code, table) in parts)
+        foreach (var (part, bold, code, table, link) in parts)
         {
+            if (link is not null)
+            {
+                yield return Link(part, link);
+                continue;
+            }
             var run = new Run(part);
             if (bold)
                 run.FontWeight = FontWeight.SemiBold;
@@ -107,6 +114,56 @@ public static partial class MarkdownText
         }
     }
 
+    private static readonly IBrush LinkBrush = new SolidColorBrush(Color.Parse("#7FB4F5"));
+
+    private static Inline Link(string label, string target)
+    {
+        var text = new TextBlock
+        {
+            Text = label, Foreground = LinkBrush, TextDecorations = TextDecorations.Underline,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+        };
+        ToolTip.SetTip(text, target);
+        text.PointerReleased += (_, args) =>
+        {
+            args.Handled = true;
+            Open(target);
+        };
+        return new InlineUIContainer(text) { BaselineAlignment = BaselineAlignment.TextBottom };
+    }
+
+    /// <summary>
+    /// Web links open in the browser. A file link (with an optional :line suffix) is shown selected in Explorer rather than
+    /// opened: the agent wrote the link, and opening a .js, .bat or .exe would run it.
+    /// </summary>
+    internal static void Open(string target)
+    {
+        try
+        {
+            if (Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+                return;
+            }
+            if (FilePath(target) is { } path)
+                System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\"");
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
+
+    /// <summary>The existing local file a link names, without its ":16" or ":16:3" suffix; null for anything else.</summary>
+    internal static string? FilePath(string target)
+    {
+        var path = LineSuffix().Replace(Uri.UnescapeDataString(target.StartsWith("file:///", StringComparison.OrdinalIgnoreCase) ? target[8..] : target), "");
+        if (!Path.IsPathFullyQualified(path) || path.Contains('"'))
+            return null;
+        path = Path.GetFullPath(path);
+        return File.Exists(path) || Directory.Exists(path) ? path : null;
+    }
+
+    [GeneratedRegex(@"(:\d+){1,2}$")]
+    private static partial Regex LineSuffix();
+
     [GeneratedRegex(@"^\s*\|.*\|\s*$")]
     private static partial Regex TableRow();
 
@@ -116,6 +173,6 @@ public static partial class MarkdownText
     [GeneratedRegex(@"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$")]
     private static partial Regex Heading();
 
-    [GeneratedRegex(@"\*\*(?<bold>[^*\n]+?)\*\*|`(?<code>[^`\n]+?)`|[^*`]+|[*`]")]
+    [GeneratedRegex(@"\[(?<label>[^\]\n]+)\]\((?<link>[^)\s]+)\)|\*\*(?<bold>[^*\n]+?)\*\*|`(?<code>[^`\n]+?)`|[^*`\[]+|[*`\[]")]
     private static partial Regex Inline();
 }

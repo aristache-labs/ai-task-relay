@@ -39,44 +39,46 @@
       </Grid>
     </DataTemplate>
     <DataTemplate x:Key="ToolStepTemplate">
-                            <StackPanel>
-                              <ToggleButton Classes="disclosure" IsChecked="{Binding Expanded, Mode=TwoWay}"
-                                            ToolTip.Tip="{Binding FullTarget}" AutomationProperties.Name="{Binding FullTarget}">
-                                <StackPanel Orientation="Horizontal" Spacing="7">
-                                  <TextBlock Classes="dim" Text="{Binding Verb}" FontSize="13" />
-                                  <TextBlock Text="{Binding Target}" Foreground="#E3E7EB" FontSize="13" MaxWidth="560"
-                                             TextTrimming="CharacterEllipsis" />
-                                  <TextBlock Classes="dim" Text="{Binding Note}" IsVisible="{Binding HasNote}" FontSize="13" />
-                                  <TextBlock Classes="added" Text="{Binding AddedText}" IsVisible="{Binding HasChanges}" FontSize="13" />
-                                  <TextBlock Classes="removed" Text="{Binding RemovedText}" IsVisible="{Binding HasChanges}" FontSize="13" />
-                                  <TextBlock Classes="chevron" Text="›" IsVisible="{Binding HasBody}" />
-                                </StackPanel>
-                              </ToggleButton>
-                              <Border Classes="code" IsVisible="{Binding Expanded}">
-                                <StackPanel>
-                                  <SelectableTextBlock Text="{Binding FullTarget}" FontFamily="Consolas" FontSize="12"
-                                                       Foreground="#C9CED4" Margin="12,8,12,6" TextWrapping="Wrap" />
-                                  <ScrollViewer MaxHeight="380" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasBody}">
-                                    <ItemsControl ItemsSource="{Binding ShownLines}" Margin="0,0,0,6">
-                                      <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                          <Grid ColumnDefinitions="52,18,*" Background="{Binding Background}">
-                                            <TextBlock Text="{Binding Number}" Foreground="#5E6670" FontFamily="Consolas" FontSize="12"
-                                                       HorizontalAlignment="Right" />
-                                            <TextBlock Grid.Column="1" Text="{Binding Sign}" Foreground="{Binding Foreground}"
-                                                       FontFamily="Consolas" FontSize="12" HorizontalAlignment="Center" />
-                                            <SelectableTextBlock Grid.Column="2" Text="{Binding Text}" Foreground="{Binding Foreground}"
-                                                                 FontWeight="{Binding Weight}" FontFamily="Consolas" FontSize="12"
-                                                                 TextWrapping="Wrap" Margin="0,0,12,0" />
-                                          </Grid>
-                                        </DataTemplate>
-                                      </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                  </ScrollViewer>
-                                </StackPanel>
-                              </Border>
-                            </StackPanel>
-                          </DataTemplate>
+      <!-- One row of the steps table, like Claude Code's: verb, target, note, +/-, chevron; it opens to the path and the code. -->
+      <Border BorderBrush="#23282D" BorderThickness="0,1,0,0">
+        <StackPanel>
+          <ToggleButton Classes="disclosure" IsChecked="{Binding Expanded, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Left" Padding="14,8"
+                        ToolTip.Tip="{Binding FullTarget}" AutomationProperties.Name="{Binding FullTarget}">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <TextBlock Classes="dim" Text="{Binding Verb}" FontSize="13" />
+              <TextBlock Text="{Binding Target}" Foreground="#E3E7EB" FontSize="13" MaxWidth="560" TextTrimming="CharacterEllipsis" />
+              <TextBlock Classes="dim" Text="{Binding Note}" IsVisible="{Binding HasNote}" FontSize="13" />
+              <TextBlock Classes="added" Text="{Binding AddedText}" IsVisible="{Binding HasChanges}" FontSize="13" />
+              <TextBlock Classes="removed" Text="{Binding RemovedText}" IsVisible="{Binding HasChanges}" FontSize="13" />
+              <TextBlock Classes="chevron" Text="›" IsVisible="{Binding HasBody}" />
+            </StackPanel>
+          </ToggleButton>
+          <StackPanel IsVisible="{Binding Expanded}" Margin="14,0,14,10">
+            <SelectableTextBlock Text="{Binding FullTarget}" FontFamily="Consolas" FontSize="12" Foreground="#C9CED4"
+                                 Margin="0,0,0,6" TextWrapping="Wrap" />
+            <Border Classes="code" Margin="0" IsVisible="{Binding HasBody}">
+              <ScrollViewer MaxHeight="380" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding ShownLines}" Margin="0,6">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Grid ColumnDefinitions="3,52,14,*" Background="{Binding Background}">
+                        <Border Background="{Binding Bar}" />
+                        <TextBlock Grid.Column="1" Text="{Binding Number}" Foreground="#5E6670" FontFamily="Consolas" FontSize="12"
+                                   HorizontalAlignment="Right" />
+                        <SelectableTextBlock Grid.Column="3" Text="{Binding Text}" Foreground="{Binding Foreground}"
+                                             FontWeight="{Binding Weight}" FontFamily="Consolas" FontSize="12"
+                                             TextWrapping="Wrap" Margin="0,0,12,0" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Border>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
   </Window.Resources>
   <Window.Styles>
     <Style Selector="Button">
@@ -366,8 +368,9 @@
               <Setter Property="BorderBrush" Value="#262B31" />
               <Setter Property="BorderThickness" Value="1" />
               <Setter Property="CornerRadius" Value="10" />
-              <Setter Property="Padding" Value="14,6" />
+              <Setter Property="Padding" Value="0,-1,0,0" />
               <Setter Property="Margin" Value="0,2,0,4" />
+              <Setter Property="ClipToBounds" Value="True" />
             </Style>
             <Style Selector="Border.code">
               <Setter Property="Background" Value="#0F1214" />
@@ -401,14 +404,21 @@
                   <Border Classes="steps" IsVisible="{Binding IsChanges}" Padding="0">
                     <StackPanel>
                       <Grid ColumnDefinitions="*,Auto" Margin="14,10">
-                        <TextBlock Text="{Binding ChangesHeading}" Foreground="#E3E7EB" FontSize="13" FontWeight="SemiBold" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasChanges}">
-                          <TextBlock Classes="added" Text="{Binding AddedText}" FontSize="13" />
-                          <TextBlock Classes="removed" Text="{Binding RemovedText}" FontSize="13" />
-                        </StackPanel>
+                        <TextBlock Text="{Binding ChangesHeading}" Foreground="#E3E7EB" FontSize="13" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Classes="tool" Content="{Binding Undo.Label}" IsVisible="{Binding Undo, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                IsEnabled="{Binding Undo.CanUndo}" Click="UndoChanges" FontSize="12.5" Padding="8,2"
+                                ToolTip.Tip="Put these files back as they were before this turn" />
                       </Grid>
-                      <Border Height="1" Background="#262B31" />
-                      <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource ToolStepTemplate}" Margin="14,6" />
+                      <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource ToolStepTemplate}" />
+                      <Button Classes="tool" Click="ViewChanges" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                              Margin="8,0,8,8" Padding="10,6" Background="#22272C" CornerRadius="6">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                          <TextBlock Text="View changes" Foreground="#E3E7EB" FontSize="13" />
+                          <TextBlock Classes="added" Text="{Binding AddedText}" IsVisible="{Binding HasChanges}" FontSize="13" />
+                          <TextBlock Classes="removed" Text="{Binding RemovedText}" IsVisible="{Binding HasChanges}" FontSize="13" />
+                        </StackPanel>
+                      </Button>
                     </StackPanel>
                   </Border>
                   <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsAgent}">
@@ -678,6 +688,8 @@
                                   AutomationProperties.Name="Enable Claude" IsCheckedChanged="PreferenceChanged" />
                   </Grid>
                 </Border>
+                <CheckBox x:Name="ShowTurnStats" IsChecked="False" IsCheckedChanged="TurnStatsChanged"
+                          Content="Show each turn's model and token usage in the chat" />
                 <CheckBox x:Name="BringToFrontOnApproval" IsChecked="True" IsVisible="False"
                           Content="Bring Relay to the front when an agent asks for approval" />
                 <StackPanel x:Name="AgentStatusPanel" Spacing="8" IsVisible="False">

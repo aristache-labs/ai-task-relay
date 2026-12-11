@@ -53,6 +53,7 @@ internal sealed class LiveChatSession : IRelaySession
     private DateTime _activitySince = DateTime.UtcNow;
     private int _toolSteps;
     private readonly List<string> _turnTools = [];
+    private string? _turnBaseline;
     private bool _hasReasoningSummary;
     private (ChatApproval Request, TaskCompletionSource<bool> Decision)? _approval;
     private string _status = "Nothing has been sent. Choose a model and effort, then send the first message.";
@@ -409,6 +410,8 @@ internal sealed class LiveChatSession : IRelaySession
         (_activity, _activitySince) = ("Working", DateTime.UtcNow);
         _toolSteps = 0;
         _turnTools.Clear();
+        // What the folder looked like before this turn, so the turn's Changed files card can undo it.
+        try { _turnBaseline = _worktree.SnapshotTree(); } catch (IOException) { _turnBaseline = null; }
         _hasReasoningSummary = false;
         _providerSessions.TryGetValue(kind, out var resume);
         return _backend.CreateAgent(kind, settings with { Mode = _modes.TryGetValue(kind, out var mode) ? mode : PermissionMode.Ask }, resume, new LiveChatContext(_lease,
@@ -494,7 +497,8 @@ internal sealed class LiveChatSession : IRelaySession
                 _relay!.AppendMessage(new TaskMessage(kind.ToString(), text) { HasOrderedParts = ordered });
             // Like Claude Code's end-of-turn card: every file this turn changed, with its diff.
             if (ToolStep.Changed(string.Join(ToolStep.Separator, _turnTools)).Count > 0)
-                _relay!.AppendMessage(new TaskMessage($"{kind} · changes", string.Join(ToolStep.Separator, _turnTools)));
+                _relay!.AppendMessage(new TaskMessage($"{kind} · changes",
+                    (_turnBaseline is null ? "" : ToolStep.TreePrefix + _turnBaseline + ToolStep.Separator) + string.Join(ToolStep.Separator, _turnTools)));
             if (agent.ProviderSession() is { Length: > 0 } session)
                 _providerSessions[kind] = session;
             _relay!.ObserveWriterExit();
@@ -530,6 +534,27 @@ internal sealed class LiveChatSession : IRelaySession
         }
 
         return true;
+    }
+
+    /// <summary>Puts the card's files back as they were before its turn. Refused while an agent runs; null when done.</summary>
+    internal string? Undo(string tree, IReadOnlyList<string> paths)
+    {
+        lock (_gate)
+        {
+            if (_current is not null || _lease.IsHeld)
+                return "Wait for the agent to finish before undoing.";
+            try
+            {
+                foreach (var path in paths)
+                    _worktree.RestorePath(tree, path);
+            }
+            catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException)
+            {
+                return $"Undo stopped: {error.Message}";
+            }
+        }
+        AddMessage(new TaskMessage("Relay", $"Undid this turn's changes to {paths.Count} {(paths.Count == 1 ? "file" : "files")}."));
+        return null;
     }
 
     private static AgentKind Other(AgentKind kind) => kind == AgentKind.Codex ? AgentKind.Claude : AgentKind.Codex;
