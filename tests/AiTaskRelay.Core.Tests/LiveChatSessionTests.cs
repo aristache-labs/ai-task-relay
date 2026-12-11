@@ -18,6 +18,8 @@ internal sealed class FakeChatBackend : ILiveChatBackend
     public Func<AgentKind, IReadOnlyList<ModelOption>?>? Models;
     public Exception? Failure;
     public RunOutcome Outcome = RunOutcome.Completed;
+    /// <summary>The plan windows each agent reports when its turn ends.</summary>
+    public Func<AgentKind, IReadOnlyList<UsageWindow>>? Limits;
     public TimeSpan SettleTimeout => TimeSpan.FromMilliseconds(300);
 
     public Task<IReadOnlyList<ModelOption>> ModelsAsync(AgentKind kind)
@@ -39,7 +41,8 @@ internal sealed class FakeChatBackend : ILiveChatBackend
         var agent = new FakeChatAgent(kind, settings, resumeSession, context, this, Directory.CreateDirectory(Path.Combine(_dir, Agents.Count.ToString())).FullName);
         lock (Agents)
             Agents.Add(agent);
-        return new(agent, () => agent.Completion, agent.InterruptAsync, () => agent.Run is null ? null : $"{kind}-session", () => settings.Model);
+        return new(agent, () => agent.Completion, agent.InterruptAsync, () => agent.Run is null ? null : $"{kind}-session", () => settings.Model,
+            Limits: Limits is { } limits ? () => limits(kind) : null);
     }
 
     public void Cleanup()
@@ -338,6 +341,48 @@ public sealed class LiveChatSessionTests
             // Both agents exhausted: no ping-pong until the operator sends again.
             Assert.False(session.CanAutoSwitch());
             Assert.False(session.AutoConfirm());
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
+    public async Task LowUsageSendsTheNextMessageToTheOtherAgentUnlessBothAreLow()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            var codexUsed = 50.0;
+            var claudeUsed = 10.0;
+            backend.Limits = kind => [new(false, kind == AgentKind.Codex ? codexUsed : claudeUsed, null)];
+            session.AutoSwitch = true;
+            Assert.True(session.Send("work"));
+            backend.Agents[0].Finish();
+            await Until(() => !session.Snapshot.Busy);
+            Assert.Null(session.LowUsage(AgentKind.Codex));
+
+            codexUsed = 97;
+            Assert.True(session.Send("more"));
+            backend.Agents[1].Finish();
+            await Until(() => !session.Snapshot.Busy);
+            Assert.Contains("5-hour limit 3% left", session.LowUsage(AgentKind.Codex));
+
+            Assert.True(session.Send("next step"));
+            Assert.Equal(AgentKind.Claude, backend.Agents[2].Kind);
+            Assert.Contains("next step", backend.Agents[2].Run!.Input);
+            backend.Agents[2].Finish();
+            await Until(() => !session.Snapshot.Busy);
+            Assert.Contains(session.Record.Messages, message => message.Text.Contains("switched before sending"));
+
+            claudeUsed = 99;
+            Assert.True(session.Send("finish"));
+            backend.Agents[3].Finish();
+            await Until(() => !session.Snapshot.Busy);
+            Assert.True(session.Send("last"));
+            Assert.Equal(AgentKind.Claude, backend.Agents[4].Kind);
+            Assert.Contains(session.Record.Messages, message => message.Text.StartsWith("Both agents are low on usage"));
         }
         finally { Close(opened); }
     }

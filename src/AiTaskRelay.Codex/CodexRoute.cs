@@ -1,3 +1,4 @@
+using AiTaskRelay.Core;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -194,6 +195,23 @@ public sealed partial class CodexRoute
             parts.Add($"{label} limit {used.GetInt32()}% used{reset}");
         }
         return parts.Count == 0 ? null : string.Join("; ", parts);
+    }
+
+    /// <summary>The same windows as numbers, for the usage-based switch. A window longer than a day counts as weekly.</summary>
+    public static IReadOnlyList<UsageWindow> Windows(JsonElement result)
+    {
+        var snapshot = Property(result, "rateLimits") ?? result;
+        var windows = new List<UsageWindow>();
+        foreach (var name in new[] { "primary", "secondary" })
+        {
+            if (Property(snapshot, name) is not { ValueKind: JsonValueKind.Object } window ||
+                Property(window, "usedPercent") is not { ValueKind: JsonValueKind.Number } used)
+                continue;
+            var weekly = Property(window, "windowDurationMins") is { ValueKind: JsonValueKind.Number } length ? length.GetInt64() > 1440 : name == "secondary";
+            DateTimeOffset? reset = Property(window, "resetsAt") is { ValueKind: JsonValueKind.Number } at ? DateTimeOffset.FromUnixTimeSeconds(at.GetInt64()) : null;
+            windows.Add(new(weekly, used.GetDouble(), reset));
+        }
+        return windows;
     }
 
     /// <summary>Tokens the thread has used so far (thread/tokenUsage/updated), e.g. "41,230 tokens in this conversation (1,204 output)".</summary>

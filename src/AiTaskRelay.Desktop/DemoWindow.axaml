@@ -861,7 +861,18 @@
                 <CheckBox x:Name="ShowTurnStats" IsChecked="False" IsCheckedChanged="TurnStatsChanged"
                           Content="Show each turn's model and token usage in the chat" />
                 <CheckBox x:Name="AutoSwitchOnQuota" IsChecked="False" IsVisible="{Binding IsVisible, ElementName=BringToFrontOnApproval}" IsCheckedChanged="AutoSwitchChanged"
-                          Content="When an agent reaches its usage limit, switch to the other one automatically (10 s to cancel, once per message)" />
+                          Content="Switch to the other agent automatically when one runs low or reaches its usage limit" />
+                <StackPanel Spacing="6" Margin="28,0,0,0" IsVisible="{Binding IsChecked, ElementName=AutoSwitchOnQuota}">
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="Before each message, Relay switches if a plan window has less left than this reserve, or than 1.5× what this chat's recent turns used, whichever is larger. A limit reached mid-turn switches after a 10 s countdown. At most once per message." />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="Keep in 5-hour window (%)" VerticalAlignment="Center" Width="200" />
+                    <NumericUpDown x:Name="FiveHourReserve" Minimum="0" Maximum="99" Increment="1" Value="5" FormatString="0" Width="120" ValueChanged="ReserveChanged" AutomationProperties.Name="5-hour reserve percent" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="Keep in weekly window (%)" VerticalAlignment="Center" Width="200" />
+                    <NumericUpDown x:Name="WeeklyReserve" Minimum="0" Maximum="99" Increment="1" Value="3" FormatString="0" Width="120" ValueChanged="ReserveChanged" AutomationProperties.Name="Weekly reserve percent" />
+                  </StackPanel>
+                </StackPanel>
                 <CheckBox x:Name="BringToFrontOnApproval" IsChecked="True" IsVisible="False"
                           Content="Bring Relay to the front when an agent asks for approval" />
                 <StackPanel x:Name="AgentStatusPanel" Spacing="8" IsVisible="False">
@@ -898,7 +909,7 @@
                 <Border x:Name="HandoffDefaults" Classes="card">
                   <StackPanel Spacing="1">
                     <TextBlock Text="Shared at handoff" FontWeight="SemiBold" />
-                    <TextBlock Text="Defaults for the review and for automatic switches after a usage limit." Classes="muted" TextWrapping="Wrap" Margin="0,2,0,4" />
+                    <TextBlock Text="Defaults for the review and for automatic switches." Classes="muted" TextWrapping="Wrap" Margin="0,2,0,4" />
                     <CheckBox Content="Original request" IsChecked="{Binding IsChecked, ElementName=ShareRequest, Mode=TwoWay}" />
                     <CheckBox Content="Last reply (findings)" IsChecked="{Binding IsChecked, ElementName=ShareFindings, Mode=TwoWay}" />
                     <CheckBox Content="Changed files" IsChecked="{Binding IsChecked, ElementName=ShareFiles, Mode=TwoWay}" />

@@ -1,4 +1,5 @@
 using AiTaskRelay.Core;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 
@@ -73,5 +74,13 @@ public partial class DemoWindow
     {
         if (Chat is { } chat)
             chat.AutoSwitch = AutoSwitchOnQuota.IsChecked == true;
+    }
+
+    private UsageReserve SelectedReserve() => new((double)(FiveHourReserve.Value ?? 5), (double)(WeeklyReserve.Value ?? 3));
+
+    private void ReserveChanged(object? sender, NumericUpDownValueChangedEventArgs args)
+    {
+        if (Chat is { } chat)
+            chat.Reserve = SelectedReserve();
     }
 }

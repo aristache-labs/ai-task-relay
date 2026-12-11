@@ -91,6 +91,7 @@ public sealed partial class DemoWindow
         if (history is not null && ChatSettings.Load(ChatSettings.DefaultPath) is { } settings)
             RestoreSettings(settings, session);
         session.AutoSwitch = AutoSwitchOnQuota.IsChecked == true;
+        session.Reserve = SelectedReserve();
         await Refresh();
         SyncMessages();
         await FillChatPicker();
@@ -419,7 +420,7 @@ public sealed partial class DemoWindow
         SettingsGeneral.Text = chat.PlainFolder
             ? $"Mode: Live · plain folder, edited in place\nFolder: {chat.WorktreePath}\nChanges are tracked in Relay's own history (outside the folder); nothing is added to it.\nHistory: kept in memory only"
             : $"Mode: Live · linked worktree\nWorktree: {chat.WorktreePath}\nHistory: kept in memory only";
-        SettingsAgents.Text = "One agent works on a task at a time. You switch from the composer, or automatically after a confirmed usage limit if turned on below. " +
+        SettingsAgents.Text = "One agent works on a task at a time. You switch from the composer, or automatically when one runs low if turned on below. " +
             "The picker offers only models the provider listed, up to the maximum effort set here.";
         ChatAgentSettings.IsVisible = true;
         AgentStatusPanel.IsVisible = _chatBackend is RealLiveChatBackend;
@@ -659,6 +660,8 @@ public sealed partial class DemoWindow
             ViewSelector.SelectedIndex = settings.View;
         ShowTurnStats.IsChecked = settings.ShowTurnStats;
         AutoSwitchOnQuota.IsChecked = settings.AutoSwitch;
+        FiveHourReserve.Value = (decimal)settings.FiveHourReserve;
+        WeeklyReserve.Value = (decimal)settings.WeeklyReserve;
         foreach (var (box, on) in ShareBoxes.Zip(settings.Share ?? []))
             box.IsChecked = on;
     }
@@ -670,7 +673,7 @@ public sealed partial class DemoWindow
             return;
         new ChatSettings(ViewSelector.SelectedIndex, ShowTurnStats.IsChecked == true, ShareBoxes.Select(box => box.IsChecked == true).ToArray(),
             new() { [AgentKind.Codex] = ChatSettings.Capture(chat, AgentKind.Codex), [AgentKind.Claude] = ChatSettings.Capture(chat, AgentKind.Claude) },
-            AutoSwitchOnQuota.IsChecked == true)
+            AutoSwitchOnQuota.IsChecked == true, chat.Reserve.FiveHour, chat.Reserve.Weekly)
             .Save(ChatSettings.DefaultPath);
     }
 

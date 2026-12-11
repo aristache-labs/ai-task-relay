@@ -16,6 +16,32 @@ public sealed class ClaudeCodeAdapter(
     Action<string>? frameObserved = null) : IAgentAdapter
 {
     private readonly SemaphoreSlim _send = new(1, 1);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<bool, UsageWindow> _limits = new();
+
+    /// <summary>The plan windows the last rate_limit_events reported: 5-hour and weekly, newest of each.</summary>
+    public IReadOnlyList<UsageWindow> Limits => [.. _limits.Values];
+
+    /// <summary>True for the weekly windows, false for the 5-hour one, null for anything else (overage, unknown).</summary>
+    private static bool? PlanWindow(string? type) => type switch
+    {
+        "five_hour" => false,
+        "seven_day" or "seven_day_opus" or "seven_day_sonnet" => true,
+        _ => null,
+    };
+
+    /// <summary>A rejection is 100% used. Otherwise only a reported utilization counts (a fraction, or a percent above 1); none means unknown.</summary>
+    internal static UsageWindow? Window(JsonElement info)
+    {
+        if (PlanWindow(Text(info, "rateLimitType")) is not { } weekly)
+            return null;
+        DateTimeOffset? reset = info.TryGetProperty("resetsAt", out var at) && at.ValueKind == JsonValueKind.Number ? DateTimeOffset.FromUnixTimeSeconds(at.GetInt64()) : null;
+        if (Text(info, "status") == "rejected")
+            return new(weekly, 100, reset);
+        if (!info.TryGetProperty("utilization", out var used) || used.ValueKind != JsonValueKind.Number)
+            return null;
+        var value = used.GetDouble();
+        return new(weekly, value <= 1 ? value * 100 : value, reset);
+    }
 
     /// <summary>Live chat only: what Claude is doing ("status") and each finished step ("thinking" or "tool"), for the transcript.</summary>
     public Action<string, string>? Activity { get; init; }
@@ -223,7 +249,11 @@ public sealed class ClaudeCodeAdapter(
                         if (type == "rate_limit_event")
                         {
                             var limit = frame.GetProperty("rate_limit_info");
-                            confirmedQuota = Text(limit, "status") == "rejected" && Text(limit, "errorCode") == "credits_required";
+                            // A rejection on the plan's 5-hour or weekly window is a used-up limit, like credits_required.
+                            confirmedQuota = Text(limit, "status") == "rejected" &&
+                                (Text(limit, "errorCode") == "credits_required" || PlanWindow(Text(limit, "rateLimitType")) is not null);
+                            if (Window(limit) is { } window)
+                                _limits[window.Weekly] = window;
                             if (Text(limit, "status") == "rejected")
                                 failure = RunOutcome.TransientFailure;
                         }

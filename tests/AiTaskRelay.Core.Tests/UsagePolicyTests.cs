@@ -1,0 +1,70 @@
+using System.Text.Json;
+using AiTaskRelay.ClaudeCode;
+using AiTaskRelay.Codex;
+using AiTaskRelay.Core;
+using AiTaskRelay.Desktop;
+using Xunit;
+
+namespace AiTaskRelay.Core.Tests;
+
+public sealed class UsagePolicyTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
+    private static IReadOnlyList<double> None(bool weekly) => [];
+
+    [Theory]
+    [InlineData(94, false, false)]
+    [InlineData(96, false, true)]
+    [InlineData(96, true, false)]
+    [InlineData(98, true, true)]
+    public void ReserveAppliesPerWindow(double used, bool weekly, bool low) =>
+        Assert.Equal(low, UsagePolicy.Low(AgentKind.Codex, [new(weekly, used, Now.AddHours(1))], None, new(), Now) is not null);
+
+    [Fact]
+    public void BigRecentTurnsRaiseTheThreshold()
+    {
+        UsageWindow[] windows = [new(false, 90, null)];
+        Assert.Null(UsagePolicy.Low(AgentKind.Claude, windows, None, new(), Now));
+        var reason = UsagePolicy.Low(AgentKind.Claude, windows, _ => [6, 8], new(), Now);
+        Assert.Equal("Claude 5-hour limit 10% left, a turn needs about 10.5%", reason);
+    }
+
+    [Fact]
+    public void AWindowPastItsResetCountsAsFresh() =>
+        Assert.Null(UsagePolicy.Low(AgentKind.Codex, [new(true, 100, Now.AddMinutes(-1))], None, new(), Now));
+
+    [Fact]
+    public void CostsIgnoreAResetInBetween()
+    {
+        var reset = Now.AddHours(2);
+        var costs = UsagePolicy.Costs([new(false, 40, reset), new(true, 10, reset)],
+            [new(false, 44, reset), new(true, 5, reset.AddDays(7))]).ToList();
+        Assert.Equal([(false, 4.0)], costs);
+    }
+
+    [Fact]
+    public void CodexWindowsReadUsedPercentAndLength()
+    {
+        using var json = JsonDocument.Parse("""{"rateLimits":{"primary":{"usedPercent":24,"windowDurationMins":300,"resetsAt":1800000000},"secondary":{"usedPercent":61,"windowDurationMins":10080}}}""");
+        var windows = CodexRoute.Windows(json.RootElement);
+        Assert.Equal([new(false, 24, DateTimeOffset.FromUnixTimeSeconds(1800000000)), new(true, 61, null)], windows);
+    }
+
+    [Theory]
+    [InlineData("""{"status":"rejected","rateLimitType":"five_hour"}""", false, 100.0)]
+    [InlineData("""{"status":"allowed_warning","rateLimitType":"seven_day","utilization":0.92}""", true, 92.0)]
+    public void ClaudeWindowsReadRejectionsAndUtilization(string info, bool weekly, double used)
+    {
+        using var json = JsonDocument.Parse(info);
+        var window = ClaudeCodeAdapter.Window(json.RootElement)!;
+        Assert.Equal(weekly, window.Weekly);
+        Assert.Equal(used, window.UsedPercent, 3);
+    }
+
+    [Fact]
+    public void ClaudeWindowWithoutUtilizationIsUnknown()
+    {
+        using var json = JsonDocument.Parse("""{"status":"allowed","rateLimitType":"five_hour"}""");
+        Assert.Null(ClaudeCodeAdapter.Window(json.RootElement));
+    }
+}
