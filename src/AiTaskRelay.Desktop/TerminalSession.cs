@@ -45,7 +45,7 @@ internal sealed class TerminalSession : IDisposable
                 Cwd = Directory.Exists(folder) ? folder : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 Cols = Screen.Cols,
                 Rows = Screen.Rows,
-                Environment = new Dictionary<string, string>(),
+                Environment = shell.Environment ?? [],
             }, CancellationToken.None);
             if (_disposed)
             {

@@ -1,7 +1,7 @@
 namespace AiTaskRelay.Desktop;
 
 /// <summary>A shell the terminal can start, always by full path.</summary>
-internal sealed record TerminalShell(string Name, string Path, string[] Arguments)
+internal sealed record TerminalShell(string Name, string Path, string[] Arguments, Dictionary<string, string>? Environment = null)
 {
     public override string ToString() => Name;
 }
@@ -26,7 +26,9 @@ internal static class TerminalShells
             new("PowerShell 7", Path.Combine(programFiles, "PowerShell", "7", "pwsh.exe"), ["-NoLogo", "-NoExit", "-Command", ShortPrompt]),
             new("Windows PowerShell", Path.Combine(system32, "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoLogo", "-NoExit", "-Command", ShortPrompt]),
             new("Command Prompt", Path.Combine(system32, "cmd.exe"), []),
-            new("Git Bash", Path.Combine(programFiles, "Git", "bin", "bash.exe"), ["--login", "-i"]),
+            new("Git Bash", Path.Combine(programFiles, "Git", "bin", "bash.exe"), ["--login", "-i"],
+                // Runs before each prompt, after the profiles set PS1, so the prompt shows only the folder's name.
+                new() { ["PROMPT_COMMAND"] = "PS1='\\W\\$ '" }),
             new("WSL", Path.Combine(system32, "wsl.exe"), []),
         ];
         return candidates.Where(shell => exists(shell.Path)).ToList();

@@ -77,4 +77,16 @@ public sealed class TerminalTests
         Assert.Equal("\u001bb", TerminalView.KeyInput(screen, Key.B, KeyModifiers.Alt));
         Assert.Null(TerminalView.KeyInput(screen, Key.A, KeyModifiers.None)); // printable: arrives as text input
     }
+
+    [Avalonia.Headless.XUnit.AvaloniaFact]
+    public async Task GitBashShowsOnlyTheFolderNameInItsPrompt()
+    {
+        if (TerminalShells.Find().FirstOrDefault(shell => shell.Name == "Git Bash") is not { } bash)
+            return; // not installed on this machine
+        using var session = new TerminalSession(80, 10);
+        await session.StartAsync(bash, Environment.SystemDirectory);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (!TerminalView.ScreenTextOf(session.Screen).Contains("System32$", StringComparison.OrdinalIgnoreCase))
+            await Task.Delay(50, timeout.Token);
+    }
 }
