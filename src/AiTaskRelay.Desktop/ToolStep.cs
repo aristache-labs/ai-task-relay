@@ -284,23 +284,43 @@ public sealed partial class ToolStep : INotifyPropertyChanged
     private static partial Regex Numbered();
 }
 
-/// <summary>The Undo button of one "Changed files" card: the tree its turn started from, and whether it was used.</summary>
+/// <summary>
+/// The Undo/Redo button of one "Changed files" card. Undo puts the files back as they were before the turn; Redo puts the
+/// turn's version back, but only while the files are still exactly as Undo left them.
+/// </summary>
 public sealed class ChangesUndo(string tree) : INotifyPropertyChanged
 {
-    private bool _done;
+    private bool _busy;
     public event PropertyChangedEventHandler? PropertyChanged;
     internal string Tree { get; } = tree;
-    public bool CanUndo => !_done;
-    public string Label => _done ? "Undone" : "Undo";
+    /// <summary>Set while undone: the turn's version (to redo) and the files as Undo left them (to check nothing changed).</summary>
+    internal (string Turn, string Undone)? Undone { get; private set; }
+    public bool CanAct => !_busy;
+    public string Label => Undone is null ? "Undo" : "Redo";
 
-    internal void MarkDone()
+    internal bool Busy
     {
-        _done = true;
-        PropertyChanged?.Invoke(this, new(nameof(CanUndo)));
+        set { _busy = value; Changed(); }
+    }
+
+    internal void MarkUndone(string turn, string undone)
+    {
+        Undone = (turn, undone);
+        Changed();
+    }
+
+    internal void MarkRedone()
+    {
+        Undone = null;
+        Changed();
+    }
+
+    private void Changed()
+    {
+        PropertyChanged?.Invoke(this, new(nameof(CanAct)));
         PropertyChanged?.Invoke(this, new(nameof(Label)));
     }
 }
-
 /// <summary>One numbered line of a step's output or diff.</summary>
 public sealed record ToolLine(string Number, string Text, char Change, bool IsHeader = false, bool IsCommand = false)
 {

@@ -140,14 +140,22 @@ public sealed class GitWorktree(string path, string? privateGitDirectory = null)
     /// <summary>Puts one path back as it was in <paramref name="tree"/>: restored if it existed there, deleted if it did not.</summary>
     public void RestorePath(string tree, string relativePath)
     {
-        var full = System.IO.Path.GetFullPath(System.IO.Path.Combine(Path, relativePath));
-        if (!full.StartsWith(Path.TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("The path is outside the worktree.", nameof(relativePath));
-        var gitPath = System.IO.Path.GetRelativePath(Path, full).Replace('\\', '/');
+        var (full, gitPath) = Inside(relativePath);
         if (Run("ls-tree", tree, "--", gitPath).Trim().Length > 0)
             Run("restore", "--source", tree, "--worktree", "--", gitPath);
         else if (File.Exists(full))
             File.Delete(full);
+    }
+
+    /// <summary>The path's entry in <paramref name="tree"/> (mode, type and content id), or "" when absent: equal entries mean equal files.</summary>
+    public string PathEntry(string tree, string relativePath) => Run("ls-tree", tree, "--", Inside(relativePath).GitPath).Trim();
+
+    private (string Full, string GitPath) Inside(string relativePath)
+    {
+        var full = System.IO.Path.GetFullPath(System.IO.Path.Combine(Path, relativePath));
+        if (!full.StartsWith(Path.TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The path is outside the worktree.", nameof(relativePath));
+        return (full, System.IO.Path.GetRelativePath(Path, full).Replace('\\', '/'));
     }
 
     private string RunWithIndex(string index, params string[] arguments) => Run(arguments, index);

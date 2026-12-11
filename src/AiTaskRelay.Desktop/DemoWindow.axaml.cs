@@ -768,21 +768,58 @@ public sealed partial class DemoWindow : Window
             ToggleChanges(sender, args);
     }
 
-    private void UndoChanges(object? sender, RoutedEventArgs args) => RunAction(async () =>
+    /// <summary>Undo asks first (it overwrites the files); Redo runs at once, since the session refuses it if the files changed.</summary>
+    private void UndoChanges(object? sender, RoutedEventArgs args)
     {
-        if (Chat is not { } chat || (sender as Control)?.DataContext is not ChatLine { Undo: { CanUndo: true } undo } line)
+        if (Chat is null || sender is not Button button || button.DataContext is not ChatLine { Undo: { CanAct: true } undo } line)
             return;
-        var paths = line.Steps.Select(step => step.FullTarget).ToList();
-        if (await Task.Run(() => chat.Undo(undo.Tree, paths)) is { } refused)
+        if (undo.Undone is not null)
         {
-            ActivityText.Text = refused;
+            ApplyUndo(line, undo);
             return;
         }
-        undo.MarkDone();
+
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        var confirm = new Button { Content = "Undo changes", Background = new SolidColorBrush(Color.Parse("#5A2A2E")) };
+        var cancel = new Button { Content = "Cancel" };
+        confirm.Click += (_, _) => { flyout.Hide(); ApplyUndo(line, undo); };
+        cancel.Click += (_, _) => flyout.Hide();
+        var count = line.Steps.Count;
+        flyout.Content = new StackPanel
+        {
+            Spacing = 10, MaxWidth = 320,
+            Children =
+            {
+                new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = $"Put {count} {(count == 1 ? "file" : "files")} back as {(count == 1 ? "it was" : "they were")} before this turn? " +
+                        "Any later edits to these files are replaced too. You can Redo while the files stay unchanged.",
+                },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, confirm } },
+            },
+        };
+        flyout.ShowAt(button);
+    }
+
+    private void ApplyUndo(ChatLine line, ChangesUndo undo) => RunAction(async () =>
+    {
+        if (Chat is not { } chat)
+            return;
+        var paths = line.Steps.Select(step => step.FullTarget).ToList();
+        undo.Busy = true;
+        try
+        {
+            if (await Task.Run(() => chat.Undo(undo, paths)) is { } refused)
+            {
+                ActivityText.Text = refused;
+                return;
+            }
+        }
+        finally { undo.Busy = false; }
         await Refresh();
         SyncMessages();
     });
-
     private void ChangesKeyDown(object? sender, KeyEventArgs args)
     {
         if (args.Key != Key.Escape)

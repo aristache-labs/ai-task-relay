@@ -27,6 +27,29 @@ public sealed class PlainFolderTests : IDisposable
     }
 
     [Fact]
+    public void UndoThenRedoRestoresTheTurnAndAChangedFileBlocksRedo()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "undo")).FullName;
+        var notes = Path.Combine(folder, "notes.txt");
+        File.WriteAllText(notes, "before\n");
+        var tracked = GitWorktree.OpenPlainFolder(folder, Path.Combine(_root.FullName, "history-undo"));
+        var before = tracked.SnapshotTree();
+        File.WriteAllText(notes, "turn\n");
+        var turn = tracked.SnapshotTree();
+
+        tracked.RestorePath(before, notes);
+        var undone = tracked.SnapshotTree();
+        Assert.Equal("before\n", File.ReadAllText(notes));
+        Assert.Equal(tracked.PathEntry(undone, notes), tracked.PathEntry(tracked.SnapshotTree(), notes));
+
+        File.WriteAllText(notes, "edited after undo\n");
+        Assert.NotEqual(tracked.PathEntry(undone, notes), tracked.PathEntry(tracked.SnapshotTree(), notes));
+        File.WriteAllText(notes, "before\n");
+        tracked.RestorePath(turn, notes);
+        Assert.Equal("turn\n", File.ReadAllText(notes));
+    }
+
+    [Fact]
     public void ReopeningMakesTheCurrentStateTheNewBaseline()
     {
         var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "project")).FullName;

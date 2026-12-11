@@ -536,27 +536,45 @@ internal sealed class LiveChatSession : IRelaySession
         return true;
     }
 
-    /// <summary>Puts the card's files back as they were before its turn. Refused while an agent runs; null when done.</summary>
-    internal string? Undo(string tree, IReadOnlyList<string> paths)
+    /// <summary>
+    /// Undo puts the card's files back as they were before its turn; Redo puts the turn's version back, refused if any of
+    /// those files changed after the Undo. Both are refused while an agent runs. Null when done, else why not.
+    /// </summary>
+    internal string? Undo(ChangesUndo card, IReadOnlyList<string> paths)
     {
+        var redo = card.Undone is not null;
         lock (_gate)
         {
             if (_current is not null || _lease.IsHeld)
-                return "Wait for the agent to finish before undoing.";
+                return $"Wait for the agent to finish before {(redo ? "redoing" : "undoing")}.";
             try
             {
-                foreach (var path in paths)
-                    _worktree.RestorePath(tree, path);
+                if (card.Undone is { } undone)
+                {
+                    var now = _worktree.SnapshotTree();
+                    if (paths.Any(path => _worktree.PathEntry(now, path) != _worktree.PathEntry(undone.Undone, path)))
+                        return "Redo is off: these files changed after the Undo, and redoing would overwrite that.";
+                    foreach (var path in paths)
+                        _worktree.RestorePath(undone.Turn, path);
+                    card.MarkRedone();
+                }
+                else
+                {
+                    var turn = _worktree.SnapshotTree();
+                    foreach (var path in paths)
+                        _worktree.RestorePath(card.Tree, path);
+                    card.MarkUndone(turn, _worktree.SnapshotTree());
+                }
             }
             catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException)
             {
-                return $"Undo stopped: {error.Message}";
+                return $"{(redo ? "Redo" : "Undo")} stopped: {error.Message}";
             }
         }
-        AddMessage(new TaskMessage("Relay", $"Undid this turn's changes to {paths.Count} {(paths.Count == 1 ? "file" : "files")}."));
+        var files = $"{paths.Count} {(paths.Count == 1 ? "file" : "files")}";
+        AddMessage(new TaskMessage("Relay", redo ? $"Redid this turn's changes to {files}." : $"Undid this turn's changes to {files}."));
         return null;
     }
-
     private static AgentKind Other(AgentKind kind) => kind == AgentKind.Codex ? AgentKind.Claude : AgentKind.Codex;
 
     public void Dispose()

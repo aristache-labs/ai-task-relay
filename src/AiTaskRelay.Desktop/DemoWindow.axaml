@@ -412,7 +412,7 @@
                         <TextBlock Text="{Binding ChangesHeading}" Foreground="#E3E7EB" FontSize="13" FontWeight="SemiBold"
                                    VerticalAlignment="Center" />
                         <Button Grid.Column="1" Classes="cardAction" Content="{Binding Undo.Label}" IsVisible="{Binding Undo, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                IsEnabled="{Binding Undo.CanUndo}" Click="UndoChanges" FontSize="12.5" Padding="8,2"
+                                IsEnabled="{Binding Undo.CanAct}" Click="UndoChanges" FontSize="12.5" Padding="8,2"
                                 ToolTip.Tip="Put these files back as they were before this turn" />
                       </Grid>
                       <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource ToolStepTemplate}" />
@@ -521,7 +521,7 @@
             </ScrollViewer>
           </DockPanel>
         </Border>
-        <Border Grid.Row="4" Classes="card" Background="#1B1F23" BorderBrush="#2C3238" CornerRadius="10" Padding="8">
+        <Border Grid.Row="4" Classes="card" Background="#1B1F23" BorderBrush="#2C3238" CornerRadius="10" Padding="8" Margin="0,14,0,0">
           <StackPanel Spacing="5">
             <TextBox x:Name="Composer" Watermark="Reply in the shared conversation…" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="58"
                      Classes="composer" Background="Transparent" BorderThickness="0" FontSize="14" MaxHeight="138"
