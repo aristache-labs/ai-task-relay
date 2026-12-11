@@ -98,4 +98,32 @@ public sealed class HandoffTests
         Assert.Contains("Unverified: interrupted", preview.Text);
         Assert.Throws<ArgumentException>(() => relay.RevisePreview(preview.Id, new string('x', 12_001)));
     }
+
+    [Fact]
+    public void HandoffLeadsWithTheLatestRequestAndSaysAStoppedTurnIsNotToBeResumed()
+    {
+        using var fixture = new FixtureScenario();
+        var writer = new SimulatedWriterLease();
+        var relay = new TaskCoordinator(fixture.Worktree, writer, new MemoryTaskStore(), new TaskRecord("Count to 3000"));
+        var codex = new FakeAgentAdapter(AgentKind.Codex);
+        relay.AppendMessage(new TaskMessage("You", "Count to 3000", IsUser: true));
+        Assert.True(relay.Start(codex));
+        var first = codex.Runs[^1];
+        relay.ObserveTurnEnd(first.Id, RunOutcome.Interrupted);
+        writer.ConfirmExit(first.Id);
+        Assert.True(relay.ObserveWriterExit());
+        relay.AppendMessage(new TaskMessage("You", "Create handoff.txt", IsUser: true));
+        Assert.True(relay.Continue(codex, "Create handoff.txt"));
+        var second = codex.Runs[^1];
+        relay.ObserveTurnEnd(second.Id, RunOutcome.Interrupted);
+        writer.ConfirmExit(second.Id);
+        Assert.True(relay.ObserveWriterExit());
+
+        var text = Assert.IsType<HandoffPreview>(relay.Preview(AgentKind.Claude)).Text;
+
+        Assert.True(text.IndexOf("Latest user request (work on this)\nCreate handoff.txt".ReplaceLineEndings(), StringComparison.Ordinal) >= 0, text);
+        Assert.True(text.IndexOf("Create handoff.txt", StringComparison.Ordinal) < text.IndexOf("Count to 3000", StringComparison.Ordinal));
+        Assert.Contains("Original request (background)", text);
+        Assert.Contains("stopped by the user", text);
+    }
 }

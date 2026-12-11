@@ -28,7 +28,7 @@ internal static class ChatSmoke
         (request.Review || request.Action is "Write" or "Edit" or "Change files") && request.Detail.Contains(EditFile, StringComparison.OrdinalIgnoreCase)
         || request.Action == "Change files" && !request.Detail.Contains("command", StringComparison.OrdinalIgnoreCase);
 
-    internal static async Task<int> RunAsync(AgentKind kind, string model, string effort, string? executable = null, bool resume = false, bool edit = false, bool revert = false)
+    internal static async Task<int> RunAsync(AgentKind kind, string model, string effort, string? executable = null, bool resume = false, bool edit = false, bool revert = false, PermissionMode mode = PermissionMode.Ask)
     {
         var backend = new RealLiveChatBackend();
         if (executable is not null)
@@ -46,7 +46,8 @@ internal static class ChatSmoke
         File.WriteAllText(Path.Combine(repo.FullName, "README.md"), "Relay chat smoke fixture.\n");
         git.Run("add", "README.md");
         git.Run("-c", "user.name=relay", "-c", "user.email=relay@example.invalid", "commit", "-q", "-m", "fixture");
-        var settings = new RequestedSettings(model, effort);
+        var settings = new RequestedSettings(model, effort, mode);
+        Console.WriteLine($"Permission mode: {PermissionModes.Label(kind, mode)}");
 
         if (edit)
         {
