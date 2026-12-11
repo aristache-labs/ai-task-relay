@@ -296,7 +296,7 @@
           </Grid>
         </DockPanel>
       </Border>
-      <Grid x:Name="Conversation" Grid.Row="1" Margin="28,12,28,16" MaxWidth="724" RowDefinitions="*,Auto,Auto,Auto,Auto">
+      <Grid x:Name="Conversation" Grid.Row="1" Margin="28,12,28,16" MaxWidth="880" RowDefinitions="*,Auto,Auto,Auto,Auto">
         <local:TranscriptListBox x:Name="ChatList" Background="Transparent" BorderThickness="0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Shared conversation">
           <ListBox.ItemsPanel>

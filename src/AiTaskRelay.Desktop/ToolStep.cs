@@ -114,6 +114,9 @@ public sealed partial class ToolStep : INotifyPropertyChanged
             _ => name,
         };
         var path = quoted && kind is StepKind.Read or StepKind.Edit;
+        if (kind == StepKind.Command && ShellWrapper().Match(target) is { Success: true } wrapped)
+            // Codex runs every command through its shell: show the command itself, as Claude Code does.
+            target = wrapped.Groups[1].Value.Trim().Trim('"', '\'').Replace("\\\\", "\\") + wrapped.Groups[2].Value;
         if (title.StartsWith("Searched the web", StringComparison.Ordinal))
             target = title["Searched the web".Length..].TrimStart(':', ' ');
         var lines = kind == StepKind.Edit ? Diff(body) : Plain(body, kind);
@@ -136,7 +139,8 @@ public sealed partial class ToolStep : INotifyPropertyChanged
                 (oldLine, newLine) = (long.Parse(hunk.Groups[1].Value), long.Parse(hunk.Groups[2].Value));
                 continue;
             }
-            switch (line.Length > 0 ? line[0] : '\0')
+            // An empty line in a hunk is an empty context line (some diffs drop its leading space), not a file name.
+            switch (line.Length > 0 ? line[0] : oldLine is null ? '\0' : ' ')
             {
                 case '+':
                     lines.Add(new(Number(ref newLine), line[1..], '+'));
@@ -146,7 +150,7 @@ public sealed partial class ToolStep : INotifyPropertyChanged
                     break;
                 case ' ':
                     Number(ref oldLine);
-                    lines.Add(new(Number(ref newLine), line[1..], ' '));
+                    lines.Add(new(Number(ref newLine), line.Length > 0 ? line[1..] : "", ' '));
                     break;
                 default:
                     // A file's path (Codex) or a "… more lines" note.
@@ -266,6 +270,9 @@ public sealed partial class ToolStep : INotifyPropertyChanged
 
     [GeneratedRegex(@"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")]
     private static partial Regex Hunk();
+
+    [GeneratedRegex(@"^""?[^""]*?(?:pwsh|powershell|cmd|bash|sh)(?:\.exe)?""?\s+(?:-NoProfile\s+)?(?:-Command|-c|-lc|/c)\s+(.+?)((?: · exit -?\d+)?)$", RegexOptions.IgnoreCase)]
+    private static partial Regex ShellWrapper();
 
     [GeneratedRegex(@"^((?:[A-Za-z]:)?[^:\n]+):(\d+)[:-](.*)$")]
     private static partial Regex GrepLine();

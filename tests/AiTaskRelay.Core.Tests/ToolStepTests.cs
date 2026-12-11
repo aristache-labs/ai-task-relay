@@ -56,6 +56,17 @@ public sealed class ToolStepTests
     }
 
     [Fact]
+    public void CodexShellWrapperIsDroppedAndABlankDiffLineIsNotAFile()
+    {
+        var ran = ToolStep.Parse("Ran `\"C:\\\\Apps\\\\pwsh.exe\" -Command \"git diff -- .\\\\readme.md\"` · exit 0");
+        Assert.Equal("git diff -- .\\readme.md · exit 0", ran.Target);
+
+        var edit = ToolStep.Parse("Edited 1 file\nreadme.md\n@@ -1,3 +1,4 @@\n a\n\n+b\n c");
+        Assert.Equal(["readme.md"], edit.Files);
+        Assert.Equal("Edited 1 file", ToolStep.Summarize([edit]));
+    }
+
+    [Fact]
     public void GroupHeadingNamesEachKindLikeClaudeCode()
     {
         var steps = new[]

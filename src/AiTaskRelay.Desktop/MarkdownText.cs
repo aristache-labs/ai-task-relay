@@ -112,14 +112,15 @@ public static partial class MarkdownText
                 string.IsNullOrEmpty(block.SelectedText))
                 LinkActions.Open(target);
         }, Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
-        block.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, (_, args) =>
+        // Over a link, the link's menu replaces the block's own Copy menu, so only one popup opens.
+        block.AddHandler(Control.ContextRequestedEvent, (_, args) =>
         {
-            if (args.GetCurrentPoint(block).Properties.IsRightButtonPressed && LinkAt(block, args.GetPosition(block)) is { } target)
+            if (args.TryGetPosition(block, out var point) && LinkAt(block, point) is { } target)
             {
                 args.Handled = true;
                 LinkActions.Menu(target, block).Open(block);
             }
-        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble);
         block.PointerMoved += (_, args) =>
         {
             var target = LinkAt(block, args.GetPosition(block));
