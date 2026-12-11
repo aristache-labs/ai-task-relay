@@ -6,43 +6,44 @@ using AiTaskRelay.Platform.Windows;
 
 namespace AiTaskRelay.Desktop;
 
+/// <summary>A saved chat in the sidebar: its first message as the title, and when it last changed.</summary>
+internal sealed record ChatEntry(string ChatId, string Title, DateTime Updated);
+
 /// <summary>
-/// The saved Live chat of one project folder: which worktree it works in and its conversation, encrypted for this Windows user
-/// (<see cref="EncryptedTaskStore"/>, with a recovery copy). Reopening the folder reopens that worktree and continues the chat;
-/// Delete removes the conversation and starts a new one in the same worktree. The worktree's files are never touched.
+/// The saved Live chats of one project folder. Each chat keeps the worktree it works in and its conversation, encrypted for this
+/// Windows user (<see cref="EncryptedTaskStore"/>, with a recovery copy). The last one used reopens at launch; the others are listed
+/// to switch to. Deleting a chat removes its conversation only: the worktree's files are never touched.
 /// </summary>
 internal sealed class ChatHistory
 {
     private sealed record Pointer(string ChatId, string WorktreePath, string? PrivateGitDirectory);
 
+    private const string Current = "current.json";
     private readonly string _folder;
     private readonly IKeyProtector _protector;
 
-    private ChatHistory(string folder, string chatId, IKeyProtector protector)
+    private ChatHistory(string folder, string repository, string chatId, IKeyProtector protector)
     {
         _folder = folder;
+        Repository = repository;
         ChatId = chatId;
         _protector = protector;
         Store = new EncryptedTaskStore(Path.Combine(folder, chatId + ".chat"), protector, keepRecovery: true);
     }
 
+    internal string Repository { get; }
     internal string ChatId { get; }
     internal EncryptedTaskStore Store { get; }
 
-    /// <summary>The project's saved chat and its worktree when both still exist; otherwise null and a new chat starts.</summary>
-    internal static (ChatHistory History, GitWorktree Worktree)? Open(string root, string repository, IKeyProtector? protector = null)
+    /// <summary>The project's last used chat (or <paramref name="chatId"/>) and its worktree when both still exist; otherwise null.</summary>
+    internal static (ChatHistory History, GitWorktree Worktree)? Open(string root, string repository, IKeyProtector? protector = null, string? chatId = null)
     {
         var folder = Folder(root, repository);
-        try
-        {
-            var pointer = JsonSerializer.Deserialize<Pointer>(File.ReadAllText(Path.Combine(folder, "current.json")));
-            if (pointer is null || !Directory.Exists(pointer.WorktreePath) ||
-                pointer.PrivateGitDirectory is { } git && !Directory.Exists(git) || !SafeId(pointer.ChatId))
-                return null;
-            var history = new ChatHistory(folder, pointer.ChatId, protector ?? new CurrentUserKeyProtector());
-            return (history, new GitWorktree(pointer.WorktreePath, pointer.PrivateGitDirectory));
-        }
-        catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException) { return null; }
+        if (chatId is not null && !SafeId(chatId) || Read(Path.Combine(folder, chatId is null ? Current : chatId + ".json")) is not { } pointer)
+            return null;
+        var history = new ChatHistory(folder, repository, pointer.ChatId, protector ?? new CurrentUserKeyProtector());
+        history.Remember(pointer);
+        return (history, new GitWorktree(pointer.WorktreePath, pointer.PrivateGitDirectory));
     }
 
     /// <summary>A new, empty chat for the project in <paramref name="worktree"/>, remembered as the one to reopen.</summary>
@@ -50,26 +51,77 @@ internal sealed class ChatHistory
     {
         var folder = Folder(root, repository);
         Directory.CreateDirectory(folder);
-        var history = new ChatHistory(folder, Guid.NewGuid().ToString("N"), protector ?? new CurrentUserKeyProtector());
-        history.Remember(worktree);
+        var history = new ChatHistory(folder, repository, Guid.NewGuid().ToString("N"), protector ?? new CurrentUserKeyProtector());
+        history.Remember(new Pointer(history.ChatId, worktree.Path, worktree.PrivateGitDirectory));
         return history;
     }
 
-    /// <summary>Deletes this conversation and its recovery copies, then returns a new empty chat for the same worktree.</summary>
-    internal ChatHistory DeleteAndStartOver(GitWorktree worktree)
+    /// <summary>The project's chats that have at least one message, newest first. A chat that cannot be read is left out.</summary>
+    internal static IReadOnlyList<ChatEntry> List(string root, string repository, IKeyProtector? protector = null)
+    {
+        var folder = Folder(root, repository);
+        if (!Directory.Exists(folder))
+            return [];
+        protector ??= new CurrentUserKeyProtector();
+        var entries = new List<ChatEntry>();
+        foreach (var file in Directory.EnumerateFiles(folder, "*.json"))
+        {
+            if (Path.GetFileName(file) == Current || Read(file) is not { } pointer)
+                continue;
+            var chat = Path.Combine(folder, pointer.ChatId + ".chat");
+            try
+            {
+                if (new EncryptedTaskStore(chat, protector, keepRecovery: true).Load() is { } record)
+                    entries.Add(new(pointer.ChatId, Title(record), File.GetLastWriteTimeUtc(chat)));
+            }
+            catch (Exception error) when (error is IOException or JsonException or CryptographicException or ArgumentException) { }
+        }
+        return entries.OrderByDescending(entry => entry.Updated).ToList();
+    }
+
+    /// <summary>Deletes this conversation and its recovery copies; the chat leaves the list.</summary>
+    internal void Delete()
     {
         Store.Delete();
-        var next = new ChatHistory(_folder, Guid.NewGuid().ToString("N"), _protector);
-        next.Remember(worktree);
+        File.Delete(Path.Combine(_folder, ChatId + ".json"));
+    }
+
+    /// <summary>Deletes this conversation, then returns a new empty chat for the same worktree.</summary>
+    internal ChatHistory DeleteAndStartOver(GitWorktree worktree)
+    {
+        Delete();
+        var next = new ChatHistory(_folder, Repository, Guid.NewGuid().ToString("N"), _protector);
+        next.Remember(new Pointer(next.ChatId, worktree.Path, worktree.PrivateGitDirectory));
         return next;
     }
 
-    private void Remember(GitWorktree worktree)
+    private static string Title(TaskRecord record)
     {
-        var pointer = Path.Combine(_folder, "current.json");
-        var temp = pointer + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(new Pointer(ChatId, worktree.Path, worktree.PrivateGitDirectory)));
-        File.Move(temp, pointer, overwrite: true);
+        var first = record.Messages.FirstOrDefault(message => message.IsUser)?.Text ?? record.Request;
+        var line = first.ReplaceLineEndings(" ").Trim();
+        return line.Length == 0 ? "New chat" : line;
+    }
+
+    private void Remember(Pointer pointer)
+    {
+        var json = JsonSerializer.Serialize(pointer);
+        foreach (var name in new[] { ChatId + ".json", Current })
+        {
+            var path = Path.Combine(_folder, name);
+            File.WriteAllText(path + ".tmp", json);
+            File.Move(path + ".tmp", path, overwrite: true);
+        }
+    }
+
+    private static Pointer? Read(string file)
+    {
+        try
+        {
+            var pointer = JsonSerializer.Deserialize<Pointer>(File.ReadAllText(file));
+            return pointer is not null && Directory.Exists(pointer.WorktreePath) && SafeId(pointer.ChatId) &&
+                (pointer.PrivateGitDirectory is null || Directory.Exists(pointer.PrivateGitDirectory)) ? pointer : null;
+        }
+        catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
     private static bool SafeId(string id) => id.Length == 32 && id.All(char.IsAsciiHexDigit);

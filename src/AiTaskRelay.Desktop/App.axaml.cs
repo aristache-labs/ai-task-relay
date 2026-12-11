@@ -36,11 +36,11 @@ public sealed partial class App : Application
             // The project's saved chat reopens in its own worktree. Otherwise a Git repository gets a new linked worktree and a plain
             // folder is edited in place, tracked by Relay's private history.
             if (ChatHistory.Open(chats, repository) is var (history, saved))
-                return new DemoWindow(new RealLiveChatBackend(), saved, DemoWindow.LastAgent(), history);
+                return new DemoWindow(new RealLiveChatBackend(), saved, DemoWindow.LastAgent(), history, chats);
             var worktree = GitWorktree.IsRepository(repository)
                 ? GitWorktree.CreateLinked(repository, Path.Combine(data, "worktrees"))
                 : GitWorktree.OpenPlainFolder(repository, Path.Combine(data, "folder-history"));
-            return new DemoWindow(new RealLiveChatBackend(), worktree, DemoWindow.LastAgent(), ChatHistory.Start(chats, repository, worktree));
+            return new DemoWindow(new RealLiveChatBackend(), worktree, DemoWindow.LastAgent(), ChatHistory.Start(chats, repository, worktree), chats);
         }
         catch (IOException error)
         {

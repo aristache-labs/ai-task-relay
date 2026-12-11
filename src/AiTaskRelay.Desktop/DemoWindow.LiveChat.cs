@@ -11,6 +11,7 @@ public sealed partial class DemoWindow
     private ILiveChatBackend? _chatBackend;
     private GitWorktree? _chatWorktree;
     private ChatHistory? _chatHistory;
+    private string? _chatsRoot;
     private AgentKind _chatFirst;
     private bool _updatingChatPicker;
     private bool _updatingPreferences;
@@ -19,8 +20,10 @@ public sealed partial class DemoWindow
     private LiveChatSession? Chat => _session as LiveChatSession;
 
     // Live chat: nothing is sent until the operator sends a message; switching agents always shows a handoff preview first.
-    internal DemoWindow(ILiveChatBackend backend, GitWorktree worktree, AgentKind first = AgentKind.Codex, ChatHistory? history = null) : this(noSave: true)
+    internal DemoWindow(ILiveChatBackend backend, GitWorktree worktree, AgentKind first = AgentKind.Codex, ChatHistory? history = null, string? chatsRoot = null) : this(noSave: true)
     {
+        _chatsRoot = chatsRoot;
+        NewChatButton.IsVisible = history is not null && chatsRoot is not null;
         _chatBackend = backend;
         _chatHistory = history;
         _chatWorktree = worktree;
@@ -29,7 +32,8 @@ public sealed partial class DemoWindow
         ModeBadge.Text = "Live";
         var plain = worktree.PrivateGitDirectory is not null;
         SidebarNote.Text = plain ? "Folder edited in place · live agents" : "Linked worktree · live agents";
-        ProjectName.Text = Path.GetFileName(worktree.Path.TrimEnd(Path.DirectorySeparatorChar));
+        // A linked worktree's folder is named by time; the project is the repository it came from.
+        ProjectName.Text = Path.GetFileName((history?.Repository ?? worktree.Path).TrimEnd(Path.DirectorySeparatorChar));
         TaskTitle.Text = RailTaskTitle.Text = "Live chat";
         FilesLabel.Text = plain ? "CHANGED FILES" : "WORKTREE FILES";
         Composer.Watermark = "Message…";
@@ -88,6 +92,7 @@ public sealed partial class DemoWindow
         await Refresh();
         SyncMessages();
         await FillChatPicker();
+        await RefreshPastChats();
         _liveSeen = -1;
         _livePoll.Start();
         Composer.Focus();
@@ -315,7 +320,7 @@ public sealed partial class DemoWindow
         ApproveButton.IsEnabled = DenyButton.IsEnabled = !_closing && snapshot.Approval is not null;
         RecheckButton.IsEnabled = false;
         NoSaveButton.IsVisible = NewSavedButton.IsVisible = false;
-        DeleteHistoryButton.IsVisible = _chatHistory is not null;
+        DeleteHistoryButton.IsVisible = OpenChatMenu.IsEnabled = _chatHistory is not null;
         DeleteHistoryButton.IsEnabled = ConfirmDeleteButton.IsEnabled = enabled && !snapshot.Busy && !_writerHeld;
     }
 
@@ -439,6 +444,105 @@ public sealed partial class DemoWindow
         chat.SetPreference(kind, preference);
         levels.Content = LevelsSummary(boxes.Select(box => (string)box.Tag!).ToList(), preference);
         _pickerFor = null;
+    }
+
+    /// <summary>The project's other saved chats, newest first; the open one is the highlighted row above them.</summary>
+    private async Task RefreshPastChats()
+    {
+        if (_chatHistory is not { } current || _chatsRoot is not { } root)
+            return;
+        var all = await Task.Run(() => ChatHistory.List(root, current.Repository));
+        RailTaskTitle.Text = all.FirstOrDefault(entry => entry.ChatId == current.ChatId)?.Title ?? "New chat";
+        PastChats.ItemsSource = all.Where(entry => entry.ChatId != current.ChatId).ToList();
+    }
+
+    private void NewChat(object? sender, RoutedEventArgs args) => RunAction(async () =>
+    {
+        if (_chatHistory is not { } current || _chatsRoot is not { } root || _chatWorktree is not { } worktree || !CanLeaveChat())
+            return;
+        var repository = current.Repository;
+        // A repository gets a fresh linked worktree per chat; a plain folder is edited in place, so its chats share it.
+        var next = await Task.Run(() => worktree.PrivateGitDirectory is null
+            ? GitWorktree.CreateLinked(repository, Path.Combine(Path.GetDirectoryName(root)!, "worktrees"))
+            : worktree);
+        await OpenChat(ChatHistory.Start(root, repository, next), next);
+    });
+
+    private void OpenPastChat(object? sender, RoutedEventArgs args) => RunAction(async () =>
+    {
+        if ((sender as Control)?.DataContext is not ChatEntry entry || _chatHistory is not { } current || _chatsRoot is not { } root || !CanLeaveChat())
+            return;
+        if (await Task.Run(() => ChatHistory.Open(root, current.Repository, chatId: entry.ChatId)) is not var (history, worktree))
+        {
+            await Add("Relay", "That chat's worktree is gone, so it cannot be reopened.");
+            return;
+        }
+        await OpenChat(history, worktree);
+    });
+
+    private void AskDeletePastChat(object? sender, RoutedEventArgs args)
+    {
+        if ((sender as Control)?.DataContext is not ChatEntry entry || (sender as MenuItem)?.Parent is not ContextMenu { PlacementTarget: Control row })
+            return;
+        ConfirmDelete(row, entry.Title, async () =>
+        {
+            if (_chatHistory is { } current && _chatsRoot is { } root)
+                await Task.Run(() =>
+                {
+                    if (ChatHistory.Open(root, current.Repository, chatId: entry.ChatId) is var (history, _))
+                        history.Delete();
+                    // Opening it to delete made it the one to reopen; the open chat stays that.
+                    ChatHistory.Open(root, current.Repository, chatId: current.ChatId);
+                });
+            await RefreshPastChats();
+        });
+    }
+
+    private void AskDeleteOpenChat(object? sender, RoutedEventArgs args)
+    {
+        if (_chatHistory is null || Chat is not { } chat)
+            return;
+        ConfirmDelete(RailTask, RailTaskTitle.Text ?? "this chat", () => DeleteChat(chat));
+    }
+
+    private void ConfirmDelete(Control anchor, string title, Func<Task> delete)
+    {
+        var flyout = new Flyout { Placement = PlacementMode.Right };
+        var cancel = new Button { Content = "Cancel" };
+        var confirm = new Button { Content = "Delete chat", Foreground = Avalonia.Media.Brush.Parse("#F2A3A3") };
+        cancel.Click += (_, _) => flyout.Hide();
+        confirm.Click += (_, _) =>
+        {
+            flyout.Hide();
+            RunAction(delete);
+        };
+        flyout.Content = new StackPanel
+        {
+            Spacing = 8, MaxWidth = 300,
+            Children =
+            {
+                new TextBlock { Text = $"Delete \"{title}\" and its recovery copy? Its worktree files are kept.", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Children = { cancel, confirm } },
+            },
+        };
+        flyout.ShowAt(anchor);
+    }
+
+    private bool CanLeaveChat()
+    {
+        if (Chat is not { } chat || !chat.Snapshot.Busy && !_writerHeld)
+            return true;
+        _ = Add("Relay", "Stop the running turn before switching chats.");
+        return false;
+    }
+
+    /// <summary>Closes the open chat and opens <paramref name="history"/> in its worktree, as at launch.</summary>
+    private async Task OpenChat(ChatHistory history, GitWorktree worktree)
+    {
+        SaveSettings();
+        await EndSession();
+        (_chatHistory, _chatWorktree) = (history, worktree);
+        await InitializeChat();
     }
 
     private CheckBox[] ShareBoxes => [ShareRequest, ShareFindings, ShareFiles, ShareChecks, ShareTranscript];

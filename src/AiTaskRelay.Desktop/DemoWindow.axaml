@@ -244,12 +244,20 @@
             <TextBox x:Name="TaskSearch" Watermark="Search tasks" AutomationProperties.Name="Search tasks"
                      ToolTip.Tip="Ctrl+K" TextChanged="FilterTasks" MinHeight="30" FontSize="12"
                      Background="#181C20" BorderBrush="#262B31" />
-            <TextBlock x:Name="ProjectName" Text="relay-fixture" FontWeight="SemiBold" Margin="6,4,0,0"
-                       TextTrimming="CharacterEllipsis" />
+            <DockPanel Margin="6,4,0,0">
+              <Button x:Name="NewChatButton" DockPanel.Dock="Right" Content="+ New chat" IsVisible="False" Click="NewChat"
+                      Background="Transparent" Foreground="#AEB6BF" FontSize="11" Padding="6,1" ToolTip.Tip="Start a new chat in this project" />
+              <TextBlock x:Name="ProjectName" Text="relay-fixture" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
             <Button x:Name="RailTask" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="ReturnToTask"
                     AutomationProperties.Name="{Binding Text, ElementName=RailTaskTitle}"
                     Background="#1E2328" BorderThickness="2,0,0,0" BorderBrush="#6FD6B2" Padding="7,4"
                     ToolTip.Tip="{Binding Text, ElementName=RailAgent}">
+              <Button.ContextMenu>
+                <ContextMenu x:Name="OpenChatMenu">
+                  <MenuItem Header="Delete chat…" Click="AskDeleteOpenChat" />
+                </ContextMenu>
+              </Button.ContextMenu>
               <DockPanel>
                 <Border DockPanel.Dock="Right" Classes="pill" Padding="5,1" Margin="5,0,0,0">
                   <TextBlock x:Name="RailAgentBadge" FontSize="10" Foreground="#6FD6B2" />
@@ -257,6 +265,21 @@
                 <TextBlock x:Name="RailTaskTitle" Text="Continue the fixture" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
               </DockPanel>
             </Button>
+            <ItemsControl x:Name="PastChats">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Padding="9,4"
+                          Click="OpenPastChat" ToolTip.Tip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
+                    <Button.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem Header="Delete chat…" Click="AskDeletePastChat" />
+                      </ContextMenu>
+                    </Button.ContextMenu>
+                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="#AEB6BF" />
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <TextBlock x:Name="RailAgent" IsVisible="False" />
             <TextBlock x:Name="SidebarNote" Classes="label" FontWeight="Normal" Margin="6,0"
                        Text="Local fixture · simulated agents" TextWrapping="Wrap" />

@@ -350,8 +350,12 @@ public sealed partial class DemoWindow : Window
 
     private void SyncMessages()
     {
+        var titled = _shown > 0;
         for (var index = _shown; _record is not null && index < _record.Messages.Length; index++)
             ShowMessage(_record.Messages[index]);
+        // The first message names the chat in the sidebar.
+        if (!titled && _shown > 0 && _chatHistory is not null)
+            _ = RefreshPastChats();
     }
 
     private async Task InitializeDemo(bool createAfterDeletion)

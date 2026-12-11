@@ -46,7 +46,12 @@ public sealed class PlainFolderTests : IDisposable
             ProviderSessions = ImmutableDictionary<AgentKind, string>.Empty.Add(AgentKind.Claude, "session-1"),
         });
 
-        var (reopened, again) = ChatHistory.Open(chats, folder, new PlainKey())!.Value;
+        var other = ChatHistory.Start(chats, folder, worktree, new PlainKey());
+        other.Store.Save(new TaskRecord("second") { Messages = [new TaskMessage("You", "second", true)] });
+        Assert.Equal(["second", "hi"], ChatHistory.List(chats, folder, new PlainKey()).Select(entry => entry.Title).Order().Reverse());
+        Assert.Equal(other.ChatId, ChatHistory.Open(chats, folder, new PlainKey())!.Value.History.ChatId);
+
+        var (reopened, again) = ChatHistory.Open(chats, folder, new PlainKey(), history.ChatId)!.Value;
         using (var session = new LiveChatSession(new FakeChatBackend(), again, AgentKind.Codex, reopened.Store))
         {
             Assert.Equal(worktree.Path, again.Path);
