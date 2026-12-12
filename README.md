@@ -215,7 +215,7 @@ Build and run the demo from source using [Local setup](#local-setup), or publish
 dotnet publish .\src\AiTaskRelay.Desktop\AiTaskRelay.Desktop.csproj -p:PublishProfile=win-x64
 ```
 
-`npm run publish:win-x64` runs the same command. The output lands in `artifacts\publish\win-x64\`; copy that folder anywhere and run `AiTaskRelay.Desktop.exe`. There is no installer, MSIX or auto-update: the publish folder is the package.
+`npm run publish:win-x64` runs the same command. The output lands in `artifacts\publish\win-x64\`; copy that folder anywhere and run `AiTaskRelay.Desktop.exe`. There is no installer, MSIX or auto-update: the publish folder is the package. Before a release, run the manual checks in [docs/release-walkthrough.md](docs/release-walkthrough.md).
 
 ---
 
