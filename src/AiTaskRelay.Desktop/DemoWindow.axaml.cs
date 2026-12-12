@@ -268,7 +268,7 @@ public sealed partial class DemoWindow : Window
                 TranscriptView.Focus => null,
                 TranscriptView.Normal => "Working…",
                 _ => $"{snapshot.Activity} {Math.Max(0, (int)(DateTime.UtcNow - snapshot.ActivitySince).TotalSeconds)}s",
-            })
+            }) { Model = Chat?.ModelLabel(snapshot.Active) }
             : null;
         if (line == _live)
             return;
@@ -1024,7 +1024,7 @@ public sealed partial class DemoWindow : Window
 
     private void ShowMessage(TaskMessage entry)
     {
-        var line = new ChatLine(entry.Author, entry.Text, entry.IsUser) { HasOrderedParts = entry.HasOrderedParts, At = entry.At, Index = _shown };
+        var line = new ChatLine(entry.Author, entry.Text, entry.IsUser) { HasOrderedParts = entry.HasOrderedParts, At = entry.At, Index = _shown, Model = entry.Model };
         _lines.Add(line);
         _shown++;
         if (!Shown(line))
@@ -1241,6 +1241,9 @@ public sealed partial class DemoWindow : Window
         public bool IsHandoff => IsNote && Text.Contains(" → ", StringComparison.Ordinal);
         public bool IsAgent => !IsUser && !IsNote && !IsDetail;
         public string AgentName => Author.Split(" · ", 2)[0];
+        /// <summary>The header name: the model that wrote the reply ("Claude Sonnet 5.5"), else just the agent.</summary>
+        public string HeaderName => Model ?? AgentName;
+        public string? Model { get; init; }
         public string AgentDetail => !IsCommentary && Author.Split(" · ", 2) is [_, var detail] ? detail : AgentName switch
         {
             "Codex" => "OpenAI",

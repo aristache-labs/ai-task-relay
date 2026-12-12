@@ -145,4 +145,24 @@ public sealed class RoutingTests
         }
         finally { Close(opened); }
     }
+
+    [Fact]
+    public async Task AgentRepliesCarryTheModelNameShownInTheHeader()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            Assert.Null(session.ModelLabel(AgentKind.Codex));
+            session.Select(AgentKind.Codex, new("gpt-6.1-sol", "medium"));
+            Assert.True(session.Send("explain the code"));
+            Assert.Equal("Codex gpt-6.1-sol", session.ModelLabel(AgentKind.Codex));
+            backend.Agents[0].Finish();
+            await Until(() => !session.Snapshot.Busy);
+            Assert.All(session.Record.Messages.Where(message => message.Author == "Codex"), message => Assert.Equal("Codex gpt-6.1-sol", message.Model));
+        }
+        finally { Close(opened); }
+    }
 }

@@ -21,6 +21,8 @@ public sealed record TaskCheck(string Name, CheckStatus Status);
 public sealed record TaskMessage(string Author, string Text, bool IsUser = false)
 {
     public bool HasOrderedParts { get; init; }
+    /// <summary>The model that wrote an agent reply, as its name is shown in the transcript header; null when unknown.</summary>
+    public string? Model { get; init; }
     /// <summary>When the message joined the record (UTC); null for messages saved before this was recorded.</summary>
     public DateTime? At { get; init; }
 

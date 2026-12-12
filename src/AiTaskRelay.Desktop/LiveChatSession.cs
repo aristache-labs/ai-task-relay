@@ -547,7 +547,7 @@ internal sealed partial class LiveChatSession : IRelaySession
         var part = reply.ToString(_publishedReplyLength, reply.Length - _publishedReplyLength).TrimStart('\r', '\n');
         if (!string.IsNullOrWhiteSpace(part))
         {
-            AddMessage(new TaskMessage($"{kind} · commentary", part));
+            AddMessage(new TaskMessage($"{kind} · commentary", part) { Model = ModelLabel(kind) });
             _publishedReplyLength = reply.Length;
         }
     }
@@ -689,7 +689,7 @@ internal sealed partial class LiveChatSession : IRelaySession
                 _relay!.AppendMessage(new TaskMessage($"{kind} · activity", summary));
             }
             if (text.Length > 0)
-                _relay!.AppendMessage(new TaskMessage(kind.ToString(), text) { HasOrderedParts = ordered });
+                _relay!.AppendMessage(new TaskMessage(kind.ToString(), text) { HasOrderedParts = ordered, Model = ModelLabel(kind) });
             // Like Claude Code's end-of-turn card: every file this turn changed, with its diff.
             var changed = ChangesText();
             if (changed is not null)

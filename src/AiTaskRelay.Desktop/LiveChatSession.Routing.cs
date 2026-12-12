@@ -23,6 +23,18 @@ internal sealed partial class LiveChatSession
     private RouteStat? _pendingStat;
     private double? _lastCost;
 
+    /// <summary>The model this agent last ran, named as the transcript header shows it ("Claude Sonnet 5.5"); null before its first turn.</summary>
+    internal string? ModelLabel(AgentKind kind)
+    {
+        lock (_gate)
+        {
+            if (!_ran.TryGetValue(kind, out var ran))
+                return null;
+            var name = _catalogs.TryGetValue(kind, out var catalog) && catalog.FirstOrDefault(model => model.Id == ran.Model) is { } listed ? listed.ToString() : ran.Model;
+            return name.StartsWith(kind.ToString(), StringComparison.OrdinalIgnoreCase) ? name : $"{kind} {name}";
+        }
+    }
+
     /// <summary>The saved pair for a tier, or null for the default derived from the agent's list.</summary>
     public RequestedSettings? TierSetting(AgentKind kind, RouteTier tier)
     {
