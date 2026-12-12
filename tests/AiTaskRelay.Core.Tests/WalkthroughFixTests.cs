@@ -156,4 +156,13 @@ public sealed class WalkthroughFixTests
         }
         finally { LiveChatSessionTests.Close(opened); }
     }
+
+    [Avalonia.Headless.XUnit.AvaloniaFact]
+    public void AgentNamesTakeTheirPaletteColors()
+    {
+        static string Ink(DemoWindow.ChatLine line) => ((Avalonia.Media.ISolidColorBrush)line.HeaderBrush).Color.ToString();
+        Assert.Equal("#ffd4926f", Ink(new DemoWindow.ChatLine("Claude", "hi", false)));
+        Assert.Equal("#ff8fa3d6", Ink(new DemoWindow.ChatLine("Codex · changes", "x", false)));
+        Assert.Equal("#ffd2cec6", Ink(new DemoWindow.ChatLine("Relay", "note", false)));
+    }
 }

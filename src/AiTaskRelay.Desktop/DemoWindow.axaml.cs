@@ -1259,6 +1259,9 @@ public sealed partial class DemoWindow : Window
         public string AgentName => Author.Split(" · ", 2)[0];
         /// <summary>The header name: the model that wrote the reply ("Claude Sonnet 5.5"), else just the agent.</summary>
         public string HeaderName => Model ?? AgentName;
+        // The palette's agent colors; any other author keeps the neutral heading.
+        public IBrush HeaderBrush => AgentName switch { "Claude" => ClaudeInk, "Codex" => CodexInk, _ => NeutralHeading };
+        private static readonly IBrush NeutralHeading = new SolidColorBrush(Color.Parse("#D2CEC6"));
         public string? Model { get; init; }
         public string AgentDetail => !IsCommentary && Author.Split(" · ", 2) is [_, var detail] ? detail : AgentName switch
         {
