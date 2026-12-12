@@ -14,7 +14,7 @@ public sealed class ComposerMenu : ComboBox
     private readonly TextBlock _heading = new()
     {
         FontSize = 10, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 7, 10, 5),
-        Foreground = Brush.Parse("#A4ACB5"),
+        Foreground = Brush.Parse("#B0ACA4"),
     };
 
     public string? Heading { get => _heading.Text; set => _heading.Text = value; }
@@ -58,10 +58,10 @@ public sealed class ComposerMenu : ComboBox
         {
             IsVisible = AppliesFromNextMessage,
             BorderThickness = new Thickness(0, 1, 0, 0),
-            BorderBrush = Brush.Parse("#323840"),
+            BorderBrush = Brush.Parse("#3D3B37"),
             Margin = new Thickness(4, 4, 4, 0),
             Padding = new Thickness(6, 6, 6, 5),
-            Child = new TextBlock { Text = "Applies from the next message", FontSize = 11, Foreground = Brush.Parse("#A4ACB5") },
+            Child = new TextBlock { Text = "Applies from the next message", FontSize = 11, Foreground = Brush.Parse("#B0ACA4") },
         };
         DockPanel.SetDock(_heading, Dock.Top);
         DockPanel.SetDock(footer, Dock.Bottom);

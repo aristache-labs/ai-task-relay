@@ -482,6 +482,7 @@ public sealed partial class DemoWindow : Window
         ChangeSummary.Text = "";
         ActiveAgent.Text = RailAgent.Text = "No active run";
         RailAgentBadge.Text = ChatAgentLabel.Text = "Idle";
+        PaintAgent(null);
         ChangesAgent.Text = "";
         DemoComposerSettings.IsVisible = false;
     }
@@ -968,6 +969,7 @@ public sealed partial class DemoWindow : Window
         ActiveAgent.Text = _record.Agent is null ? "●  No active run" : $"●  {_record.Agent} active";
         RailAgentBadge.Text = _record.Agent?.ToString() ?? "Idle";
         ChatAgentLabel.Text = (Chat?.Snapshot.Active ?? _record.Agent)?.ToString() ?? "Idle";
+        PaintAgent(Chat?.Snapshot.Active ?? _record.Agent);
         if (Live is null)
             Composer.Watermark = _record.Agent is { } replyingTo ? $"Reply to {replyingTo}…" : "Message…";
         ChangesAgent.Text = _record.Agent is { } agent ? $"· {agent} active" : "";
@@ -993,6 +995,16 @@ public sealed partial class DemoWindow : Window
         ChangeSummary.Text = Chat is not null ? Chat.PlainFolder ? "Changes in this folder since Relay opened it, tracked in Relay's own history." : "Changes in the linked worktree. Your main checkout is untouched." : Live is null ? "MM  Staged and unstaged changes\n??   Untracked file" : "Synthetic fixture only. Any change here stops the test.";
     }
 
+    // The palette: Claude clay, Codex periwinkle, sage when idle.
+    private static readonly IBrush ClaudeInk = new SolidColorBrush(Color.Parse("#D4926F")), CodexInk = new SolidColorBrush(Color.Parse("#8FA3D6")),
+        IdleInk = new SolidColorBrush(Color.Parse("#A3B49A"));
+
+    private void PaintAgent(AgentKind? kind)
+    {
+        var ink = kind switch { AgentKind.Claude => ClaudeInk, AgentKind.Codex => CodexInk, _ => IdleInk };
+        ChatAgentLabel.Foreground = ChatAgentDot.Fill = ActiveAgent.Foreground = RailAgentBadge.Foreground = ink;
+    }
+
     private void SetChangeRows(IReadOnlyList<CheckRow> checks, IReadOnlyList<string> files)
     {
         CheckRows.ItemsSource = checks;
@@ -1012,9 +1024,9 @@ public sealed partial class DemoWindow : Window
             _ => Brushes.LightGray,
         };
 
-        private static readonly IBrush PassedBrush = new SolidColorBrush(Color.Parse("#6FD6B2"));
+        private static readonly IBrush PassedBrush = new SolidColorBrush(Color.Parse("#A3B49A"));
         private static readonly IBrush FailedBrush = new SolidColorBrush(Color.Parse("#F2A3A3"));
-        private static readonly IBrush UnverifiedBrush = new SolidColorBrush(Color.Parse("#9DB8F0"));
+        private static readonly IBrush UnverifiedBrush = new SolidColorBrush(Color.Parse("#8FA3D6"));
     }
 
     private async Task Add(string author, string message, bool user = false)
@@ -1262,9 +1274,9 @@ public sealed partial class DemoWindow : Window
         public double TextLine => IsNote || IsDetail ? 18 : 21;
         public IBrush TextBrush => IsNote || IsDetail ? NoteBrush : IsUser ? UserBrush : AgentBrush;
 
-        private static readonly IBrush NoteBrush = new SolidColorBrush(Color.Parse("#A4ACB5"));
-        private static readonly IBrush AgentBrush = new SolidColorBrush(Color.Parse("#DADDE1"));
-        private static readonly IBrush UserBrush = new SolidColorBrush(Color.Parse("#E7EAEE"));
+        private static readonly IBrush NoteBrush = new SolidColorBrush(Color.Parse("#B0ACA4"));
+        private static readonly IBrush AgentBrush = new SolidColorBrush(Color.Parse("#E0DCD5"));
+        private static readonly IBrush UserBrush = new SolidColorBrush(Color.Parse("#F0EDE7"));
         private static readonly FontFamily ToolFont = new("Consolas");
         private static readonly FontFamily MessageFont = new("Segoe UI");
     }

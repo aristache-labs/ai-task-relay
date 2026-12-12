@@ -172,6 +172,7 @@ public sealed partial class DemoWindow
             SaveLastAgent(kind);
         _pickerFor = kind;
         ChatAgentLabel.Text = kind.ToString();
+        PaintAgent(kind);
         ChatModelSelector.Heading = $"MODEL FOR {kind.ToString().ToUpperInvariant()}";
         ChatEffortSelector.Heading = $"EFFORT FOR {kind.ToString().ToUpperInvariant()}";
         ChatModeSelector.Heading = $"{kind.ToString().ToUpperInvariant()} PERMISSIONS";

@@ -72,6 +72,44 @@ public sealed class WalkthroughFixTests
     }
 
     [Fact]
+    public async Task AnUnsavedReplyDoesNotReopenAfterTheSessionCloses()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var root = Directory.CreateTempSubdirectory("relay-chats-");
+        var repository = fixture.Worktree.Path;
+        var backend = new FakeChatBackend();
+        try
+        {
+            var saved = ChatHistory.Start(root.FullName, repository, fixture.Worktree);
+            var unsaved = ChatHistory.Unsaved(root.FullName, repository);
+            using (var session = new LiveChatSession(backend, fixture.Worktree, AgentKind.Codex,
+                       unsaved.IsUnsaved ? null : unsaved.Store))
+            {
+                await session.ModelsAsync(AgentKind.Codex);
+                Assert.True(session.Send("unsaved walkthrough message"));
+                Assert.Single(backend.Agents).Finish();
+                await LiveChatSessionTests.Until(() => !session.Snapshot.Busy);
+                Assert.Contains(session.Record.Messages, message => message.Text == "Codex reply to: unsaved walkthrough message");
+            }
+
+            var reopened = ChatHistory.Open(root.FullName, repository);
+            Assert.NotNull(reopened);
+            Assert.Equal(saved.ChatId, reopened.Value.History.ChatId);
+            using var restored = new LiveChatSession(backend, reopened.Value.Worktree, AgentKind.Codex, reopened.Value.History.Store);
+            Assert.DoesNotContain(restored.Record.Messages, message => message.Text.Contains("unsaved walkthrough message"));
+            Assert.DoesNotContain(ChatHistory.List(root.FullName, repository), chat => chat.ChatId == unsaved.ChatId);
+            Assert.Null(ChatHistory.Open(root.FullName, repository, chatId: unsaved.ChatId));
+        }
+        finally
+        {
+            backend.Cleanup();
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task OnAutoThePlannedPairIsTheRoutedOne()
     {
         if (!OperatingSystem.IsWindows())
@@ -84,7 +122,21 @@ public sealed class WalkthroughFixTests
             session.SetTier(AgentKind.Claude, RouteTier.Normal, new("claude-haiku-5-5", "low"));
             Assert.Equal("medium", session.Planned(AgentKind.Claude)!.Effort);
             session.Auto = true;
-            Assert.Equal(("claude-haiku-5-5", "low"), (session.Planned(AgentKind.Claude)!.Model, session.Planned(AgentKind.Claude)!.Effort));
+            Assert.True(session.Send("add a greeting"));
+            opened.Backend.Agents[0].Finish();
+            await LiveChatSessionTests.Until(() => !session.Snapshot.Busy);
+
+            var preview = session.Preview();
+            Assert.NotNull(preview);
+            Assert.Equal(AgentKind.Claude, preview.Receiver);
+            var previewPair = session.Planned(preview.Receiver);
+            Assert.Equal(new RequestedSettings("claude-haiku-5-5", "low"), previewPair);
+            Assert.True(session.Confirm(preview));
+            var receivingAgent = opened.Backend.Agents[1];
+            Assert.Equal(previewPair, receivingAgent.Settings);
+            Assert.Equal(preview.Text, receivingAgent.Run!.Input);
+            receivingAgent.Finish();
+            await LiveChatSessionTests.Until(() => !session.Snapshot.Busy);
         }
         finally { LiveChatSessionTests.Close(opened); }
     }

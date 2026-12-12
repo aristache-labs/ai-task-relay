@@ -17,7 +17,7 @@ public static partial class MarkdownText
         AvaloniaProperty.RegisterAttached<SelectableTextBlock, string?>("Text", typeof(MarkdownText));
 
     private static readonly FontFamily Code = new("Consolas");
-    private static readonly IBrush CodeBrush = new SolidColorBrush(Color.Parse("#9FE3C8"));
+    private static readonly IBrush CodeBrush = new SolidColorBrush(Color.Parse("#C3D0BA"));
 
     static MarkdownText() => TextProperty.Changed.AddClassHandler<SelectableTextBlock>((block, _) => Render(block, block.GetValue(TextProperty)));
 

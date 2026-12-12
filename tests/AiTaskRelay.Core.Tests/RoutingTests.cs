@@ -118,6 +118,16 @@ public sealed class RoutingTests
             Assert.Null(session.Escalation());
             var row = Assert.Single(stats);
             Assert.Equal(("change", "ProviderFailure", "escalate", true), (row.Job, row.Outcome, row.NextAction, row.Auto));
+
+            var messageCountBeforeRetryCompletes = session.Record.Messages.Count();
+            backend.Agents[1].Finish();
+            await Until(() => !session.Snapshot.Busy);
+            Assert.False(session.WriterHeld);
+            Assert.Null(session.Escalation());
+            Assert.False(session.Escalate());
+            Assert.Equal(RunOutcome.Completed, session.Record.Outcome);
+            Assert.Contains(session.Record.Messages.Skip(messageCountBeforeRetryCompletes),
+                message => message.Text.StartsWith("Codex reply to:"));
         }
         finally { Close(opened); }
     }
