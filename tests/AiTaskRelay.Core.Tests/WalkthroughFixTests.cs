@@ -88,4 +88,20 @@ public sealed class WalkthroughFixTests
         }
         finally { LiveChatSessionTests.Close(opened); }
     }
+
+    [Fact]
+    public async Task BeforeTheFirstTurnTheChangesPanelShowsUncommittedFiles()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await LiveChatSessionTests.OpenAsync();
+        try
+        {
+            File.WriteAllText(Path.Combine(opened.Fixture.Worktree.Path, "edited-outside.txt"), "made before any turn");
+            var (_, start, patch) = opened.Session.ChatPatch();
+            Assert.NotNull(start);
+            Assert.Contains("edited-outside.txt", patch);
+        }
+        finally { LiveChatSessionTests.Close(opened); }
+    }
 }

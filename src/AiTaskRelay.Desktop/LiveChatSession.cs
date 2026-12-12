@@ -143,7 +143,10 @@ internal sealed partial class LiveChatSession : IRelaySession
         var branch = _worktree.Run("rev-parse", "--abbrev-ref", "HEAD").Trim();
         var start = Record.Messages.Where(message => !message.IsUser && message.Author.EndsWith(" · changes", StringComparison.Ordinal))
             .Select(message => ToolStep.Baseline(message.Text)).FirstOrDefault(tree => tree is not null);
-        return (branch, start, start is null ? "" : _worktree.DiffTrees(start, _worktree.SnapshotTree(), int.MaxValue / 2));
+        // Before this chat's first turn (a new chat, or one started over after Delete history), show every uncommitted change,
+        // as the Changes & checks file count does, instead of "No changes yet".
+        start ??= _worktree.Run("rev-parse", "HEAD^{tree}").Trim();
+        return (branch, start, _worktree.DiffTrees(start, _worktree.SnapshotTree(), int.MaxValue / 2));
     }
 
     /// <summary>Puts one file back as it was in <paramref name="tree"/> (deleted if it lacked it); refused while a turn is running.</summary>
