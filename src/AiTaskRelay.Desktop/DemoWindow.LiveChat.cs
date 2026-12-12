@@ -92,6 +92,8 @@ public sealed partial class DemoWindow
         if (history is not null && ChatSettings.Load(ChatSettings.DefaultPath) is { } settings)
             RestoreSettings(settings, session);
         session.AutoSwitch = AutoSwitchOnQuota.IsChecked == true;
+        if (history is not null)
+            session.StatSink = stat => RouteStats.Append(RouteStats.DefaultPath, stat);
         ApplyReserves(session);
         await Refresh();
         SyncMessages();
@@ -291,7 +293,10 @@ public sealed partial class DemoWindow
         }
 
         if (effort is not null)
+        {
             chat.Select(kind, new RequestedSettings(model.Id, effort));
+            ManualPick(chat);
+        }
     }
 
     private void SendChat(LiveChatSession chat, string text) => RunAction(async () =>
@@ -315,6 +320,8 @@ public sealed partial class DemoWindow
         SetComposerAction(snapshot.Busy, enabled && !PreviewCard.IsVisible, enabled);
         SwitchButton.IsEnabled = enabled && !snapshot.Busy && !_writerHeld && !PreviewCard.IsVisible;
         ContinueAfterQuota.IsEnabled = SwitchButton.IsEnabled;
+        ReviewButton.IsEnabled = SwitchButton.IsEnabled && chat.Record.Agent is not null;
+        ShowEscalation(chat);
         UpdateChatNotice(snapshot);
         ShowUsage(chat);
         ConfirmButton.IsEnabled = enabled && _preview is not null;
@@ -423,6 +430,7 @@ public sealed partial class DemoWindow
 
     private void ShowChatSettings(LiveChatSession chat)
     {
+        FillTiers(chat);
         var history = _chatHistory is null ? "History: kept in memory only" : "History: saved on this device, encrypted";
         SettingsGeneral.Text = chat.PlainFolder
             ? $"Mode: Live · plain folder, edited in place\nFolder: {chat.WorktreePath}\nChanges are tracked in Relay's own history (outside the folder); nothing is added to it.\n{history}"
@@ -722,6 +730,12 @@ public sealed partial class DemoWindow
         ShowReserves(settings);
         foreach (var (box, on) in ShareBoxes.Zip(settings.Share ?? []))
             box.IsChecked = on;
+        RestoreCollaborate(settings, chat);
+        foreach (var (key, pick) in settings.Tiers ?? [])
+            if (key.Split(':') is [var agent, var tier] && Enum.TryParse<AgentKind>(agent, out var kind) && Enum.TryParse<RouteTier>(tier, out var level))
+                chat.SetTier(kind, level, ParsePair(pick));
+        chat.Auto = settings.Auto;
+        AutoRouteToggle.IsChecked = settings.Auto;
     }
 
     /// <summary>Written when the window closes, for the app's own launch only.</summary>
@@ -734,7 +748,10 @@ public sealed partial class DemoWindow
             AutoSwitchOnQuota.IsChecked == true, 5, 3,
             Math.Max(0, UsageViewSetting.SelectedIndex),
             new() { [AgentKind.Codex] = chat.Reserve(AgentKind.Codex), [AgentKind.Claude] = chat.Reserve(AgentKind.Claude) },
-            _shell?.Path)
+            _shell?.Path, CollaborateToggle.IsChecked == true, _projectChecks, chat.Auto,
+            (from kind in new[] { AgentKind.Codex, AgentKind.Claude } from tier in Enum.GetValues<RouteTier>()
+             let saved = chat.TierSetting(kind, tier) where saved is not null
+             select (Key: $"{kind}:{tier}", Pick: $"{saved.Model} / {saved.Effort}")).ToDictionary(row => row.Key, row => row.Pick))
             .Save(ChatSettings.DefaultPath);
     }
 

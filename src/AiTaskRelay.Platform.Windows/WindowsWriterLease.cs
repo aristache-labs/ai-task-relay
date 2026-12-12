@@ -120,22 +120,30 @@ public sealed class WindowsWriterLease(string canonicalWorktreePath) : IWriterLe
                     Marshal.FreeHGlobal(block);
             }
 
-            using var child = new SafeFileHandle(process.Process, ownsHandle: true);
+            var child = new SafeFileHandle(process.Process, ownsHandle: true);
             using var thread = new SafeFileHandle(process.Thread, ownsHandle: true);
             try
             {
                 if (ResumeThread(thread) == uint.MaxValue)
                     throw new Win32Exception();
                 _launched = true;
+                if (pipes is not null)
+                    pipes.Process = child; // the pipes own it from here, so the caller can read the exit code
+                else
+                    child.Dispose();
                 return process.Id;
             }
             catch
             {
-                if (!TerminateProcess(child, 1) || WaitForSingleObject(child, 5000) != 0)
+                try
                 {
-                    _unverifiedProcess = true;
-                    throw new InvalidOperationException("Could not verify termination of the suspended process.");
+                    if (!TerminateProcess(child, 1) || WaitForSingleObject(child, 5000) != 0)
+                    {
+                        _unverifiedProcess = true;
+                        throw new InvalidOperationException("Could not verify termination of the suspended process.");
+                    }
                 }
+                finally { child.Dispose(); }
                 throw;
             }
         }

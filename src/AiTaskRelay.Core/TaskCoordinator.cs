@@ -63,6 +63,13 @@ public sealed class TaskCoordinator
         }
     }
 
+    /// <summary>A check Relay ran itself between agent turns, under its own run of the writer lease.</summary>
+    public void AddCheck(string name, CheckStatus status)
+    {
+        lock (_gate)
+            Save(_task with { Checks = _task.Checks.Add(new TaskCheck(name, status)) });
+    }
+
     public void UpdateContext(string? correction, string? decision, string remainingWork)
     {
         lock (_gate)

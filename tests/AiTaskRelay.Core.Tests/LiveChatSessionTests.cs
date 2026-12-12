@@ -103,14 +103,14 @@ internal sealed class FakeChatAgent(AgentKind kind, RequestedSettings settings, 
 
 public sealed class LiveChatSessionTests
 {
-    private static async Task Until(Func<bool> condition)
+    internal static async Task Until(Func<bool> condition)
     {
         for (var attempt = 0; attempt < 400 && !condition(); attempt++)
             await Task.Delay(25);
         Assert.True(condition());
     }
 
-    private static async Task<(LiveChatSession Session, FakeChatBackend Backend, FixtureScenario Fixture)> OpenAsync()
+    internal static async Task<(LiveChatSession Session, FakeChatBackend Backend, FixtureScenario Fixture)> OpenAsync()
     {
         var fixture = new FixtureScenario();
         var backend = new FakeChatBackend();
@@ -120,7 +120,7 @@ public sealed class LiveChatSessionTests
         return (session, backend, fixture);
     }
 
-    private static void Close((LiveChatSession Session, FakeChatBackend Backend, FixtureScenario Fixture) opened)
+    internal static void Close((LiveChatSession Session, FakeChatBackend Backend, FixtureScenario Fixture) opened)
     {
         opened.Session.Dispose();
         opened.Backend.Cleanup();

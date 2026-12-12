@@ -177,6 +177,59 @@ public sealed class LiveChatWindowTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task CollaborateAsksForChecksOnceThenRunsThemAfterAChangeAndReviewRunsReadOnly()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var backend = new FakeChatBackend();
+        var window = new DemoWindow(backend, fixture.Worktree);
+        window.Show();
+        try
+        {
+            var send = Get<Button>(window, "SendButton");
+            await Until(() => send.IsEnabled);
+            var toggle = Get<ToggleButton>(window, "CollaborateToggle");
+            var card = Get<Border>(window, "ChecksCard");
+            toggle.IsChecked = true;
+            Assert.True(card.IsVisible);
+
+            var editor = Get<TextBox>(window, "ChecksEditor");
+            editor.Text = "npm test && npm run lint";
+            Click(Get<Button>(window, "ApproveChecksButton"));
+            Assert.True(card.IsVisible);
+            Assert.Contains("without pipes", Get<TextBlock>(window, "ChecksError").Text);
+
+            var check = $"\"{Path.Combine(Environment.SystemDirectory, "whoami.exe")}\"";
+            editor.Text = check;
+            Click(Get<Button>(window, "ApproveChecksButton"));
+            Assert.False(card.IsVisible);
+            Assert.True(toggle.IsChecked);
+
+            Get<TextBox>(window, "Composer").Text = "Add a file";
+            Click(send);
+            await Until(() => backend.Agents.Count == 1 && backend.Agents[0].Run is not null);
+            File.WriteAllText(Path.Combine(fixture.Worktree.Path, "collaborate.txt"), "changed");
+            backend.Agents[0].Finish();
+            await Until(() => Lines(window).Any(line => line.Contains("✓ Check") && line.Contains("whoami.exe")));
+            Assert.Single(backend.Agents);
+
+            var review = Get<Button>(window, "ReviewButton");
+            await Until(() => review.IsEnabled);
+            Click(review);
+            await Until(() => backend.Agents.Count == 2 && backend.Agents[1].Run is not null);
+            Assert.Equal(PermissionMode.Plan, backend.Agents[1].Settings.Mode);
+            backend.Agents[1].Finish();
+            await Until(() => send.IsEnabled || review.IsEnabled);
+        }
+        finally
+        {
+            await Close(window);
+            backend.Cleanup();
+        }
+    }
+
     private static string[] Lines(Window window) =>
         Get<ListBox>(window, "ChatList").Items.Cast<DemoWindow.ChatLine>().Select(line => $"{line.Author}: {line.Text}").ToArray();
 

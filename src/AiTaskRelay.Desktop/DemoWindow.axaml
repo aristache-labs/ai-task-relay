@@ -771,6 +771,20 @@
         </Border>
         <Border Grid.Row="4" Classes="card" Background="#1B1F23" BorderBrush="#2C3238" CornerRadius="10" Padding="8" Margin="0,14,0,0">
           <StackPanel Spacing="5">
+            <Border x:Name="ChecksCard" Classes="card" Background="#14181B" Padding="8" IsVisible="False">
+              <StackPanel Spacing="6">
+                <TextBlock FontSize="12" FontWeight="SemiBold" Text="Checks Relay runs after each change" />
+                <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
+                           Text="One command per line, run in this project without a shell (no pipes or &amp;&amp;; put more in a script). Suggested from the project's files." />
+                <TextBox x:Name="ChecksEditor" AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="44" FontFamily="Consolas,Cascadia Mono,monospace"
+                         FontSize="12" AutomationProperties.Name="Check commands" />
+                <TextBlock x:Name="ChecksError" Foreground="#FF8A80" FontSize="11" TextWrapping="Wrap" IsVisible="False" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button x:Name="ApproveChecksButton" Content="Approve" Click="ApproveChecks" AutomationProperties.Name="Approve checks" />
+                  <Button x:Name="CancelChecksButton" Content="Cancel" Click="CancelChecks" AutomationProperties.Name="Cancel checks" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
             <TextBox x:Name="Composer" Watermark="Reply in the shared conversation…" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="58"
                      Classes="composer" Background="Transparent" BorderThickness="0" FontSize="14" MaxHeight="138"
                      AutomationProperties.Name="Message composer" />
@@ -795,6 +809,10 @@
                 <Border x:Name="DemoComposerSettings" Classes="card" Padding="7,5" VerticalAlignment="Center" IsVisible="False">
                   <TextBlock x:Name="DemoComposerSelection" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="270" />
                 </Border>
+                <ToggleButton x:Name="AutoRouteToggle" Classes="switchAgent" Padding="7,4" FontSize="12" MinHeight="28" VerticalAlignment="Center"
+                        Content="Auto" IsCheckedChanged="AutoRouteChanged" IsVisible="{Binding IsVisible, ElementName=ChatPicker}"
+                        AutomationProperties.Name="Auto model routing"
+                        ToolTip.Tip="Relay picks the model and effort per message from your tiers in Settings → Agents. Picking a model yourself turns Auto off." />
                   <Border x:Name="ChatPicker" Classes="composerPicker" IsVisible="False" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                       <TextBlock Text="Model" Classes="muted" FontSize="12" VerticalAlignment="Center" />
@@ -817,6 +835,20 @@
                 <Button x:Name="SwitchButton" Classes="switchAgent" Padding="7,4" FontSize="12" MinHeight="28"
                         Content="⇄ Switch" Click="Switch" IsEnabled="False" VerticalAlignment="Center"
                         AutomationProperties.Name="Switch agent" ToolTip.Tip="Switch agent" />
+                <ToggleButton x:Name="CollaborateToggle" Classes="switchAgent" Padding="7,4" FontSize="12" MinHeight="28" VerticalAlignment="Center"
+                        Content="⚑ Collaborate" IsCheckedChanged="CollaborateChanged" IsVisible="{Binding IsVisible, ElementName=ChatPicker}"
+                        AutomationProperties.Name="Collaborate"
+                        ToolTip.Tip="After a change, Relay runs your approved checks. If they fail, the other agent gets a fix job (at most 2 rounds)." />
+                <Button x:Name="EditChecksButton" Classes="switchAgent" Padding="7,4" FontSize="12" MinHeight="28" VerticalAlignment="Center"
+                        Content="Checks…" Click="EditChecksClicked" IsVisible="{Binding IsChecked, ElementName=CollaborateToggle}"
+                        AutomationProperties.Name="Edit checks" ToolTip.Tip="Edit the commands Relay runs after each change" />
+                <Button x:Name="ReviewButton" Classes="switchAgent" Padding="7,4" FontSize="12" MinHeight="28" VerticalAlignment="Center"
+                        Content="Request review" Click="RequestReviewClicked" IsEnabled="False" IsVisible="{Binding IsVisible, ElementName=ChatPicker}"
+                        AutomationProperties.Name="Request review"
+                        ToolTip.Tip="The other agent reviews the changes so far, read-only, and reports findings" />
+                <Button x:Name="EscalateButton" Classes="switchAgent" Padding="7,4" FontSize="12" MinHeight="28" VerticalAlignment="Center"
+                        Click="EscalateClicked" IsVisible="False" AutomationProperties.Name="Retry with the Strong tier"
+                        ToolTip.Tip="Run the failed job again once, with this agent's Strong tier" />
               </WrapPanel>
             </DockPanel>
             <TextBlock x:Name="ChatModeWarning" Foreground="#FF8A80" FontSize="11" IsVisible="False"
@@ -1023,6 +1055,17 @@
                     <TextBlock Grid.Row="2" Text="Claude" VerticalAlignment="Center" />
                     <Panel Grid.Row="2" Grid.Column="1"><NumericUpDown x:Name="ClaudeFiveHourReserve" Minimum="0" Maximum="99" Increment="1" Value="5" FormatString="0" Width="110" ValueChanged="ReserveChanged" AutomationProperties.Name="Claude 5-hour reserve percent" /></Panel>
                     <Panel Grid.Row="2" Grid.Column="2"><NumericUpDown x:Name="ClaudeWeeklyReserve" Minimum="0" Maximum="99" Increment="1" Value="3" FormatString="0" Width="110" ValueChanged="ReserveChanged" AutomationProperties.Name="Claude weekly reserve percent" /></Panel>
+                  </Grid>
+                </StackPanel>
+                <StackPanel Spacing="6" IsVisible="{Binding IsVisible, ElementName=AutoSwitchOnQuota}">
+                  <TextBlock Text="Auto routing tiers" FontWeight="SemiBold" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="With Auto on in the composer: a short question or plan uses Light, a change, a fix job or a review uses Normal, and Strong is only used when you accept a retry after a failure. Default means Normal follows the composer pick, and Light and Strong use that model at its lowest and highest allowed effort. Only models and efforts allowed above are listed." />
+                  <Grid x:Name="TierGrid" ColumnDefinitions="90,Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
+                    <TextBlock Grid.Column="1" Text="Light" Classes="label" />
+                    <TextBlock Grid.Column="2" Text="Normal" Classes="label" />
+                    <TextBlock Grid.Column="3" Text="Strong" Classes="label" />
+                    <TextBlock Grid.Row="1" Text="Codex" VerticalAlignment="Center" />
+                    <TextBlock Grid.Row="2" Text="Claude" VerticalAlignment="Center" />
                   </Grid>
                 </StackPanel>
                 <CheckBox x:Name="BringToFrontOnApproval" IsChecked="True" IsVisible="False"

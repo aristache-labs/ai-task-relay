@@ -441,6 +441,7 @@ public sealed partial class DemoWindow : Window
         var history = _history;
         await EndSession(keepHistoryLock: true);
         await Task.Run(history.Delete);
+        RouteStats.Delete(RouteStats.DefaultPath);
         ActivityLabel.Text = "HISTORY DELETED";
         ActivityText.Text = "Conversation and recovery copies removed. Worktree files were kept.";
     });
