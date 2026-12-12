@@ -257,7 +257,7 @@ public sealed class LiveChatWindowTests
             var efforts = Get<ComboBox>(window, "ChatEffortSelector");
             await Until(() => send.IsEnabled && models.SelectedItem is not null);
             Assert.Equal("Codex", Get<TextBlock>(window, "ChatAgentLabel").Text);
-            Assert.Equal(["gpt-6.1-sol", "gpt-6.1-terra"], ((IEnumerable<ModelOption>)models.ItemsSource!).Select(model => model.Id));
+            Assert.Equal(["gpt-6.1-sol", "gpt-6.1-terra"], models.ItemsSource!.Cast<object>().OfType<ModelOption>().Select(model => model.Id));
             // The one-row fit depends on actual font measurements, so check it with Skia.
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RELAY_SCREENSHOT")))
             {
@@ -302,7 +302,7 @@ public sealed class LiveChatWindowTests
                     control.TranslatePoint(new Point(0, control.Bounds.Height / 2), window)!.Value.Y;
             }
 
-            models.SelectedItem = ((IEnumerable<ModelOption>)models.ItemsSource!).Single(model => model.Id == "gpt-6.1-terra");
+            models.SelectedItem = models.ItemsSource!.Cast<object>().OfType<ModelOption>().Single(model => model.Id == "gpt-6.1-terra");
             efforts.SelectedItem = "medium";
             Get<TextBox>(window, "Composer").Text = "Fix the About page table";
             Click(send);
@@ -432,7 +432,7 @@ public sealed class LiveChatWindowTests
             Click(Get<Button>(window, "CloseSettingsButton"));
 
             await Until(() => (models.SelectedItem as ModelOption)?.Id == "gpt-6.1-terra");
-            Assert.All((IEnumerable<ModelOption>)models.ItemsSource!, model => Assert.Equal(["low"], model.Efforts));
+            Assert.All(models.ItemsSource!.Cast<object>().OfType<ModelOption>(), model => Assert.Equal(["low"], model.Efforts));
         }
         finally
         {

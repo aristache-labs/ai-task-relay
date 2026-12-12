@@ -809,10 +809,6 @@
                 <Border x:Name="DemoComposerSettings" Classes="card" Padding="7,5" VerticalAlignment="Center" IsVisible="False">
                   <TextBlock x:Name="DemoComposerSelection" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="270" />
                 </Border>
-                <ToggleButton x:Name="AutoRouteToggle" Classes="switchAgent" Padding="7,4" FontSize="12" MinHeight="28" VerticalAlignment="Center"
-                        Content="Auto" IsCheckedChanged="AutoRouteChanged" IsVisible="{Binding IsVisible, ElementName=ChatPicker}"
-                        AutomationProperties.Name="Auto model routing"
-                        ToolTip.Tip="Relay picks the model and effort per message from your tiers in Settings → Agents. Picking a model yourself turns Auto off." />
                   <Border x:Name="ChatPicker" Classes="composerPicker" IsVisible="False" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                       <TextBlock Text="Model" Classes="muted" FontSize="12" VerticalAlignment="Center" />
@@ -820,8 +816,8 @@
                             AutomationProperties.Name="Model for the active agent" SelectionChanged="ChatPickerChanged" PlaceholderText="Model" />
                     </StackPanel>
                   </Border>
-                  <Border Classes="composerPicker" VerticalAlignment="Center"
-                          IsVisible="{Binding IsVisible, ElementName=ChatPicker}" IsEnabled="{Binding IsEnabled, ElementName=ChatPicker}">
+                  <Border x:Name="ChatEffortPicker" Classes="composerPicker" VerticalAlignment="Center" IsVisible="False"
+                          IsEnabled="{Binding IsEnabled, ElementName=ChatPicker}">
                     <StackPanel Orientation="Horizontal">
                       <TextBlock Text="Effort" Classes="muted" FontSize="12" VerticalAlignment="Center" />
                       <local:ComposerMenu x:Name="ChatEffortSelector" Classes="compact richMenu" AppliesFromNextMessage="True"

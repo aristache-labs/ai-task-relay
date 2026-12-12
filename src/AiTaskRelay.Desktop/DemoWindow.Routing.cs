@@ -12,22 +12,8 @@ public partial class DemoWindow
     private readonly Dictionary<(AgentKind, RouteTier), ComboBox> _tierBoxes = [];
     private bool _fillingTiers;
 
-    private void AutoRouteChanged(object? sender, RoutedEventArgs args)
-    {
-        if (Chat is not { } chat)
-            return;
-        chat.Auto = AutoRouteToggle.IsChecked == true;
-        SaveSettings();
-    }
-
-    /// <summary>Picking a model or effort yourself is a manual override: Auto turns off for this chat.</summary>
-    private void ManualPick(LiveChatSession chat)
-    {
-        if (!chat.Auto)
-            return;
-        chat.Auto = false;
-        AutoRouteToggle.IsChecked = false;
-    }
+    /// <summary>The model picker's first entry: Relay routes each message instead of the composer's model and effort.</summary>
+    internal const string AutoChoice = "Auto";
 
     private void EscalateClicked(object? sender, RoutedEventArgs args)
     {

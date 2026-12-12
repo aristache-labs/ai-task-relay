@@ -175,10 +175,11 @@ public sealed partial class DemoWindow
         ChatModelSelector.Heading = $"MODEL FOR {kind.ToString().ToUpperInvariant()}";
         ChatEffortSelector.Heading = $"EFFORT FOR {kind.ToString().ToUpperInvariant()}";
         ChatModeSelector.Heading = $"{kind.ToString().ToUpperInvariant()} PERMISSIONS";
-        ChatModelSelector.ItemsSource = models;
-        ChatModelSelector.SelectedItem = model;
+        ChatModelSelector.ItemsSource = models.Cast<object>().Prepend(AutoChoice).ToList();
+        ChatModelSelector.SelectedItem = chat.Auto ? AutoChoice : model;
         ChatEffortSelector.ItemsSource = model?.Efforts;
         ChatEffortSelector.SelectedItem = selection?.Effort;
+        ChatEffortPicker.IsVisible = !chat.Auto;
         var modes = PermissionModes.For(kind).Select(mode => new ModeChoice(kind, mode)).ToList();
         ChatModeSelector.ItemsSource = modes;
         ChatModeSelector.SelectedItem = modes.First(choice => choice.Mode == chat.Mode(kind));
@@ -280,8 +281,19 @@ public sealed partial class DemoWindow
 
     private void ChatPickerChanged(object? sender, SelectionChangedEventArgs args)
     {
-        if (_updatingChatPicker || Chat is not { } chat || _pickerFor is not { } kind || ChatModelSelector.SelectedItem is not ModelOption model)
+        if (_updatingChatPicker || Chat is not { } chat || _pickerFor is not { } kind)
             return;
+        if (ChatModelSelector.SelectedItem is AutoChoice)
+        {
+            chat.Auto = true;
+            ChatEffortPicker.IsVisible = false;
+            SaveSettings();
+            return;
+        }
+        if (ChatModelSelector.SelectedItem is not ModelOption model)
+            return;
+        chat.Auto = false;
+        ChatEffortPicker.IsVisible = true;
         var effort = ChatEffortSelector.SelectedItem as string;
         if (sender == ChatModelSelector)
         {
@@ -295,7 +307,6 @@ public sealed partial class DemoWindow
         if (effort is not null)
         {
             chat.Select(kind, new RequestedSettings(model.Id, effort));
-            ManualPick(chat);
         }
     }
 
@@ -735,7 +746,6 @@ public sealed partial class DemoWindow
             if (key.Split(':') is [var agent, var tier] && Enum.TryParse<AgentKind>(agent, out var kind) && Enum.TryParse<RouteTier>(tier, out var level))
                 chat.SetTier(kind, level, ParsePair(pick));
         chat.Auto = settings.Auto;
-        AutoRouteToggle.IsChecked = settings.Auto;
     }
 
     /// <summary>Written when the window closes, for the app's own launch only.</summary>
