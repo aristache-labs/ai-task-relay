@@ -33,7 +33,7 @@ internal sealed record ChatEntry(string ChatId, string Title, DateTime Updated, 
 /// <summary>
 /// The saved Live chats of one project folder. Each chat keeps the worktree it works in and its conversation, encrypted for this
 /// Windows user (<see cref="EncryptedTaskStore"/>, with a recovery copy). The last one used reopens at launch; the others are listed
-/// to switch to. Deleting a chat removes its conversation only: the worktree's files are never touched.
+/// to switch to. Deleting a chat removes its conversation; only <see cref="DeleteWithWorktree"/> also removes its linked worktree.
 /// </summary>
 internal sealed class ChatHistory
 {

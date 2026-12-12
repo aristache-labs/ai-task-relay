@@ -62,6 +62,13 @@ internal sealed partial class LiveChatSession
                 ? RoutePlan.Resolve(tier, TierSetting(kind, tier), normal, Preference(kind), catalog) : null;
     }
 
+    /// <summary>What the next turn of this agent would run with now (the Auto pick on Auto); null when nothing valid is set.</summary>
+    internal RequestedSettings? Planned(AgentKind kind)
+    {
+        lock (_gate)
+            return Pick(kind);
+    }
+
     /// <summary>The pair the next turn of this agent uses: the composer pick, or on Auto the job's tier. Null when nothing valid is set.</summary>
     private RequestedSettings? Pick(AgentKind kind)
     {

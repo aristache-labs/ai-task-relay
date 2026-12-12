@@ -433,7 +433,7 @@ public sealed partial class DemoWindow : Window
     {
         if (DeleteConfirmation.IsVisible && Chat is { } chat)
         {
-            await DeleteChat(chat);
+            await DeleteChat(chat, withWorktree: false);
             return;
         }
         if (!DeleteConfirmation.IsVisible || _history is null)
@@ -1239,7 +1239,9 @@ public sealed partial class DemoWindow : Window
         // Layout from the Agent Relay prototype: your messages are bubbles on the right, agent replies are plain text under
         // the agent's name, and Relay's own notes are small muted lines; a handoff note is a centred pill.
         public bool IsNote => !IsUser && Author.StartsWith("Relay", StringComparison.Ordinal);
-        public bool IsTurnStats => IsNote && (Text.Contains(" reported model ", StringComparison.Ordinal) || Text.Contains(" usage: ", StringComparison.Ordinal));
+        // Only the per-turn "<agent> usage: …" and "reported model" lines; other notes that mention usage (both agents low) always show.
+        public bool IsTurnStats => IsNote && (Text.Contains(" reported model ", StringComparison.Ordinal) ||
+            Text.StartsWith("Codex usage: ", StringComparison.Ordinal) || Text.StartsWith("Claude usage: ", StringComparison.Ordinal));
         public bool IsHandoff => IsNote && Text.Contains(" → ", StringComparison.Ordinal);
         public bool IsAgent => !IsUser && !IsNote && !IsDetail;
         public string AgentName => Author.Split(" · ", 2)[0];

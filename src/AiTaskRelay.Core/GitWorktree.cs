@@ -40,7 +40,7 @@ public sealed class GitWorktree(string path, string? privateGitDirectory = null)
 
     public WorktreeSnapshot Snapshot()
     {
-        var status = Run("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames");
+        var status = Run(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", ".", .. ToolCaches]);
         var changes = status.Split('\0', StringSplitOptions.RemoveEmptyEntries);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         Add(Run("rev-parse", "HEAD"));

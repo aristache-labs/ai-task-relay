@@ -47,4 +47,45 @@ public sealed class WalkthroughFixTests
         Assert.Contains("continue from where Codex stopped", text);
         Assert.DoesNotContain("Next step", Handoff.Build(task with { RemainingWork = "write the test" }, new WorktreeSnapshot("x", [])));
     }
+
+    [Fact]
+    public void TheBothAgentsLowNoteIsNotHiddenAsATurnStat()
+    {
+        Assert.False(new DemoWindow.ChatLine("Relay", "Both agents are low on usage: Codex 5-hour limit 20% left; Claude 5-hour limit 60% left. Sending to Codex anyway.", false).IsTurnStats);
+        Assert.True(new DemoWindow.ChatLine("Relay", "Codex usage: 1,200 input tokens", false).IsTurnStats);
+        Assert.True(new DemoWindow.ChatLine("Relay", "Claude reported model claude-sonnet-5-5 for this turn.", false).IsTurnStats);
+    }
+
+    [Fact]
+    public void HandoffFileListsLeaveOutPythonCaches()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var path = fixture.Worktree.Path;
+        Directory.CreateDirectory(Path.Combine(path, "tests", "__pycache__"));
+        File.WriteAllText(Path.Combine(path, "tests", "__pycache__", "test_greet.cpython-313.pyc"), "bytecode");
+        File.WriteAllText(Path.Combine(path, "greet.py"), "x");
+        var changes = fixture.Worktree.Snapshot().Changes;
+        Assert.Contains(changes, change => change.Contains("greet.py"));
+        Assert.DoesNotContain(changes, change => change.Contains("__pycache__"));
+    }
+
+    [Fact]
+    public async Task OnAutoThePlannedPairIsTheRoutedOne()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await LiveChatSessionTests.OpenAsync();
+        try
+        {
+            var session = opened.Session;
+            session.Select(AgentKind.Claude, new("claude-sonnet-5-5", "medium"));
+            session.SetTier(AgentKind.Claude, RouteTier.Normal, new("claude-haiku-5-5", "low"));
+            Assert.Equal("medium", session.Planned(AgentKind.Claude)!.Effort);
+            session.Auto = true;
+            Assert.Equal(("claude-haiku-5-5", "low"), (session.Planned(AgentKind.Claude)!.Model, session.Planned(AgentKind.Claude)!.Effort));
+        }
+        finally { LiveChatSessionTests.Close(opened); }
+    }
 }

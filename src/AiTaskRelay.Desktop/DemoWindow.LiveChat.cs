@@ -354,11 +354,12 @@ public sealed partial class DemoWindow
     }
 
     /// <summary>Deletes the saved conversation and its recovery copies, then starts an empty chat in the same worktree.</summary>
-    private async Task DeleteChat(LiveChatSession chat)
+    /// <remarks><paramref name="withWorktree"/> only from the sidebar's Delete, whose confirmation says the worktree goes too.</remarks>
+    private async Task DeleteChat(LiveChatSession chat, bool withWorktree)
     {
         if (_chatHistory is not { } history || _chatWorktree is not { } worktree)
             return;
-        if (worktree.PrivateGitDirectory is null && _chatsRoot is { } chatsRoot)
+        if (withWorktree && worktree.PrivateGitDirectory is null && _chatsRoot is { } chatsRoot)
         {
             // A repository chat owns its linked worktree: move to a fresh one, then remove the old one with the chat.
             if (chat.Snapshot.Busy || _writerHeld)
@@ -422,7 +423,8 @@ public sealed partial class DemoWindow
     }
 
     // The handoff preview's model and effort selectors serve both Demo and Live chat.
-    private RequestedSettings? PreviewSelection(AgentKind kind) => Chat is { } chat ? chat.Selection(kind) : Demo.Selection(kind);
+    // On Auto the receiver runs the routed pair, so the preview shows that one rather than the composer's.
+    private RequestedSettings? PreviewSelection(AgentKind kind) => Chat is { } chat ? chat.Planned(kind) ?? chat.Selection(kind) : Demo.Selection(kind);
 
     private IReadOnlyList<ModelOption> PreviewModels(AgentKind kind) =>
         Chat is { } chat ? chat.Offered(kind) : DemoModelOptions.For(kind);
@@ -436,6 +438,13 @@ public sealed partial class DemoWindow
         }
 
         chat.Select(kind, settings);
+        if (chat.Auto)
+        {
+            // Picking a pair in the preview is a manual choice, as in the composer: Auto turns off.
+            chat.Auto = false;
+            _ = FillChatPicker();
+            SaveSettings();
+        }
         // The reviewed preview named the old pair; it is withdrawn so only a fresh review can be confirmed.
         if (_preview is { } old)
             chat.Cancel(old.Id);
@@ -691,7 +700,7 @@ public sealed partial class DemoWindow
     {
         if (_chatHistory is null || Chat is not { } chat)
             return;
-        ConfirmDelete(RailTask, RailTaskTitle.Text ?? "this chat", Linked, () => DeleteChat(chat));
+        ConfirmDelete(RailTask, RailTaskTitle.Text ?? "this chat", Linked, () => DeleteChat(chat, withWorktree: true));
     }
 
     private bool Linked => _chatWorktree?.PrivateGitDirectory is null;

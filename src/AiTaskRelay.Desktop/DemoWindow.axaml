@@ -1122,7 +1122,7 @@
                     <Button x:Name="DeleteHistoryButton" Content="Delete history…" Foreground="#F2A3A3" Click="AskDeleteHistory" />
                     <Border x:Name="DeleteConfirmation" Classes="card share" IsVisible="False" Padding="10">
                       <StackPanel Spacing="7">
-                        <TextBlock Text="Delete the saved conversation and its recovery copies?" TextWrapping="Wrap" />
+                        <TextBlock Text="Delete the saved conversation and its recovery copies? The worktree and its files are kept." TextWrapping="Wrap" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
                           <Button x:Name="ConfirmDeleteButton" Content="Delete history" Foreground="#F2A3A3" Click="DeleteHistory" />
                           <Button Content="Cancel" Click="CancelDeleteHistory" />
