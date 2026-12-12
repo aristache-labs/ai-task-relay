@@ -10,7 +10,11 @@ Budget: about 10–15 small agent turns. Keep prompts tiny.
 2. `npm run publish:win-x64`, then copy `artifacts\publish\win-x64\` to a folder outside the repo.
 3. Make a throwaway project: `git init`, one source file, one passing test command (for example a `dotnet new xunit` project, or a script whose test exits 0).
 4. Both CLIs are signed in (`codex` and `claude` each answer once in a terminal).
-5. Launch `AiTaskRelay.Desktop.exe` from the copied folder. **Expect:** the window opens without a .NET runtime prompt; Settings → Agents shows both agents ready and Codex's 5-hour/weekly usage.
+5. Launch the copied build on the project (run on its own, the exe opens Demo mode instead):
+   ```powershell
+   <copied folder>\AiTaskRelay.Desktop.exe --live-chat <project folder>
+   ```
+   **Expect:** the window titled "AI Task Relay — Live" opens without a .NET runtime prompt; Settings → Agents shows both agents ready and Codex's 5-hour/weekly usage.
 
 ## 1. Start, change, switch, continue (the v0.1 finish line)
 
