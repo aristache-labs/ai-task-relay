@@ -21,6 +21,23 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
 
     internal RealLiveChatBackend() : this(AgentProbe.Default()) { }
 
+    /// <summary>Remembers the operator's executable choices in <paramref name="choicesPath"/>, and starts with the saved ones that still exist.</summary>
+    internal RealLiveChatBackend(string choicesPath) : this(AgentProbe.Default())
+    {
+        _choicesPath = choicesPath;
+        try
+        {
+            foreach (var (kind, path) in JsonSerializer.Deserialize<Dictionary<AgentKind, string>>(File.ReadAllText(choicesPath)) ?? [])
+                if (File.Exists(path))
+                    _selected[kind] = path;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { } // none saved yet
+    }
+
+    private readonly string? _choicesPath;
+
+    internal string? Chosen(AgentKind kind) => _selected.TryGetValue(kind, out var path) ? path : null;
+
     internal AgentProbe Probe => probe;
     public TimeSpan SettleTimeout => TimeSpan.FromSeconds(15);
     public AgentStatus? Status(AgentKind kind) => _status.TryGetValue(kind, out var status) ? status : null;
@@ -30,6 +47,14 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
     {
         _selected[kind] = executable;
         _status.TryRemove(kind, out _);
+        if (_choicesPath is null)
+            return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_choicesPath)!);
+            File.WriteAllText(_choicesPath, JsonSerializer.Serialize(_selected.ToDictionary()));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } // the choice still holds for this launch
     }
 
     /// <summary>Reads status and models again. Concurrent refreshes of one provider share one probe.</summary>

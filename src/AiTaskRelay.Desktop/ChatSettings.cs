@@ -19,6 +19,9 @@ internal sealed record ChatSettings(int View, bool ShowTurnStats, bool[] Share, 
     internal static readonly string DefaultPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiTaskRelay", "settings.json");
 
+    /// <summary>The Codex and Claude installs the operator chose when more than one was found.</summary>
+    internal static readonly string ExecutablesPath = Path.Combine(Path.GetDirectoryName(DefaultPath)!, "executables.json");
+
     internal static ChatSettings? Load(string path)
     {
         try { return JsonSerializer.Deserialize<ChatSettings>(File.ReadAllText(path)); }

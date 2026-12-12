@@ -85,6 +85,14 @@ public sealed class TaskCoordinator
     }
 
     /// <summary>The provider's own session id for this agent, kept with the task so a reopened chat resumes the same conversation.</summary>
+    /// <summary>The agent's next turn starts a new provider session instead of resuming this one.</summary>
+    public void ForgetProviderSession(AgentKind kind)
+    {
+        lock (_gate)
+            if (_task.ProviderSessions.ContainsKey(kind))
+                Save(_task with { ProviderSessions = _task.ProviderSessions.Remove(kind) });
+    }
+
     public void SetProviderSession(AgentKind kind, string session)
     {
         lock (_gate)

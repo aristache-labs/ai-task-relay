@@ -889,7 +889,9 @@ public sealed partial class DemoWindow : Window
             }
             return "No session";
         }
-        SettingsPrivacy.Text = Live is not null || Chat is not null
+        SettingsPrivacy.Text = Chat is not null && _chatHistory is not null
+            ? "Relay encrypts this chat's saved history with Windows CurrentUser DPAPI. The providers process messages you send."
+            : Live is not null || Chat is not null
             ? "Relay keeps this conversation in memory. The providers process messages you send."
             : "Relay encrypts saved history with Windows CurrentUser DPAPI. An unsaved session keeps the conversation in memory.";
         HandoffDefaults.IsVisible = Live is null;

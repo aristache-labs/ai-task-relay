@@ -257,6 +257,7 @@ public sealed partial class DemoWindow
     private void ApplyMode(LiveChatSession chat, ModeChoice choice, object? sender)
     {
         chat.SetMode(choice.Agent, choice.Mode);
+        SaveSettings();
         Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowCurrentMode(chat, choice.Agent));
         ChatModeWarning.IsVisible = PermissionModes.Unrestricted(chat.Mode(chat.Snapshot.Active));
     }
@@ -307,6 +308,7 @@ public sealed partial class DemoWindow
         if (effort is not null)
         {
             chat.Select(kind, new RequestedSettings(model.Id, effort));
+            SaveSettings(); // now, not only on close, so a crash or kill keeps the pick
         }
     }
 

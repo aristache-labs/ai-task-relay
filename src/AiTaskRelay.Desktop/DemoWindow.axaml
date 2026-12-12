@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:AiTaskRelay.Desktop"
         x:Class="AiTaskRelay.Desktop.DemoWindow"
-        Title="AI Task Relay — Demo mode" Width="1440" Height="900" MinWidth="790" MinHeight="620"
+        Title="AI Task Relay — Demo mode" Icon="avares://AiTaskRelay.Desktop/Assets/relay.ico" Width="1440" Height="900" MinWidth="790" MinHeight="620"
         WindowStartupLocation="CenterScreen" Background="#15181B" Foreground="#E7EAEE"
         ExtendClientAreaToDecorationsHint="True" ExtendClientAreaChromeHints="PreferSystemChrome"
         ExtendClientAreaTitleBarHeightHint="36"

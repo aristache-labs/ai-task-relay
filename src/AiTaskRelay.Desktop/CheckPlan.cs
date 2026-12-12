@@ -99,6 +99,8 @@ internal static class CheckPlan
         return null;
     }
 
-    private static string? Native(string name, string? pathVariable) => ExecutableResolver.Discover(name, pathVariable)
+    // Discover adds the extension itself, so "where.exe" is looked up as "where".
+    private static string? Native(string name, string? pathVariable) => ExecutableResolver.Discover(
+            name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name, pathVariable)
         .FirstOrDefault(path => Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase));
 }

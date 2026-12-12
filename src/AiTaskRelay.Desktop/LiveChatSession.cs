@@ -74,6 +74,7 @@ internal sealed partial class LiveChatSession : IRelaySession
         _store = store ?? new MemoryTaskStore();
         if (_store.Load() is { Agent: { } agent } saved)
         {
+            var cutOff = saved.Stage is TaskStage.Running or TaskStage.WaitingForApproval or TaskStage.Stopping;
             _relay = new TaskCoordinator(worktree, _lease, _store, saved);
             _active = agent;
             foreach (var (kind, session) in saved.ProviderSessions)
@@ -82,6 +83,15 @@ internal sealed partial class LiveChatSession : IRelaySession
                 _relay?.SetProviderSession(kind, session);
             }
             _status = $"Reopened the saved chat. The next message continues with {agent}.";
+            if (cutOff)
+            {
+                // The provider's own session still holds the unfinished turn and could carry it on; start the agent afresh instead.
+                _providerSessions.Remove(agent);
+                _relay.ForgetProviderSession(agent);
+                _relay.AppendMessage(new TaskMessage("Relay",
+                    $"{agent}'s last turn was cut off when Relay closed. Its changes so far are kept in the folder, and that turn will not continue unless you ask again."));
+                _status = $"Reopened after an interrupted turn. The next message starts {agent} afresh with the conversation as context.";
+            }
         }
     }
 
@@ -709,6 +719,8 @@ internal sealed partial class LiveChatSession : IRelaySession
                     RunOutcome.Interrupted => $"{kind} stopped. Send a follow-up or switch agent.",
                     _ => $"{kind} ended as {outcome}. Send a follow-up or switch agent.",
                 };
+            if (outcome == RunOutcome.Interrupted)
+                _relay.AppendMessage(new TaskMessage("Relay", $"{kind} stopped. Its changes so far are kept in the folder."));
             if (outcome == RunOutcome.ConfirmedQuota)
                 _relay.AppendMessage(new TaskMessage("Relay", $"{kind} reached its usage limit. Nothing was lost; switch agent to continue with {Other(kind)}."));
             if (agent.ReportedModel() is { } reported && LiveDiagnostics.Sanitize(reported) is { } shown)
