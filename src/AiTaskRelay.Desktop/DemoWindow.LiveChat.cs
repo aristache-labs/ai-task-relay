@@ -72,12 +72,12 @@ public sealed partial class DemoWindow
     private async Task InitializeChat()
     {
         _ = OpenSetupIfNeeded();
-        HistoryStatus.Text = _chatHistory is null ? "●  In memory · nothing saved" : "●  Saved on this device · encrypted";
+        HistoryStatus.Text = _chatHistory is null or { IsUnsaved: true } ? "●  No-save · in memory, nothing saved" : "●  Saved on this device · encrypted";
         var (backend, worktree, first, history) = (_chatBackend!, _chatWorktree!, _chatFirst, _chatHistory);
         LinkActions.BaseFolder = worktree.Path;
         RenderTerminal();
         WorkspaceLabel.Text = worktree.PrivateGitDirectory is null ? "linked worktree" : "folder · edited in place";
-        var session = await Task.Run(() => new LiveChatSession(backend, worktree, first, history?.Store));
+        var session = await Task.Run(() => new LiveChatSession(backend, worktree, first, history is { IsUnsaved: true } ? null : history?.Store));
         _session = session;
         foreach (var kind in new[] { AgentKind.Codex, AgentKind.Claude })
         {
@@ -444,7 +444,7 @@ public sealed partial class DemoWindow
     private void ShowChatSettings(LiveChatSession chat)
     {
         FillTiers(chat);
-        var history = _chatHistory is null ? "History: kept in memory only" : "History: saved on this device, encrypted";
+        var history = _chatHistory is null or { IsUnsaved: true } ? "History: kept in memory only (No-save)" : "History: saved on this device, encrypted";
         SettingsGeneral.Text = chat.PlainFolder
             ? $"Mode: Live · plain folder, edited in place\nFolder: {chat.WorktreePath}\nChanges are tracked in Relay's own history (outside the folder); nothing is added to it.\n{history}"
             : $"Mode: Live · linked worktree\nWorktree: {chat.WorktreePath}\n{history}";
@@ -506,7 +506,7 @@ public sealed partial class DemoWindow
         if (_chatHistory is not { } current || _chatsRoot is not { } root)
             return;
         var all = await Task.Run(() => ChatHistory.List(root, current.Repository));
-        RailTaskTitle.Text = all.FirstOrDefault(entry => entry.ChatId == current.ChatId)?.Title ?? "New chat";
+        RailTaskTitle.Text = all.FirstOrDefault(entry => entry.ChatId == current.ChatId)?.Title ?? (current.IsUnsaved ? "Unsaved chat (No-save)" : "New chat");
         // The open chat's row sits where the tree puts it, so a fork shows nested under the chat it came from.
         var nested = ChatEntry.Nest(all.Any(entry => entry.ChatId == current.ChatId) ? all : [new(current.ChatId, "", DateTime.UtcNow), .. all]);
         var at = nested.FindIndex(entry => entry.ChatId == current.ChatId);
@@ -557,10 +557,14 @@ public sealed partial class DemoWindow
         var menu = new ContextMenu();
         var here = new MenuItem { Header = $"New chat in {Path.GetFileName(current.Repository.TrimEnd(Path.DirectorySeparatorChar))}" };
         here.Click += (_, _) => RunAction(() => StartChatIn(current.Repository));
+        var unsaved = new MenuItem { Header = "New unsaved chat (No-save)" };
+        ToolTip.SetTip(unsaved, "Kept in memory only: not listed, not reopened, gone when you close it or open another chat. Worktree files are kept.");
+        unsaved.Click += (_, _) => RunAction(() => StartChatIn(current.Repository, unsaved: true));
         menu.Items.Add(PickProject("New project…", "Choose or create the folder to work in"));
         menu.Items.Add(PickProject("Import project…", "Choose an existing project or repository"));
         menu.Items.Add(new Separator());
         menu.Items.Add(here);
+        menu.Items.Add(unsaved);
         menu.Open(button);
     }
 
@@ -617,7 +621,7 @@ public sealed partial class DemoWindow
     }
 
     /// <summary>A new chat in <paramref name="project"/>: a fresh linked worktree for a Git repository, the folder itself otherwise.</summary>
-    private async Task StartChatIn(string project, string? parentId = null, TaskRecord? copied = null)
+    private async Task StartChatIn(string project, string? parentId = null, TaskRecord? copied = null, bool unsaved = false)
     {
         if (_chatsRoot is not { } root || _chatWorktree is not { } open || !CanLeaveChat())
             return;
@@ -635,7 +639,7 @@ public sealed partial class DemoWindow
             await Add("Relay", $"Could not open {project}: {error.Message}");
             return;
         }
-        var history = ChatHistory.Start(root, project, next, parentId: parentId);
+        var history = unsaved ? ChatHistory.Unsaved(root, project) : ChatHistory.Start(root, project, next, parentId: parentId);
         if (copied is not null)
             await Task.Run(() => history.Store.Save(copied));
         await OpenChat(history, next);

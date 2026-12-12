@@ -304,7 +304,7 @@
             Win32Properties.NonClientHitTestResult="Caption">
       <Grid Margin="12,0" ColumnDefinitions="220,*,220">
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <PathIcon Data="M 2,3 H 7 V 13 H 2 Z M 9,3 H 14 V 13 H 9 Z" Foreground="#6FD6B2" Width="15" Height="15" />
+          <Image Source="avares://AiTaskRelay.Desktop/Assets/relay-64.png" Width="18" Height="18" RenderOptions.BitmapInterpolationMode="HighQuality" />
           <TextBlock Text="Agent Relay" FontSize="12" FontWeight="SemiBold" Foreground="#C9CED4" VerticalAlignment="Center" />
           <TextBlock x:Name="ModeBadge" Text="Demo mode" Foreground="#EAC784" FontSize="11" VerticalAlignment="Center" />
         </StackPanel>

@@ -95,10 +95,10 @@ internal sealed partial class LiveChatSession
             _offer = true;
     }
 
-    private void Checked(bool passed, int rounds)
+    private void Checked(string result, int rounds)
     {
         if (_pendingStat is { } stat)
-            _pendingStat = stat with { Checks = passed ? "passed" : "failed", FixRounds = rounds };
+            _pendingStat = stat with { Checks = result, FixRounds = rounds };
     }
 
     private void Flush(string nextAction)

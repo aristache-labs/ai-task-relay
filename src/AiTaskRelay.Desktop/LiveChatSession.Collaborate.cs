@@ -124,8 +124,7 @@ internal sealed partial class LiveChatSession
         _version++;
         if (_disposed)
             return;
-        if (!stopped)
-            Checked(failures.Count == 0, _round);
+        Checked(stopped ? "stopped" : failures.Count == 0 ? "passed" : "failed", _round);
         if (stopped || failures.Count == 0)
         {
             _round = 0;

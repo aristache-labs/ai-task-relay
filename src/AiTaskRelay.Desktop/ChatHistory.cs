@@ -52,6 +52,12 @@ internal sealed class ChatHistory
         Store = new EncryptedTaskStore(Path.Combine(folder, chatId + ".chat"), protector, keepRecovery: true);
     }
 
+    /// <summary>A No-save chat: kept in memory only, never listed, never reopened, and nothing of it is written here.</summary>
+    internal bool IsUnsaved { get; private init; }
+
+    internal static ChatHistory Unsaved(string root, string repository) =>
+        new(Folder(root, repository), repository, Guid.NewGuid().ToString("N"), new CurrentUserKeyProtector()) { IsUnsaved = true };
+
     internal string Repository { get; }
     internal string ChatId { get; }
     internal EncryptedTaskStore Store { get; }

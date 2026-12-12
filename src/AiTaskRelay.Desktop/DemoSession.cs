@@ -166,7 +166,8 @@ internal sealed class DemoSession : IRelaySession
         foreach (var role in new[] { "parent", "child", "grandchild" })
             File.Delete(Path.Combine(fixtureDirectory, role + ".pid"));
         _ownedRun = run.Id;
-        _writer.Launch(run.Id, ContainmentFixture.Dotnet, ContainmentFixture.Arguments("parent", fixtureDirectory), fixtureDirectory);
+        var (executable, arguments) = ContainmentFixture.Launcher("parent", fixtureDirectory);
+        _writer.Launch(run.Id, executable, arguments, fixtureDirectory);
         _relay.RecordCheck(run.Id, "Fixture check", CheckStatus.Running);
     }) { Requested = settings };
 

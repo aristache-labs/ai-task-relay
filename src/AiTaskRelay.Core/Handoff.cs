@@ -42,6 +42,11 @@ public static class Handoff
         AddItems("Observed checks", (share.Checks ? task.Checks : []).TakeLast(12).Select(check => $"{check.Status}: {check.Name}"), 120);
         if (!string.IsNullOrWhiteSpace(task.RemainingWork))
             text.AppendLine().AppendLine("Remaining work").AppendLine(Clip(task.RemainingWork, 1_000));
+        else
+            // Nothing recorded a next step (no extra model call is made for one), so state the default one explicitly.
+            text.AppendLine().AppendLine("Next step").AppendLine(
+                $"Check the current state of the files above, then continue from where {task.Agent?.ToString() ?? "the previous agent"} stopped on the " +
+                "latest request. Do not repeat finished work. When done, tell the user what you changed and what is left.");
         if (share.Transcript)
             AddTranscript();
         return text.ToString();
