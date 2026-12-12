@@ -215,9 +215,9 @@ public sealed class LiveChatWindowTests
             await Until(() => Lines(window).Any(line => line.Contains("✓ Check") && line.Contains("whoami.exe")));
             Assert.Single(backend.Agents);
 
-            var review = Get<Button>(window, "ReviewButton");
+            var review = Get<MenuItem>(window, "ReviewItem");
             await Until(() => review.IsEnabled);
-            Click(review);
+            review.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
             await Until(() => backend.Agents.Count == 2 && backend.Agents[1].Run is not null);
             Assert.Equal(PermissionMode.Plan, backend.Agents[1].Settings.Mode);
             backend.Agents[1].Finish();
@@ -525,5 +525,27 @@ public sealed class LiveChatWindowTests
             await Close(window);
             backend.Cleanup();
         }
+    }
+
+    [AvaloniaFact]
+    public async Task AutoInTheModelPickerHidesEffortAndPickingAModelTurnsItOff()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var window = new DemoWindow(new FakeChatBackend(), fixture.Worktree);
+        window.Show();
+        try
+        {
+            var models = Get<ComboBox>(window, "ChatModelSelector");
+            var effort = Get<Border>(window, "ChatEffortPicker");
+            await Until(() => models.SelectedItem is ModelOption);
+            Assert.True(effort.IsVisible);
+            models.SelectedItem = DemoWindow.AutoChoice;
+            Assert.False(effort.IsVisible);
+            models.SelectedItem = models.ItemsSource!.Cast<object>().OfType<ModelOption>().First();
+            Assert.True(effort.IsVisible);
+        }
+        finally { await Close(window); }
     }
 }

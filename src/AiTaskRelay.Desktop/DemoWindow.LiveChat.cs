@@ -331,7 +331,7 @@ public sealed partial class DemoWindow
         SetComposerAction(snapshot.Busy, enabled && !PreviewCard.IsVisible, enabled);
         SwitchButton.IsEnabled = enabled && !snapshot.Busy && !_writerHeld && !PreviewCard.IsVisible;
         ContinueAfterQuota.IsEnabled = SwitchButton.IsEnabled;
-        ReviewButton.IsEnabled = SwitchButton.IsEnabled && chat.Record.Agent is not null;
+        ReviewItem.IsEnabled = SwitchButton.IsEnabled && chat.Record.Agent is not null;
         ShowEscalation(chat);
         UpdateChatNotice(snapshot);
         ShowUsage(chat);
