@@ -393,6 +393,7 @@ public sealed partial class DemoWindow
         _live = null;
         await Refresh();
         await FillChatPicker();
+        await RefreshPastChats();
         ActivityLabel.Text = "CHAT DELETED";
         ActivityText.Text = "The conversation and its recovery copies were removed. Worktree files were kept.";
     }

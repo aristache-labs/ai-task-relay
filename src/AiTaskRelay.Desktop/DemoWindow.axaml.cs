@@ -434,6 +434,7 @@ public sealed partial class DemoWindow : Window
         if (DeleteConfirmation.IsVisible && Chat is { } chat)
         {
             await DeleteChat(chat, withWorktree: false);
+            RouteStats.Delete(RouteStats.DefaultPath);
             return;
         }
         if (!DeleteConfirmation.IsVisible || _history is null)
