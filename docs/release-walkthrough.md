@@ -38,7 +38,7 @@ Budget: about 10–15 small agent turns. Keep prompts tiny.
 2. Start a turn, then kill `AiTaskRelay.Desktop.exe` from Task Manager mid-turn. Reopen.
    **Expect:** the chat reopens at its last checkpoint, the unfinished turn is marked interrupted (never "passed"), and worktree changes are still there.
 3. Start a **No-save** chat, send one message, close and reopen. **Expect:** it is gone.
-4. **Delete Relay history** → confirm. **Expect:** saved chats and `%LOCALAPPDATA%\AiTaskRelay\routing-stats.jsonl` are removed; worktree files are kept.
+4. Settings → Privacy → **Delete history** → confirm. **Expect:** the open chat and `%LOCALAPPDATA%\AiTaskRelay\routing-stats.jsonl` are removed; other chats and the worktree files are kept. (Other projects' chats are deleted with right-click → **Delete chats…**.)
 
 ## 4. Usage-aware switching (opt-in)
 
