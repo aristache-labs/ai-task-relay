@@ -3,16 +3,16 @@
 13 December 2026 · Build **a33ae5d**-equivalent (sidebar title refresh already in binary; docs commits `ac86aaa` / `a33ae5d` not republished) · Live provider turns: yes
 
 Launch: `C:\Personal\relay-walkthrough\app\AiTaskRelay.Desktop.exe --live-chat C:/Personal/relay-walkthrough/project`  
-PID **2812** was gone → relaunched → **36324**. Exe SHA256 `B9E74180…8CFFC2`. Footer: **Saved on this device · encrypted**.
+First pass PID **36324**; Auto re-check relaunched → **32760**. Exe SHA256 `B9E74180…8CFFC2`. Footer: **Saved on this device · encrypted**. Docs-only since: `2d109fa` (no app republish).
 
-This run: **sidebar Delete-history title fix** + **§1** + **§2** + **§7** spot-check. Prior passes kept: §3a/3b + §6 → [walkthrough-31ea557.md](walkthrough-31ea557.md); §3c/3d (stats) → [walkthrough-652ddf2.md](walkthrough-652ddf2.md).
+This run: **sidebar Delete-history title fix** + **§1** (closed on **Auto**) + **§2** + **§7** spot-check. Prior passes kept: §3a/3b + §6 → [walkthrough-31ea557.md](walkthrough-31ea557.md); §3c/3d (stats) → [walkthrough-652ddf2.md](walkthrough-652ddf2.md).
 
 ## Sign-off
 
 | Section | Result | Notes |
 |---|---|---|
 | 0 Build | ✅ | Live on walkthrough project; both agents signed in. |
-| 1 Start → switch → continue | ✅ | See below. |
+| 1 Start → switch → continue | ✅ | **Started on Model Auto** (gap closed). See below. |
 | 2 Stop | ✅ | See below. |
 | 3 History / recovery | ✅ | 3a/3b on 31ea557; 3c/3d on 652ddf2; **sidebar title after Delete history** fixed on this build (below). |
 | 4 Usage switching | — | Out of scope across runs. |
@@ -20,7 +20,7 @@ This run: **sidebar Delete-history title fix** + **§1** + **§2** + **§7** spo
 | 6 Routing / Strong | ✅ | 31ea557 Strong retry. |
 | 7 Performance | ✅ | Spot-check this build + prior p95 < 100 ms. |
 
-Build: **a33ae5d** · Date: 2026-12-13 · Codex 5h ~0% / weekly ~30% · Claude 5h ~6% / weekly ~64%
+Build: **a33ae5d** · Date: 2026-12-13 · Codex 5h ~3% / weekly ~30% · Claude 5h ~8% / weekly ~64%
 
 ---
 
@@ -38,16 +38,20 @@ Build: **a33ae5d** · Date: 2026-12-13 · Codex 5h ~0% / weekly ~30% · Claude 5
 
 ---
 
-## §1 Start → switch → continue ✅
+## §1 Start → switch → continue ✅ (Auto)
+
+Composer **Model Auto** (Effort hidden). Same published binary; no republish after `2d109fa`.
 
 | Step | Result |
 |---|---|
-| Start turn | Claude **Fable 5.2** / low (agent picker hard to force Auto via desktop clicks) |
-| Work | Added `greet(name)` in linked worktree `…\worktrees\20261213-141034-97321c\greet.py` (`return f"Hello, {name}"`); project `greet.py` unchanged; stash empty |
-| Usage limit | Mid-turn: **Claude reached its usage limit… switch agent to continue with Codex** → Codex finished the change |
-| Switch | **Codex → Claude · confirmed handoff · claude-fable-5-2 / low** |
-| Continue | Claude hit limit again → **Claude → Codex · confirmed handoff · gpt-6-luna / low**; Codex confirmed `greet(name)` present |
-| Edit-prompt UI | Skipped — Share/Cancel clicks missed (DPI offset); not required once handoffs + worktree edit verified |
+| Start | **Model Auto** on Codex → routed **change** to **GPT-6.2-Astra** (`routing-stats`: `"Auto":true`, `gpt-6.2-astra`, `Completed`) |
+| Work | Docstring `"""Return a greeting."""` on `greet` in `…\worktrees\20261213-141034-97321c\greet.py`; project repo clean; stash empty |
+| Switch | **Codex → Claude · confirmed handoff · Auto: change → claude-sonnet-5-5 / low** |
+| Continue | Claude (still Auto) added `test_greet` in `tests/test_greet.py` (`assert greet("Ada") == "Hello, Ada"`); stats `"Auto":true` |
+| Switch back | **Claude → Codex · confirmed handoff · Auto: change → gpt-6.2-astra / low**; Codex resumed, confirmed worktree state |
+| Edit-prompt UI | Skipped (DPI miss on Edit text); Share confirmed both handoffs |
+
+Earlier same-build pass started on hand-picked Fable 5.2; this Auto pass closes that gap.
 
 ---
 
