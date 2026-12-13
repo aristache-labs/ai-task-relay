@@ -33,8 +33,6 @@ public sealed partial class DemoWindow
         ModeBadge.Text = "Live";
         var plain = worktree.PrivateGitDirectory is not null;
         SidebarNote.Text = plain ? "Folder edited in place · live agents" : "Linked worktree · live agents";
-        // A linked worktree's folder is named by time; the project is the repository it came from.
-        ProjectName.Text = Path.GetFileName((history?.Repository ?? worktree.Path).TrimEnd(Path.DirectorySeparatorChar));
         TaskTitle.Text = RailTaskTitle.Text = "Live chat";
         FilesLabel.Text = plain ? "CHANGED FILES" : "WORKTREE FILES";
         Composer.Watermark = "Message…";
@@ -74,6 +72,8 @@ public sealed partial class DemoWindow
         _ = OpenSetupIfNeeded();
         HistoryStatus.Text = _chatHistory is null or { IsUnsaved: true } ? "●  No-save · in memory, nothing saved" : "●  Saved on this device · encrypted";
         var (backend, worktree, first, history) = (_chatBackend!, _chatWorktree!, _chatFirst, _chatHistory);
+        // A linked worktree's folder is named by time; the project is the repository it came from.
+        ProjectName.Text = Path.GetFileName((history?.Repository ?? worktree.Path).TrimEnd(Path.DirectorySeparatorChar));
         LinkActions.BaseFolder = worktree.Path;
         RenderTerminal();
         WorkspaceLabel.Text = worktree.PrivateGitDirectory is null ? "linked worktree" : "folder · edited in place";
