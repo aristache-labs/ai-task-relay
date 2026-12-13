@@ -63,6 +63,13 @@ public sealed class TaskCoordinator
         }
     }
 
+    /// <summary>A check Relay ran itself between agent turns, under its own run of the writer lease.</summary>
+    public void AddCheck(string name, CheckStatus status)
+    {
+        lock (_gate)
+            Save(_task with { Checks = _task.Checks.Add(new TaskCheck(name, status)) });
+    }
+
     public void UpdateContext(string? correction, string? decision, string remainingWork)
     {
         lock (_gate)
@@ -78,6 +85,14 @@ public sealed class TaskCoordinator
     }
 
     /// <summary>The provider's own session id for this agent, kept with the task so a reopened chat resumes the same conversation.</summary>
+    /// <summary>The agent's next turn starts a new provider session instead of resuming this one.</summary>
+    public void ForgetProviderSession(AgentKind kind)
+    {
+        lock (_gate)
+            if (_task.ProviderSessions.ContainsKey(kind))
+                Save(_task with { ProviderSessions = _task.ProviderSessions.Remove(kind) });
+    }
+
     public void SetProviderSession(AgentKind kind, string session)
     {
         lock (_gate)
@@ -91,7 +106,7 @@ public sealed class TaskCoordinator
         {
             Save(_task with
             {
-                Messages = _task.Messages.Add(message),
+                Messages = _task.Messages.Add(message.Stamped()),
                 Corrections = includeAsCorrection ? _task.Corrections.Add(message.Text) : _task.Corrections,
             });
             _pending = null;

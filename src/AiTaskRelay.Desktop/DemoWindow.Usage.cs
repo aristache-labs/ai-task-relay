@@ -51,7 +51,7 @@ public partial class DemoWindow
         var bar = new ProgressBar
         {
             Minimum = 0, Maximum = 100, Value = used, Height = 4, MinHeight = 4, CornerRadius = new(2),
-            Foreground = new SolidColorBrush(Color.Parse(used >= 90 ? "#E06C6C" : used >= 70 ? "#F0C877" : "#4FC08D")),
+            Foreground = new SolidColorBrush(Color.Parse(used >= 90 ? "#E06C6C" : used >= 70 ? "#DDAE5A" : "#A3B49A")),
         };
         Avalonia.Automation.AutomationProperties.SetName(bar, $"{name} limit {used:0}% used");
         return new StackPanel

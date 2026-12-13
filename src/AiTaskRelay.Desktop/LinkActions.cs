@@ -45,8 +45,27 @@ public static partial class LinkActions
         return new(null, path is null ? null : Path.GetFullPath(path), line);
     }
 
+    /// <summary>The "relay-chat:" scheme: a link to another saved chat (a fork's "Forked from" note), opened by the window.</summary>
+    internal const string ChatScheme = "relay-chat:";
+    public static Action<string>? OpenChat { get; set; }
+
+    /// <summary>`code` that names a file or folder in the project (README.md, src/App.cs:12) as a link to it; null otherwise.</summary>
+    internal static string? ProjectFile(string code, string? folder = null)
+    {
+        folder ??= BaseFolder;
+        if (folder is null || code.Contains(' ') || code.Length > 260 || !code.Any(c => c is '.' or '/' or '\\') || code.Contains("://"))
+            return null;
+        try { return File.Exists(Path.Combine(folder, code)) || Directory.Exists(Path.Combine(folder, code)) || Path.IsPathFullyQualified(code) && File.Exists(code) ? code : null; }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+    }
+
     internal static void Open(string link)
     {
+        if (link.StartsWith(ChatScheme, StringComparison.Ordinal))
+        {
+            OpenChat?.Invoke(link[ChatScheme.Length..]);
+            return;
+        }
         var target = Resolve(link);
         if (target.Url is { } url)
             Start(new ProcessStartInfo(url) { UseShellExecute = true });
@@ -64,8 +83,13 @@ public static partial class LinkActions
 
     internal static ContextMenu Menu(string link, Control owner)
     {
-        var target = Resolve(link);
         var menu = new ContextMenu();
+        if (link.StartsWith(ChatScheme, StringComparison.Ordinal))
+        {
+            menu.Items.Add(Item("Open chat", () => Open(link)));
+            return menu;
+        }
+        var target = Resolve(link);
         if (target.Url is { } url)
         {
             menu.Items.Add(Item("Open in browser", () => Open(link)));

@@ -26,6 +26,7 @@ public sealed partial class DemoWindow : Window
     private readonly DispatcherTimer _stream = new() { Interval = TimeSpan.FromMilliseconds(110) };
     private IRelaySession? _session;
     private ILiveBackend? _liveBackend;
+    private readonly DispatcherTimer _agoTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer _livePoll = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private int _liveSeen = -1;
     private bool _polling;
@@ -95,6 +96,10 @@ public sealed partial class DemoWindow : Window
         ActivityText.Text = "Preparing the disposable Git worktree…";
         _stream.Tick += (_, _) => RenderStream();
         _livePoll.Tick += (_, _) => PollLive();
+        _agoTimer.Tick += (_, _) => Clock.Tick();
+        _agoTimer.Start();
+        LinkActions.OpenChat = OpenChatById;
+        SetUpTerminal();
         Opened += (_, _) =>
         {
             if (_startupError is null)
@@ -159,8 +164,9 @@ public sealed partial class DemoWindow : Window
     {
         var compact = args.NewSize.Width < 1200;
         SetSidebar(_sidebarOverride ?? !compact);
-        Grid.SetColumn(ChangesPanel, compact ? 0 : 1);
-        ChangesPanel.Width = compact ? 340 : 440;
+        Grid.SetColumn(SidePanels, compact ? 0 : 1);
+        if (!_sideResized)
+            SidePanels.Width = compact ? 340 : 440;
         FileCount.IsVisible = args.NewSize.Width >= 900;
         PreviewScroll.MaxHeight = Math.Clamp(args.NewSize.Height - 310, 170, 425);
     }
@@ -262,7 +268,7 @@ public sealed partial class DemoWindow : Window
                 TranscriptView.Focus => null,
                 TranscriptView.Normal => "Working…",
                 _ => $"{snapshot.Activity} {Math.Max(0, (int)(DateTime.UtcNow - snapshot.ActivitySince).TotalSeconds)}s",
-            })
+            }) { Model = Chat?.ModelLabel(snapshot.Active) }
             : null;
         if (line == _live)
             return;
@@ -427,7 +433,7 @@ public sealed partial class DemoWindow : Window
     {
         if (DeleteConfirmation.IsVisible && Chat is { } chat)
         {
-            await DeleteChat(chat);
+            await DeleteChat(chat, withWorktree: false);
             return;
         }
         if (!DeleteConfirmation.IsVisible || _history is null)
@@ -435,6 +441,7 @@ public sealed partial class DemoWindow : Window
         var history = _history;
         await EndSession(keepHistoryLock: true);
         await Task.Run(history.Delete);
+        RouteStats.Delete(RouteStats.DefaultPath);
         ActivityLabel.Text = "HISTORY DELETED";
         ActivityText.Text = "Conversation and recovery copies removed. Worktree files were kept.";
     });
@@ -475,6 +482,7 @@ public sealed partial class DemoWindow : Window
         ChangeSummary.Text = "";
         ActiveAgent.Text = RailAgent.Text = "No active run";
         RailAgentBadge.Text = ChatAgentLabel.Text = "Idle";
+        PaintAgent(null);
         ChangesAgent.Text = "";
         DemoComposerSettings.IsVisible = false;
     }
@@ -764,6 +772,7 @@ public sealed partial class DemoWindow : Window
     {
         ChangesPanel.IsVisible = !ChangesPanel.IsVisible;
         ChangesToggle.Classes.Set("drawerOpen", ChangesPanel.IsVisible);
+        LayoutSidePanels();
         if (ChangesPanel.IsVisible)
         {
             CloseChangesButton.Focus();
@@ -881,7 +890,9 @@ public sealed partial class DemoWindow : Window
             }
             return "No session";
         }
-        SettingsPrivacy.Text = Live is not null || Chat is not null
+        SettingsPrivacy.Text = Chat is not null && _chatHistory is { IsUnsaved: false }
+            ? "Relay encrypts this chat's saved history with Windows CurrentUser DPAPI. The providers process messages you send."
+            : Live is not null || Chat is not null
             ? "Relay keeps this conversation in memory. The providers process messages you send."
             : "Relay encrypts saved history with Windows CurrentUser DPAPI. An unsaved session keeps the conversation in memory.";
         HandoffDefaults.IsVisible = Live is null;
@@ -958,6 +969,7 @@ public sealed partial class DemoWindow : Window
         ActiveAgent.Text = _record.Agent is null ? "●  No active run" : $"●  {_record.Agent} active";
         RailAgentBadge.Text = _record.Agent?.ToString() ?? "Idle";
         ChatAgentLabel.Text = (Chat?.Snapshot.Active ?? _record.Agent)?.ToString() ?? "Idle";
+        PaintAgent(Chat?.Snapshot.Active ?? _record.Agent);
         if (Live is null)
             Composer.Watermark = _record.Agent is { } replyingTo ? $"Reply to {replyingTo}…" : "Message…";
         ChangesAgent.Text = _record.Agent is { } agent ? $"· {agent} active" : "";
@@ -983,6 +995,16 @@ public sealed partial class DemoWindow : Window
         ChangeSummary.Text = Chat is not null ? Chat.PlainFolder ? "Changes in this folder since Relay opened it, tracked in Relay's own history." : "Changes in the linked worktree. Your main checkout is untouched." : Live is null ? "MM  Staged and unstaged changes\n??   Untracked file" : "Synthetic fixture only. Any change here stops the test.";
     }
 
+    // The palette: Claude clay, Codex periwinkle, sage when idle.
+    private static readonly IBrush ClaudeInk = new SolidColorBrush(Color.Parse("#D4926F")), CodexInk = new SolidColorBrush(Color.Parse("#8FA3D6")),
+        IdleInk = new SolidColorBrush(Color.Parse("#A3B49A"));
+
+    private void PaintAgent(AgentKind? kind)
+    {
+        var ink = kind switch { AgentKind.Claude => ClaudeInk, AgentKind.Codex => CodexInk, _ => IdleInk };
+        ChatAgentLabel.Foreground = ChatAgentDot.Fill = ActiveAgent.Foreground = RailAgentBadge.Foreground = ink;
+    }
+
     private void SetChangeRows(IReadOnlyList<CheckRow> checks, IReadOnlyList<string> files)
     {
         CheckRows.ItemsSource = checks;
@@ -1002,21 +1024,21 @@ public sealed partial class DemoWindow : Window
             _ => Brushes.LightGray,
         };
 
-        private static readonly IBrush PassedBrush = new SolidColorBrush(Color.Parse("#6FD6B2"));
+        private static readonly IBrush PassedBrush = new SolidColorBrush(Color.Parse("#A3B49A"));
         private static readonly IBrush FailedBrush = new SolidColorBrush(Color.Parse("#F2A3A3"));
-        private static readonly IBrush UnverifiedBrush = new SolidColorBrush(Color.Parse("#9DB8F0"));
+        private static readonly IBrush UnverifiedBrush = new SolidColorBrush(Color.Parse("#8FA3D6"));
     }
 
     private async Task Add(string author, string message, bool user = false)
     {
-        var entry = new TaskMessage(author, message, user);
+        var entry = new TaskMessage(author, message, user).Stamped();
         await Task.Run(() => _session!.AddMessage(entry));
         ShowMessage(entry);
     }
 
     private void ShowMessage(TaskMessage entry)
     {
-        var line = new ChatLine(entry.Author, entry.Text, entry.IsUser) { HasOrderedParts = entry.HasOrderedParts };
+        var line = new ChatLine(entry.Author, entry.Text, entry.IsUser) { HasOrderedParts = entry.HasOrderedParts, At = entry.At, Index = _shown, Model = entry.Model };
         _lines.Add(line);
         _shown++;
         if (!Shown(line))
@@ -1128,6 +1150,7 @@ public sealed partial class DemoWindow : Window
         if (_closing)
             return;
         SaveSettings();
+        StopTerminalProcess();
         _closing = true;
         _stream.Stop();
         _livePoll.Stop();
@@ -1149,6 +1172,32 @@ public sealed partial class DemoWindow : Window
         }
     }
 
+    /// <summary>One shared tick for every message's relative-time label.</summary>
+    public sealed class AgoClock : System.ComponentModel.INotifyPropertyChanged
+    {
+        public DateTime Now { get; private set; } = DateTime.UtcNow;
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+        internal void Tick()
+        {
+            Now = DateTime.UtcNow;
+            PropertyChanged?.Invoke(this, new(nameof(Now)));
+        }
+    }
+
+    public static AgoClock Clock { get; } = new();
+    public static Avalonia.Data.Converters.FuncMultiValueConverter<object?, string> AgoConverter { get; } =
+        new(values => values.ToArray() is [DateTime at, DateTime now] ? RelativeTime(at, now) : "");
+
+    internal static string RelativeTime(DateTime at, DateTime now)
+    {
+        var elapsed = now - at;
+        static string Unit(int count, string unit) => $"{count} {unit}{(count == 1 ? "" : "s")} ago";
+        return elapsed.TotalMinutes < 1 ? "just now"
+            : elapsed.TotalHours < 1 ? Unit((int)elapsed.TotalMinutes, "minute")
+            : elapsed.TotalDays < 1 ? Unit((int)elapsed.TotalHours, "hour")
+            : Unit((int)elapsed.TotalDays, "day");
+    }
+
     /// <summary>Which lines the transcript shows, like Claude Code's Transcript view. Your messages and agent replies always show.</summary>
     internal enum TranscriptView { Normal, Focus, Thinking, Verbose }
 
@@ -1157,6 +1206,13 @@ public sealed partial class DemoWindow : Window
     /// <param name="Status">The progress line shown during a running turn, when the selected view includes it.</param>
     public sealed record ChatLine(string Author, string Text, bool IsUser, string? Status = null)
     {
+        /// <summary>The saved message's position in the record, for Fork; -1 for the streaming line.</summary>
+        public int Index { get; init; } = -1;
+        public DateTime? At { get; init; }
+        public bool HasActions => IsAgent && Index >= 0;
+        /// <summary>Agent replies split into prose and command blocks; everything else is one prose block.</summary>
+        public IReadOnlyList<MarkdownText.Block> Blocks => IsAgent ? MarkdownText.Blocks(Text) : [new(Text, false)];
+
         public bool IsTool => !IsUser && Author.EndsWith(" · tool", StringComparison.Ordinal);
         public int ToolCount { get; init; } = 1;
         public bool ToolExpanded { get; set; }
@@ -1195,10 +1251,18 @@ public sealed partial class DemoWindow : Window
         // Layout from the Agent Relay prototype: your messages are bubbles on the right, agent replies are plain text under
         // the agent's name, and Relay's own notes are small muted lines; a handoff note is a centred pill.
         public bool IsNote => !IsUser && Author.StartsWith("Relay", StringComparison.Ordinal);
-        public bool IsTurnStats => IsNote && (Text.Contains(" reported model ", StringComparison.Ordinal) || Text.Contains(" usage: ", StringComparison.Ordinal));
+        // Only the per-turn "<agent> usage: …" and "reported model" lines; other notes that mention usage (both agents low) always show.
+        public bool IsTurnStats => IsNote && (Text.Contains(" reported model ", StringComparison.Ordinal) ||
+            Text.StartsWith("Codex usage: ", StringComparison.Ordinal) || Text.StartsWith("Claude usage: ", StringComparison.Ordinal));
         public bool IsHandoff => IsNote && Text.Contains(" → ", StringComparison.Ordinal);
         public bool IsAgent => !IsUser && !IsNote && !IsDetail;
         public string AgentName => Author.Split(" · ", 2)[0];
+        /// <summary>The header name: the model that wrote the reply ("Claude Sonnet 5.5"), else just the agent.</summary>
+        public string HeaderName => Model ?? AgentName;
+        // The palette's agent colors; any other author keeps the neutral heading.
+        public IBrush HeaderBrush => AgentName switch { "Claude" => ClaudeInk, "Codex" => CodexInk, _ => NeutralHeading };
+        private static readonly IBrush NeutralHeading = new SolidColorBrush(Color.Parse("#D2CEC6"));
+        public string? Model { get; init; }
         public string AgentDetail => !IsCommentary && Author.Split(" · ", 2) is [_, var detail] ? detail : AgentName switch
         {
             "Codex" => "OpenAI",
@@ -1213,9 +1277,9 @@ public sealed partial class DemoWindow : Window
         public double TextLine => IsNote || IsDetail ? 18 : 21;
         public IBrush TextBrush => IsNote || IsDetail ? NoteBrush : IsUser ? UserBrush : AgentBrush;
 
-        private static readonly IBrush NoteBrush = new SolidColorBrush(Color.Parse("#A4ACB5"));
-        private static readonly IBrush AgentBrush = new SolidColorBrush(Color.Parse("#DADDE1"));
-        private static readonly IBrush UserBrush = new SolidColorBrush(Color.Parse("#E7EAEE"));
+        private static readonly IBrush NoteBrush = new SolidColorBrush(Color.Parse("#B0ACA4"));
+        private static readonly IBrush AgentBrush = new SolidColorBrush(Color.Parse("#E0DCD5"));
+        private static readonly IBrush UserBrush = new SolidColorBrush(Color.Parse("#F0EDE7"));
         private static readonly FontFamily ToolFont = new("Consolas");
         private static readonly FontFamily MessageFont = new("Segoe UI");
     }

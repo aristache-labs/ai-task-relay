@@ -40,7 +40,7 @@ public sealed class GitWorktree(string path, string? privateGitDirectory = null)
 
     public WorktreeSnapshot Snapshot()
     {
-        var status = Run("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames");
+        var status = Run(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", ".", .. ToolCaches]);
         var changes = status.Split('\0', StringSplitOptions.RemoveEmptyEntries);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         Add(Run("rev-parse", "HEAD"));
@@ -148,13 +148,17 @@ public sealed class GitWorktree(string path, string? privateGitDirectory = null)
     /// A tree object of the whole working tree as it is now, untracked files included and ignored ones not, written through a
     /// throwaway index so the real index is never touched.
     /// </summary>
+    // shortcut: a fixed list of tool caches that projects without a .gitignore entry would otherwise show as turn changes; extend when another shows up.
+    private static readonly string[] ToolCaches =
+        [":(exclude,glob)**/__pycache__/**", ":(exclude,glob)**/.pytest_cache/**", ":(exclude,glob)**/.mypy_cache/**", ":(exclude,glob)**/.ruff_cache/**"];
+
     public string SnapshotTree()
     {
         var index = System.IO.Path.GetTempFileName();
         try
         {
             File.Delete(index);
-            RunWithIndex(index, "add", "-A");
+            RunWithIndex(index, ["add", "-A", "--", ".", .. ToolCaches]);
             return RunWithIndex(index, "write-tree").Trim();
         }
         finally { File.Delete(index); }

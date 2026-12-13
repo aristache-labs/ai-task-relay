@@ -374,9 +374,9 @@ public sealed record ToolLine(string Number, string Text, char Change, bool IsHe
 
     private static readonly IBrush AddedBack = new SolidColorBrush(Color.Parse("#1B3328"));
     private static readonly IBrush RemovedBack = new SolidColorBrush(Color.Parse("#3B1F23"));
-    private static readonly IBrush AddedInk = new SolidColorBrush(Color.Parse("#BDEFD6"));
+    private static readonly IBrush AddedInk = new SolidColorBrush(Color.Parse("#D6DFCF"));
     private static readonly IBrush RemovedInk = new SolidColorBrush(Color.Parse("#F5C4C4"));
-    private static readonly IBrush PlainInk = new SolidColorBrush(Color.Parse("#C9CED4"));
-    private static readonly IBrush HeaderInk = new SolidColorBrush(Color.Parse("#E3E7EB"));
-    private static readonly IBrush CommandInk = new SolidColorBrush(Color.Parse("#9DB8F0"));
+    private static readonly IBrush PlainInk = new SolidColorBrush(Color.Parse("#D2CEC6"));
+    private static readonly IBrush HeaderInk = new SolidColorBrush(Color.Parse("#ECE9E3"));
+    private static readonly IBrush CommandInk = new SolidColorBrush(Color.Parse("#8FA3D6"));
 }

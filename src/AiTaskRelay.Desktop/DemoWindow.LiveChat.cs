@@ -33,8 +33,6 @@ public sealed partial class DemoWindow
         ModeBadge.Text = "Live";
         var plain = worktree.PrivateGitDirectory is not null;
         SidebarNote.Text = plain ? "Folder edited in place · live agents" : "Linked worktree · live agents";
-        // A linked worktree's folder is named by time; the project is the repository it came from.
-        ProjectName.Text = Path.GetFileName((history?.Repository ?? worktree.Path).TrimEnd(Path.DirectorySeparatorChar));
         TaskTitle.Text = RailTaskTitle.Text = "Live chat";
         FilesLabel.Text = plain ? "CHANGED FILES" : "WORKTREE FILES";
         Composer.Watermark = "Message…";
@@ -72,11 +70,14 @@ public sealed partial class DemoWindow
     private async Task InitializeChat()
     {
         _ = OpenSetupIfNeeded();
-        HistoryStatus.Text = _chatHistory is null ? "●  In memory · nothing saved" : "●  Saved on this device · encrypted";
+        HistoryStatus.Text = _chatHistory is null or { IsUnsaved: true } ? "●  No-save · in memory, nothing saved" : "●  Saved on this device · encrypted";
         var (backend, worktree, first, history) = (_chatBackend!, _chatWorktree!, _chatFirst, _chatHistory);
+        // A linked worktree's folder is named by time; the project is the repository it came from.
+        ProjectName.Text = Path.GetFileName((history?.Repository ?? worktree.Path).TrimEnd(Path.DirectorySeparatorChar));
         LinkActions.BaseFolder = worktree.Path;
+        RenderTerminal();
         WorkspaceLabel.Text = worktree.PrivateGitDirectory is null ? "linked worktree" : "folder · edited in place";
-        var session = await Task.Run(() => new LiveChatSession(backend, worktree, first, history?.Store));
+        var session = await Task.Run(() => new LiveChatSession(backend, worktree, first, history is { IsUnsaved: true } ? null : history?.Store));
         _session = session;
         foreach (var kind in new[] { AgentKind.Codex, AgentKind.Claude })
         {
@@ -91,6 +92,8 @@ public sealed partial class DemoWindow
         if (history is not null && ChatSettings.Load(ChatSettings.DefaultPath) is { } settings)
             RestoreSettings(settings, session);
         session.AutoSwitch = AutoSwitchOnQuota.IsChecked == true;
+        if (history is not null)
+            session.StatSink = stat => RouteStats.Append(RouteStats.DefaultPath, stat);
         ApplyReserves(session);
         await Refresh();
         SyncMessages();
@@ -169,13 +172,15 @@ public sealed partial class DemoWindow
             SaveLastAgent(kind);
         _pickerFor = kind;
         ChatAgentLabel.Text = kind.ToString();
+        PaintAgent(kind);
         ChatModelSelector.Heading = $"MODEL FOR {kind.ToString().ToUpperInvariant()}";
         ChatEffortSelector.Heading = $"EFFORT FOR {kind.ToString().ToUpperInvariant()}";
         ChatModeSelector.Heading = $"{kind.ToString().ToUpperInvariant()} PERMISSIONS";
-        ChatModelSelector.ItemsSource = models;
-        ChatModelSelector.SelectedItem = model;
+        ChatModelSelector.ItemsSource = models.Cast<object>().Prepend(AutoChoice).ToList();
+        ChatModelSelector.SelectedItem = chat.Auto ? AutoChoice : model;
         ChatEffortSelector.ItemsSource = model?.Efforts;
         ChatEffortSelector.SelectedItem = selection?.Effort;
+        ChatEffortPicker.IsVisible = !chat.Auto;
         var modes = PermissionModes.For(kind).Select(mode => new ModeChoice(kind, mode)).ToList();
         ChatModeSelector.ItemsSource = modes;
         ChatModeSelector.SelectedItem = modes.First(choice => choice.Mode == chat.Mode(kind));
@@ -253,6 +258,7 @@ public sealed partial class DemoWindow
     private void ApplyMode(LiveChatSession chat, ModeChoice choice, object? sender)
     {
         chat.SetMode(choice.Agent, choice.Mode);
+        SaveSettings();
         Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowCurrentMode(chat, choice.Agent));
         ChatModeWarning.IsVisible = PermissionModes.Unrestricted(chat.Mode(chat.Snapshot.Active));
     }
@@ -277,8 +283,19 @@ public sealed partial class DemoWindow
 
     private void ChatPickerChanged(object? sender, SelectionChangedEventArgs args)
     {
-        if (_updatingChatPicker || Chat is not { } chat || _pickerFor is not { } kind || ChatModelSelector.SelectedItem is not ModelOption model)
+        if (_updatingChatPicker || Chat is not { } chat || _pickerFor is not { } kind)
             return;
+        if (ChatModelSelector.SelectedItem is AutoChoice)
+        {
+            chat.Auto = true;
+            ChatEffortPicker.IsVisible = false;
+            SaveSettings();
+            return;
+        }
+        if (ChatModelSelector.SelectedItem is not ModelOption model)
+            return;
+        chat.Auto = false;
+        ChatEffortPicker.IsVisible = true;
         var effort = ChatEffortSelector.SelectedItem as string;
         if (sender == ChatModelSelector)
         {
@@ -290,7 +307,10 @@ public sealed partial class DemoWindow
         }
 
         if (effort is not null)
+        {
             chat.Select(kind, new RequestedSettings(model.Id, effort));
+            SaveSettings(); // now, not only on close, so a crash or kill keeps the pick
+        }
     }
 
     private void SendChat(LiveChatSession chat, string text) => RunAction(async () =>
@@ -314,6 +334,8 @@ public sealed partial class DemoWindow
         SetComposerAction(snapshot.Busy, enabled && !PreviewCard.IsVisible, enabled);
         SwitchButton.IsEnabled = enabled && !snapshot.Busy && !_writerHeld && !PreviewCard.IsVisible;
         ContinueAfterQuota.IsEnabled = SwitchButton.IsEnabled;
+        ReviewItem.IsEnabled = SwitchButton.IsEnabled && chat.Record.Agent is not null;
+        ShowEscalation(chat);
         UpdateChatNotice(snapshot);
         ShowUsage(chat);
         ConfirmButton.IsEnabled = enabled && _preview is not null;
@@ -321,6 +343,10 @@ public sealed partial class DemoWindow
         DemoSelectionPanel.IsEnabled = enabled;
         ReviewDemoSelectionButton.IsEnabled = enabled && _demoPreviewReceiver is not null && _preview is null;
         ChatPicker.IsEnabled = enabled && !snapshot.Busy;
+        // Switching chats waits for the running turn: the other chats and projects grey out until it ends.
+        var canLeave = !snapshot.Busy && !_writerHeld;
+        foreach (var other in new Control[] { PastChatsAbove, PastChats, OtherProjectsSection, NewChatButton })
+            (other.IsEnabled, other.Opacity) = (canLeave, canLeave ? 1 : 0.4);
         ApproveButton.IsEnabled = DenyButton.IsEnabled = !_closing && snapshot.Approval is not null;
         RecheckButton.IsEnabled = false;
         NoSaveButton.IsVisible = NewSavedButton.IsVisible = false;
@@ -329,11 +355,12 @@ public sealed partial class DemoWindow
     }
 
     /// <summary>Deletes the saved conversation and its recovery copies, then starts an empty chat in the same worktree.</summary>
-    private async Task DeleteChat(LiveChatSession chat)
+    /// <remarks><paramref name="withWorktree"/> only from the sidebar's Delete, whose confirmation says the worktree goes too.</remarks>
+    private async Task DeleteChat(LiveChatSession chat, bool withWorktree)
     {
         if (_chatHistory is not { } history || _chatWorktree is not { } worktree)
             return;
-        if (worktree.PrivateGitDirectory is null && _chatsRoot is { } chatsRoot)
+        if (withWorktree && worktree.PrivateGitDirectory is null && _chatsRoot is { } chatsRoot)
         {
             // A repository chat owns its linked worktree: move to a fresh one, then remove the old one with the chat.
             if (chat.Snapshot.Busy || _writerHeld)
@@ -397,7 +424,8 @@ public sealed partial class DemoWindow
     }
 
     // The handoff preview's model and effort selectors serve both Demo and Live chat.
-    private RequestedSettings? PreviewSelection(AgentKind kind) => Chat is { } chat ? chat.Selection(kind) : Demo.Selection(kind);
+    // On Auto the receiver runs the routed pair, so the preview shows that one rather than the composer's.
+    private RequestedSettings? PreviewSelection(AgentKind kind) => Chat is { } chat ? chat.Planned(kind) ?? chat.Selection(kind) : Demo.Selection(kind);
 
     private IReadOnlyList<ModelOption> PreviewModels(AgentKind kind) =>
         Chat is { } chat ? chat.Offered(kind) : DemoModelOptions.For(kind);
@@ -411,6 +439,13 @@ public sealed partial class DemoWindow
         }
 
         chat.Select(kind, settings);
+        if (chat.Auto)
+        {
+            // Picking a pair in the preview is a manual choice, as in the composer: Auto turns off.
+            chat.Auto = false;
+            _ = FillChatPicker();
+            SaveSettings();
+        }
         // The reviewed preview named the old pair; it is withdrawn so only a fresh review can be confirmed.
         if (_preview is { } old)
             chat.Cancel(old.Id);
@@ -418,7 +453,8 @@ public sealed partial class DemoWindow
 
     private void ShowChatSettings(LiveChatSession chat)
     {
-        var history = _chatHistory is null ? "History: kept in memory only" : "History: saved on this device, encrypted";
+        FillTiers(chat);
+        var history = _chatHistory is null or { IsUnsaved: true } ? "History: kept in memory only (No-save)" : "History: saved on this device, encrypted";
         SettingsGeneral.Text = chat.PlainFolder
             ? $"Mode: Live · plain folder, edited in place\nFolder: {chat.WorktreePath}\nChanges are tracked in Relay's own history (outside the folder); nothing is added to it.\n{history}"
             : $"Mode: Live · linked worktree\nWorktree: {chat.WorktreePath}\n{history}";
@@ -480,8 +516,13 @@ public sealed partial class DemoWindow
         if (_chatHistory is not { } current || _chatsRoot is not { } root)
             return;
         var all = await Task.Run(() => ChatHistory.List(root, current.Repository));
-        RailTaskTitle.Text = all.FirstOrDefault(entry => entry.ChatId == current.ChatId)?.Title ?? "New chat";
-        PastChats.ItemsSource = all.Where(entry => entry.ChatId != current.ChatId).ToList();
+        RailTaskTitle.Text = all.FirstOrDefault(entry => entry.ChatId == current.ChatId)?.Title ?? (current.IsUnsaved ? "Unsaved chat (No-save)" : "New chat");
+        // The open chat's row sits where the tree puts it, so a fork shows nested under the chat it came from.
+        var nested = ChatEntry.Nest(all.Any(entry => entry.ChatId == current.ChatId) ? all : [new(current.ChatId, "", DateTime.UtcNow), .. all]);
+        var at = nested.FindIndex(entry => entry.ChatId == current.ChatId);
+        PastChatsAbove.ItemsSource = nested[..at];
+        PastChats.ItemsSource = nested[(at + 1)..];
+        RailTask.Margin = new Avalonia.Thickness(nested[at].Depth * 14, 0, 0, 0);
         var others = (await Task.Run(() => ChatHistory.Projects(root)))
             .Where(path => !string.Equals(path, current.Repository, StringComparison.OrdinalIgnoreCase))
             .Select(path => new ProjectEntry(path, Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar)))).ToList();
@@ -526,12 +567,56 @@ public sealed partial class DemoWindow
         var menu = new ContextMenu();
         var here = new MenuItem { Header = $"New chat in {Path.GetFileName(current.Repository.TrimEnd(Path.DirectorySeparatorChar))}" };
         here.Click += (_, _) => RunAction(() => StartChatIn(current.Repository));
+        var unsaved = new MenuItem { Header = "New unsaved chat (No-save)" };
+        ToolTip.SetTip(unsaved, "Kept in memory only: not listed, not reopened, gone when you close it or open another chat. Worktree files are kept.");
+        unsaved.Click += (_, _) => RunAction(() => StartChatIn(current.Repository, unsaved: true));
         menu.Items.Add(PickProject("New project…", "Choose or create the folder to work in"));
         menu.Items.Add(PickProject("Import project…", "Choose an existing project or repository"));
         menu.Items.Add(new Separator());
         menu.Items.Add(here);
+        menu.Items.Add(unsaved);
         menu.Open(button);
     }
+
+    private void CopyMessage(object? sender, RoutedEventArgs args) => RunAction(async () =>
+    {
+        if ((sender as Control)?.DataContext is ChatLine line && Clipboard is { } clipboard)
+            await clipboard.SetTextAsync(ResponseText(_lines, line));
+    });
+
+    /// <summary>The whole reply <paramref name="line"/> ends: the agent's text since your message, a Relay note or another agent's reply, which Verbose shows as several lines.</summary>
+    internal static string ResponseText(List<ChatLine> lines, ChatLine line)
+    {
+        var end = lines.FindLastIndex(candidate => ReferenceEquals(candidate, line));
+        if (end < 0)
+            return line.Text;
+        var start = end;
+        // One section: the same agent's run of lines, ended by your message, a Relay note (a handoff) or another agent.
+        while (start > 0 && lines[start - 1] is { IsUser: false, IsNote: false } previous && previous.AgentName == line.AgentName)
+            start--;
+        return string.Join("\n\n", lines.Skip(start).Take(end - start + 1).Where(part => part.IsAgent && part.HasText).Select(part => part.Text));
+    }
+
+    /// <summary>
+    /// A saved chat nested under this one in the sidebar, holding its messages up to and including <paramref name="sender"/>'s
+    /// and a "Forked from" note; it continues with the same agent.
+    /// </summary>
+    /// <remarks>The agent gets a new provider session; its first turn carries the copied conversation (<see cref="Handoff.WithConversation"/>).</remarks>
+    private void ForkFromMessage(object? sender, RoutedEventArgs args) => RunAction(async () =>
+    {
+        if ((sender as Control)?.DataContext is not ChatLine { Index: >= 0 } line || Chat?.Record is not { } record || _chatHistory is not { } current)
+            return;
+        var title = RailTaskTitle.Text ?? "this chat";
+        var fork = record with
+        {
+            Messages = [.. record.Messages.Take(line.Index + 1), new TaskMessage("Relay", $"Forked from [{title.Replace('[', '(').Replace(']', ')')}]({LinkActions.ChatScheme}{current.ChatId})").Stamped()],
+            ProviderSessions = ProviderSessionsEmpty, RunId = null, Outcome = null, Stage = TaskStage.ReadyForHandoff,
+        };
+        await StartChatIn(current.Repository, current.ChatId, fork);
+    });
+
+    private static readonly System.Collections.Immutable.ImmutableDictionary<AgentKind, string> ProviderSessionsEmpty =
+        System.Collections.Immutable.ImmutableDictionary<AgentKind, string>.Empty;
 
     private MenuItem PickProject(string header, string title)
     {
@@ -546,7 +631,7 @@ public sealed partial class DemoWindow
     }
 
     /// <summary>A new chat in <paramref name="project"/>: a fresh linked worktree for a Git repository, the folder itself otherwise.</summary>
-    private async Task StartChatIn(string project)
+    private async Task StartChatIn(string project, string? parentId = null, TaskRecord? copied = null, bool unsaved = false)
     {
         if (_chatsRoot is not { } root || _chatWorktree is not { } open || !CanLeaveChat())
             return;
@@ -564,14 +649,24 @@ public sealed partial class DemoWindow
             await Add("Relay", $"Could not open {project}: {error.Message}");
             return;
         }
-        await OpenChat(ChatHistory.Start(root, project, next), next);
+        var history = unsaved ? ChatHistory.Unsaved(root, project) : ChatHistory.Start(root, project, next, parentId: parentId);
+        if (copied is not null)
+            await Task.Run(() => history.Store.Save(copied));
+        await OpenChat(history, next);
     }
 
-    private void OpenPastChat(object? sender, RoutedEventArgs args) => RunAction(async () =>
+    private void OpenPastChat(object? sender, RoutedEventArgs args)
     {
-        if ((sender as Control)?.DataContext is not ChatEntry entry || _chatHistory is not { } current || _chatsRoot is not { } root || !CanLeaveChat())
+        if ((sender as Control)?.DataContext is ChatEntry entry)
+            OpenChatById(entry.ChatId);
+    }
+
+    /// <summary>Opens a saved chat of this project; also what a "Forked from" link does.</summary>
+    private void OpenChatById(string chatId) => RunAction(async () =>
+    {
+        if (_chatHistory is not { } current || chatId == current.ChatId || _chatsRoot is not { } root || !CanLeaveChat())
             return;
-        if (await Task.Run(() => ChatHistory.Open(root, current.Repository, chatId: entry.ChatId)) is not var (history, worktree))
+        if (await Task.Run(() => ChatHistory.Open(root, current.Repository, chatId: chatId)) is not var (history, worktree))
         {
             await Add("Relay", "That chat's worktree is gone, so it cannot be reopened.");
             return;
@@ -581,8 +676,9 @@ public sealed partial class DemoWindow
 
     private void AskDeletePastChat(object? sender, RoutedEventArgs args)
     {
-        if ((sender as Control)?.DataContext is not ChatEntry entry || (sender as MenuItem)?.Parent is not ContextMenu { PlacementTarget: Control row })
+        if ((sender as Control)?.DataContext is not ChatEntry entry)
             return;
+        var row = RowOf(entry, PastChatsAbove, PastChats);
         ConfirmDelete(row, entry.Title, Linked, async () =>
         {
             var openPath = _chatWorktree?.Path;
@@ -606,18 +702,37 @@ public sealed partial class DemoWindow
     {
         if (_chatHistory is null || Chat is not { } chat)
             return;
-        ConfirmDelete(RailTask, RailTaskTitle.Text ?? "this chat", Linked, () => DeleteChat(chat));
+        ConfirmDelete(RailTask, RailTaskTitle.Text ?? "this chat", Linked, () => DeleteChat(chat, withWorktree: true));
     }
 
     private bool Linked => _chatWorktree?.PrivateGitDirectory is null;
 
     private static string? Run(Action action) { action(); return null; }
 
-    private void ConfirmDelete(Control anchor, string title, bool linked, Func<Task> delete)
+    private void AskDeleteProject(object? sender, RoutedEventArgs args)
+    {
+        if ((sender as Control)?.DataContext is not ProjectEntry project)
+            return;
+        var row = RowOf(project, OtherProjects);
+        ConfirmDelete(row, project.Name, linked: true, async () =>
+        {
+            if (_chatsRoot is not { } root)
+                return;
+            foreach (var note in await Task.Run(() => ChatHistory.DeleteProject(root, project.Path)))
+                await Add("Relay", note);
+            await RefreshPastChats();
+        }, $"Delete every chat of \"{project.Name}\"? Their worktrees and relay branches are removed too, with any changes in them. The project folder is kept.", "Delete chats");
+    }
+
+    // A ContextMenu opened by right-click leaves PlacementTarget null, so the confirmation anchors on the item's row in its list.
+    private Control RowOf(object item, params ItemsControl[] lists) =>
+        lists.Select(list => list.ContainerFromItem(item)).OfType<Control>().FirstOrDefault() ?? ProjectSidebar;
+
+    private void ConfirmDelete(Control anchor, string title, bool linked, Func<Task> delete, string? text = null, string action = "Delete chat")
     {
         var flyout = new Flyout { Placement = PlacementMode.Right };
         var cancel = new Button { Content = "Cancel" };
-        var confirm = new Button { Content = "Delete chat", Classes = { "danger" } };
+        var confirm = new Button { Content = action, Classes = { "danger" } };
         cancel.Click += (_, _) => flyout.Hide();
         confirm.Click += (_, _) =>
         {
@@ -629,20 +744,15 @@ public sealed partial class DemoWindow
             Spacing = 8, MaxWidth = 300,
             Children =
             {
-                new TextBlock { Text = linked ? $"Delete \"{title}\"? Its worktree and relay branch are removed too, with any changes in them." : $"Delete \"{title}\" and its recovery copy? The folder's files are kept.", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                new TextBlock { Text = text ?? (linked ? $"Delete \"{title}\"? Its worktree and relay branch are removed too, with any changes in them." : $"Delete \"{title}\" and its recovery copy? The folder's files are kept."), TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                 new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Children = { cancel, confirm } },
             },
         };
         flyout.ShowAt(anchor);
     }
 
-    private bool CanLeaveChat()
-    {
-        if (Chat is not { } chat || !chat.Snapshot.Busy && !_writerHeld)
-            return true;
-        _ = Add("Relay", "Stop the running turn before switching chats.");
-        return false;
-    }
+    // While a turn runs the other chats are greyed out (SetChatControls), so a refusal here needs no note.
+    private bool CanLeaveChat() => Chat is not { } chat || !chat.Snapshot.Busy && !_writerHeld;
 
     /// <summary>Closes the open chat and opens <paramref name="history"/> in its worktree, as at launch.</summary>
     private async Task OpenChat(ChatHistory history, GitWorktree worktree)
@@ -658,6 +768,7 @@ public sealed partial class DemoWindow
     private void RestoreSettings(ChatSettings settings, LiveChatSession chat)
     {
         settings.Apply(chat);
+        RestoreShell(settings.Shell);
         if (settings.View >= 0 && settings.View < TranscriptViews.Length)
             ViewSelector.SelectedIndex = settings.View;
         ShowTurnStats.IsChecked = settings.ShowTurnStats;
@@ -666,6 +777,11 @@ public sealed partial class DemoWindow
         ShowReserves(settings);
         foreach (var (box, on) in ShareBoxes.Zip(settings.Share ?? []))
             box.IsChecked = on;
+        RestoreCollaborate(settings, chat);
+        foreach (var (key, pick) in settings.Tiers ?? [])
+            if (key.Split(':') is [var agent, var tier] && Enum.TryParse<AgentKind>(agent, out var kind) && Enum.TryParse<RouteTier>(tier, out var level))
+                chat.SetTier(kind, level, ParsePair(pick));
+        chat.Auto = settings.Auto;
     }
 
     /// <summary>Written when the window closes, for the app's own launch only.</summary>
@@ -677,7 +793,11 @@ public sealed partial class DemoWindow
             new() { [AgentKind.Codex] = ChatSettings.Capture(chat, AgentKind.Codex), [AgentKind.Claude] = ChatSettings.Capture(chat, AgentKind.Claude) },
             AutoSwitchOnQuota.IsChecked == true, 5, 3,
             Math.Max(0, UsageViewSetting.SelectedIndex),
-            new() { [AgentKind.Codex] = chat.Reserve(AgentKind.Codex), [AgentKind.Claude] = chat.Reserve(AgentKind.Claude) })
+            new() { [AgentKind.Codex] = chat.Reserve(AgentKind.Codex), [AgentKind.Claude] = chat.Reserve(AgentKind.Claude) },
+            _shell?.Path, CollaborateToggle.IsChecked == true, _projectChecks, chat.Auto,
+            (from kind in new[] { AgentKind.Codex, AgentKind.Claude } from tier in Enum.GetValues<RouteTier>()
+             let saved = chat.TierSetting(kind, tier) where saved is not null
+             select (Key: $"{kind}:{tier}", Pick: $"{saved.Model} / {saved.Effort}")).ToDictionary(row => row.Key, row => row.Pick))
             .Save(ChatSettings.DefaultPath);
     }
 

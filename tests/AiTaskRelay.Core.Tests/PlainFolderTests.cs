@@ -27,7 +27,7 @@ public sealed class PlainFolderTests : IDisposable
         Assert.Equal(new[] { " M notes.txt", "?? new.txt" }, tracked.Snapshot().Changes.Order());
     }
 
-    private sealed class PlainKey : IKeyProtector
+    internal sealed class PlainKey : IKeyProtector
     {
         public byte[] Protect(byte[] key) => [.. key];
         public byte[] Unprotect(byte[] protectedKey) => [.. protectedKey];

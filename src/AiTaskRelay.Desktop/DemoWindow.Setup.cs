@@ -16,7 +16,7 @@ public sealed partial class DemoWindow
     private CancellationTokenSource? _sandboxSetup;
 
     /// <summary>The Live chat backend, or a probe-only one in Demo; status reads never start a turn.</summary>
-    private RealLiveChatBackend SetupBackend => _chatBackend as RealLiveChatBackend ?? (_setupBackend ??= new RealLiveChatBackend());
+    private RealLiveChatBackend SetupBackend => _chatBackend as RealLiveChatBackend ?? (_setupBackend ??= new RealLiveChatBackend(ChatSettings.ExecutablesPath));
 
     /// <summary>Live chat opens Setup on its own when something blocks chat.</summary>
     private async Task OpenSetupIfNeeded()

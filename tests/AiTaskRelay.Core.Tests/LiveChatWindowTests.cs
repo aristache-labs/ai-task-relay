@@ -177,6 +177,59 @@ public sealed class LiveChatWindowTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task CollaborateAsksForChecksOnceThenRunsThemAfterAChangeAndReviewRunsReadOnly()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var backend = new FakeChatBackend();
+        var window = new DemoWindow(backend, fixture.Worktree);
+        window.Show();
+        try
+        {
+            var send = Get<Button>(window, "SendButton");
+            await Until(() => send.IsEnabled);
+            var toggle = Get<ToggleButton>(window, "CollaborateToggle");
+            var card = Get<Border>(window, "ChecksCard");
+            toggle.IsChecked = true;
+            Assert.True(card.IsVisible);
+
+            var editor = Get<TextBox>(window, "ChecksEditor");
+            editor.Text = "npm test && npm run lint";
+            Click(Get<Button>(window, "ApproveChecksButton"));
+            Assert.True(card.IsVisible);
+            Assert.Contains("without pipes", Get<TextBlock>(window, "ChecksError").Text);
+
+            var check = $"\"{Path.Combine(Environment.SystemDirectory, "whoami.exe")}\"";
+            editor.Text = check;
+            Click(Get<Button>(window, "ApproveChecksButton"));
+            Assert.False(card.IsVisible);
+            Assert.True(toggle.IsChecked);
+
+            Get<TextBox>(window, "Composer").Text = "Add a file";
+            Click(send);
+            await Until(() => backend.Agents.Count == 1 && backend.Agents[0].Run is not null);
+            File.WriteAllText(Path.Combine(fixture.Worktree.Path, "collaborate.txt"), "changed");
+            backend.Agents[0].Finish();
+            await Until(() => Lines(window).Any(line => line.Contains("✓ Check") && line.Contains("whoami.exe")));
+            Assert.Single(backend.Agents);
+
+            var review = Get<MenuItem>(window, "ReviewItem");
+            await Until(() => review.IsEnabled);
+            review.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(() => backend.Agents.Count == 2 && backend.Agents[1].Run is not null);
+            Assert.Equal(PermissionMode.Plan, backend.Agents[1].Settings.Mode);
+            backend.Agents[1].Finish();
+            await Until(() => send.IsEnabled || review.IsEnabled);
+        }
+        finally
+        {
+            await Close(window);
+            backend.Cleanup();
+        }
+    }
+
     private static string[] Lines(Window window) =>
         Get<ListBox>(window, "ChatList").Items.Cast<DemoWindow.ChatLine>().Select(line => $"{line.Author}: {line.Text}").ToArray();
 
@@ -204,7 +257,7 @@ public sealed class LiveChatWindowTests
             var efforts = Get<ComboBox>(window, "ChatEffortSelector");
             await Until(() => send.IsEnabled && models.SelectedItem is not null);
             Assert.Equal("Codex", Get<TextBlock>(window, "ChatAgentLabel").Text);
-            Assert.Equal(["gpt-6.1-sol", "gpt-6.1-terra"], ((IEnumerable<ModelOption>)models.ItemsSource!).Select(model => model.Id));
+            Assert.Equal(["gpt-6.1-sol", "gpt-6.1-terra"], models.ItemsSource!.Cast<object>().OfType<ModelOption>().Select(model => model.Id));
             // The one-row fit depends on actual font measurements, so check it with Skia.
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RELAY_SCREENSHOT")))
             {
@@ -249,7 +302,7 @@ public sealed class LiveChatWindowTests
                     control.TranslatePoint(new Point(0, control.Bounds.Height / 2), window)!.Value.Y;
             }
 
-            models.SelectedItem = ((IEnumerable<ModelOption>)models.ItemsSource!).Single(model => model.Id == "gpt-6.1-terra");
+            models.SelectedItem = models.ItemsSource!.Cast<object>().OfType<ModelOption>().Single(model => model.Id == "gpt-6.1-terra");
             efforts.SelectedItem = "medium";
             Get<TextBox>(window, "Composer").Text = "Fix the About page table";
             Click(send);
@@ -379,7 +432,7 @@ public sealed class LiveChatWindowTests
             Click(Get<Button>(window, "CloseSettingsButton"));
 
             await Until(() => (models.SelectedItem as ModelOption)?.Id == "gpt-6.1-terra");
-            Assert.All((IEnumerable<ModelOption>)models.ItemsSource!, model => Assert.Equal(["low"], model.Efforts));
+            Assert.All(models.ItemsSource!.Cast<object>().OfType<ModelOption>(), model => Assert.Equal(["low"], model.Efforts));
         }
         finally
         {
@@ -472,5 +525,27 @@ public sealed class LiveChatWindowTests
             await Close(window);
             backend.Cleanup();
         }
+    }
+
+    [AvaloniaFact]
+    public async Task AutoInTheModelPickerHidesEffortAndPickingAModelTurnsItOff()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var window = new DemoWindow(new FakeChatBackend(), fixture.Worktree);
+        window.Show();
+        try
+        {
+            var models = Get<ComboBox>(window, "ChatModelSelector");
+            var effort = Get<Border>(window, "ChatEffortPicker");
+            await Until(() => models.SelectedItem is ModelOption);
+            Assert.True(effort.IsVisible);
+            models.SelectedItem = DemoWindow.AutoChoice;
+            Assert.False(effort.IsVisible);
+            models.SelectedItem = models.ItemsSource!.Cast<object>().OfType<ModelOption>().First();
+            Assert.True(effort.IsVisible);
+        }
+        finally { await Close(window); }
     }
 }

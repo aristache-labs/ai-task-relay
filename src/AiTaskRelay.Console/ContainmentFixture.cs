@@ -12,9 +12,18 @@ public static class ContainmentFixture
     public static string[] Arguments(string role, string directory) =>
         [typeof(ContainmentFixture).Assembly.Location, "containment-fixture", role, directory];
 
+    /// <summary>
+    /// How to start a fixture process: through dotnet.exe when the app runs on a shared runtime, else (a self-contained publish,
+    /// which has no dotnet.exe) through the running app's own exe, which answers the same "containment-fixture" arguments.
+    /// </summary>
+    public static (string Executable, string[] Arguments) Launcher(string role, string directory) => File.Exists(Dotnet)
+        ? (Dotnet, Arguments(role, directory))
+        : (Environment.ProcessPath!, ["containment-fixture", role, directory]);
+
     public static Process Start(string role, string directory, bool isolateStdio = false)
     {
-        var info = new ProcessStartInfo(Dotnet)
+        var (executable, arguments) = Launcher(role, directory);
+        var info = new ProcessStartInfo(executable)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -22,12 +31,12 @@ public static class ContainmentFixture
             RedirectStandardOutput = isolateStdio,
             RedirectStandardError = isolateStdio,
         };
-        foreach (var argument in Arguments(role, directory))
+        foreach (var argument in arguments)
             info.ArgumentList.Add(argument);
         return Process.Start(info) ?? throw new InvalidOperationException("Could not start fixture process.");
     }
 
-    internal static async Task<int> RunAsync(string role, string directory)
+    public static async Task<int> RunAsync(string role, string directory)
     {
         if (role == "owner")
         {
@@ -35,7 +44,8 @@ public static class ContainmentFixture
             var run = Guid.NewGuid();
             if (!lease.TryAcquire(run))
                 return 1;
-            lease.Launch(run, Dotnet, Arguments("parent", directory), directory);
+            var (executable, arguments) = Launcher("parent", directory);
+            lease.Launch(run, executable, arguments, directory);
             await Task.Delay(TimeSpan.FromSeconds(45));
             return 0;
         }

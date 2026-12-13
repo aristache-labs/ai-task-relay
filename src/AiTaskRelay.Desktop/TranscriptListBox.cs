@@ -96,7 +96,51 @@ public sealed class TranscriptItem : ListBoxItem
                 args.Handled = true;
         });
 
-    protected override void OnPointerPressed(PointerPressedEventArgs e) { }
+    private SelectableTextBlock? _selecting;
+    private int _anchor;
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) { }
+    // A press the message text did not take (the bubble's padding, the gap around it) starts a selection in that text,
+    // clamped to its nearest character, like a press on the text itself.
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || MessageText(e) is not { } block)
+            return;
+        _selecting = block;
+        _anchor = PositionAt(block, e);
+        block.SelectionStart = block.SelectionEnd = _anchor;
+        block.Focus(NavigationMethod.Pointer);
+        e.Pointer.Capture(this);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        if (_selecting is { } block)
+            (block.SelectionStart, block.SelectionEnd) = (_anchor, PositionAt(block, e));
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        if (_selecting is null)
+            return;
+        _selecting = null;
+        e.Pointer.Capture(null);
+    }
+
+    // The text block nearest the press (a reply can be several: prose and code blocks), by vertical distance.
+    private SelectableTextBlock? MessageText(PointerEventArgs e) =>
+        this.GetVisualDescendants().OfType<SelectableTextBlock>().Where(block => block.Classes.Contains("message") && block.IsEffectivelyVisible)
+            .MinBy(block =>
+            {
+                var y = e.GetPosition(block).Y;
+                return y < 0 ? -y : y > block.Bounds.Height ? y - block.Bounds.Height : 0;
+            });
+
+    private static int PositionAt(SelectableTextBlock block, PointerEventArgs e)
+    {
+        var point = e.GetPosition(block);
+        var inside = new Point(Math.Clamp(point.X - block.Padding.Left, 0, Math.Max(0, block.TextLayout.WidthIncludingTrailingWhitespace)),
+            Math.Clamp(point.Y - block.Padding.Top, 0, Math.Max(0, block.TextLayout.Height - 1)));
+        return block.TextLayout.HitTestPoint(inside).TextPosition;
+    }
 }

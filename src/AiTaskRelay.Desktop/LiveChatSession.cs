@@ -13,7 +13,7 @@ internal sealed record ChatSnapshot(int Version, AgentKind Active, bool Busy, st
 /// next turn starts only after Windows confirms that job empty. Follow-ups with the same agent resume its provider session; moving to the
 /// other agent always goes through a reviewed, confirmed handoff. Every edit or command the agent asks for waits for the operator.
 /// </summary>
-internal sealed class LiveChatSession : IRelaySession
+internal sealed partial class LiveChatSession : IRelaySession
 {
     private readonly object _gate = new();
     private readonly ILiveChatBackend _backend;
@@ -74,6 +74,7 @@ internal sealed class LiveChatSession : IRelaySession
         _store = store ?? new MemoryTaskStore();
         if (_store.Load() is { Agent: { } agent } saved)
         {
+            var cutOff = saved.Stage is TaskStage.Running or TaskStage.WaitingForApproval or TaskStage.Stopping;
             _relay = new TaskCoordinator(worktree, _lease, _store, saved);
             _active = agent;
             foreach (var (kind, session) in saved.ProviderSessions)
@@ -82,6 +83,15 @@ internal sealed class LiveChatSession : IRelaySession
                 _relay?.SetProviderSession(kind, session);
             }
             _status = $"Reopened the saved chat. The next message continues with {agent}.";
+            if (cutOff)
+            {
+                // The provider's own session still holds the unfinished turn and could carry it on; start the agent afresh instead.
+                _providerSessions.Remove(agent);
+                _relay.ForgetProviderSession(agent);
+                _relay.AppendMessage(new TaskMessage("Relay",
+                    $"{agent}'s last turn was cut off when Relay closed. Its changes so far are kept in the folder, and that turn will not continue unless you ask again."));
+                _status = $"Reopened after an interrupted turn. The next message starts {agent} afresh with the conversation as context.";
+            }
         }
     }
 
@@ -133,7 +143,10 @@ internal sealed class LiveChatSession : IRelaySession
         var branch = _worktree.Run("rev-parse", "--abbrev-ref", "HEAD").Trim();
         var start = Record.Messages.Where(message => !message.IsUser && message.Author.EndsWith(" · changes", StringComparison.Ordinal))
             .Select(message => ToolStep.Baseline(message.Text)).FirstOrDefault(tree => tree is not null);
-        return (branch, start, start is null ? "" : _worktree.DiffTrees(start, _worktree.SnapshotTree(), int.MaxValue / 2));
+        // Before this chat's first turn (a new chat, or one started over after Delete history), show every uncommitted change,
+        // as the Changes & checks file count does, instead of "No changes yet".
+        start ??= _worktree.Run("rev-parse", "HEAD^{tree}").Trim();
+        return (branch, start, _worktree.DiffTrees(start, _worktree.SnapshotTree(), int.MaxValue / 2));
     }
 
     /// <summary>Puts one file back as it was in <paramref name="tree"/> (deleted if it lacked it); refused while a turn is running.</summary>
@@ -151,7 +164,7 @@ internal sealed class LiveChatSession : IRelaySession
         lock (_gate)
         {
             if (_relay is null)
-                _empty = _empty with { Messages = _empty.Messages.Add(message) };
+                _empty = _empty with { Messages = _empty.Messages.Add(message.Stamped()) };
             else
                 _relay.AppendMessage(message);
             _version++;
@@ -165,7 +178,7 @@ internal sealed class LiveChatSession : IRelaySession
             lock (_gate)
             {
                 var reply = _streaming?.ToString() ?? "";
-                return new(_version, _active, _current is not null, reply, _approval?.Request, _status, _activity, _activitySince,
+                return new(_version, _active, _current is not null || _checking is not null, reply, _approval?.Request, _status, _activity, _activitySince,
                     reply.Length >= _publishedReplyLength ? reply[_publishedReplyLength..] : reply);
             }
         }
@@ -299,14 +312,16 @@ internal sealed class LiveChatSession : IRelaySession
         LiveChatAgent agent;
         lock (_gate)
         {
+            if (!_disposed && !_lease.IsHeld && _current is null && _checking is null)
+                _job = RoutePlan.Classify(text);
             if (!_disposed && !_lease.IsHeld && SwitchBeforeSend(text) is { } switched)
             {
                 if (switched)
                     _autoSwitched = true;
                 return switched;
             }
-            if (_disposed || _current is not null || _lease.IsHeld || !Preference(_active).Enabled ||
-                !_selections.TryGetValue(_active, out var settings) || !Valid(_active, settings) ||
+            if (_disposed || _current is not null || _checking is not null || _lease.IsHeld || !Preference(_active).Enabled ||
+                Pick(_active) is not { } settings ||
                 (_relay is not null && _relay.Task.Agent != _active))
                 return false;
             if (TryCreate(_active, settings) is not { } created)
@@ -319,7 +334,8 @@ internal sealed class LiveChatSession : IRelaySession
                 started = _relay.Start(agent.Adapter);
             }
             else
-                started = _relay.Continue(agent.Adapter, text);
+                // No provider session to resume (a fork, or a chat saved before sessions were kept): send the conversation along.
+                started = _relay.Continue(agent.Adapter, _providerSessions.ContainsKey(_active) ? text : Handoff.WithConversation(_relay.Task, text));
             if (!started)
             {
                 if (_relay.Task.Agent is null)
@@ -330,10 +346,12 @@ internal sealed class LiveChatSession : IRelaySession
 
             _relay.AppendMessage(new TaskMessage("You", text, true));
             _autoSwitched = false;
+            _round = 0;
             if (_switchNote is { } note)
                 _relay.AppendMessage(new TaskMessage("Relay", note));
             _switchNote = null;
-            return Begin(agent, $"{_active} is working · {settings.Model} / {settings.Effort}");
+            Started(_active, settings, text, "message");
+            return Begin(agent, $"{_active} is working · {Describe(settings)}");
         }
     }
 
@@ -400,6 +418,8 @@ internal sealed class LiveChatSession : IRelaySession
         if (_usage.TryGetValue(kind, out var before))
             foreach (var (weekly, cost) in UsagePolicy.Costs(before, windows))
             {
+                if (!weekly)
+                    _lastCost = cost;
                 var costs = _turnCosts.TryGetValue((kind, weekly), out var list) ? list : _turnCosts[(kind, weekly)] = [];
                 costs.Add(cost);
                 if (costs.Count > UsagePolicy.RecentTurns)
@@ -445,7 +465,7 @@ internal sealed class LiveChatSession : IRelaySession
     {
         lock (_gate)
         {
-            if (_relay?.Task.Agent is not { } from || _current is not null)
+            if (_relay?.Task.Agent is not { } from || _current is not null || _checking is not null)
                 return null;
             var receiver = Other(from);
             _relay.Share = Share;
@@ -464,7 +484,7 @@ internal sealed class LiveChatSession : IRelaySession
     {
         lock (_gate)
         {
-            if (_relay is null || _current is not null || !_selections.TryGetValue(preview.Receiver, out var settings) || !Valid(preview.Receiver, settings))
+            if (_relay is null || _current is not null || Pick(preview.Receiver) is not { } settings)
             {
                 _relay?.Cancel(preview.Id);
                 return false;
@@ -482,8 +502,9 @@ internal sealed class LiveChatSession : IRelaySession
             }
 
             _active = preview.Receiver;
-            _relay.AppendMessage(new TaskMessage("Relay", $"{from} → {preview.Receiver} · {label} · {settings.Model} / {settings.Effort}"));
-            return Begin(agent, $"{preview.Receiver} is working · {settings.Model} / {settings.Effort}");
+            _relay.AppendMessage(new TaskMessage("Relay", $"{from} → {preview.Receiver} · {label} · {Describe(settings)}"));
+            Started(preview.Receiver, settings, preview.Text, label.StartsWith("collaboration") ? label.Contains("review") ? "review" : "fix" : "switch");
+            return Begin(agent, $"{preview.Receiver} is working · {Describe(settings)}");
         }
     }
 
@@ -539,7 +560,7 @@ internal sealed class LiveChatSession : IRelaySession
         var part = reply.ToString(_publishedReplyLength, reply.Length - _publishedReplyLength).TrimStart('\r', '\n');
         if (!string.IsNullOrWhiteSpace(part))
         {
-            AddMessage(new TaskMessage($"{kind} · commentary", part));
+            AddMessage(new TaskMessage($"{kind} · commentary", part) { Model = ModelLabel(kind) });
             _publishedReplyLength = reply.Length;
         }
     }
@@ -561,7 +582,10 @@ internal sealed class LiveChatSession : IRelaySession
     {
         LiveChatAgent? agent;
         lock (_gate)
+        {
             agent = _current;
+            _checking?.Cancel();
+        }
         if (agent is null)
             return;
         Decide(false);
@@ -649,6 +673,7 @@ internal sealed class LiveChatSession : IRelaySession
         catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException) { }
 
         Decide(false);
+        var verify = false;
         var empty = await WaitEmpty(runId, _backend.SettleTimeout);
         if (!empty)
         {
@@ -677,10 +702,11 @@ internal sealed class LiveChatSession : IRelaySession
                 _relay!.AppendMessage(new TaskMessage($"{kind} · activity", summary));
             }
             if (text.Length > 0)
-                _relay!.AppendMessage(new TaskMessage(kind.ToString(), text) { HasOrderedParts = ordered });
+                _relay!.AppendMessage(new TaskMessage(kind.ToString(), text) { HasOrderedParts = ordered, Model = ModelLabel(kind) });
             // Like Claude Code's end-of-turn card: every file this turn changed, with its diff.
-            if (ChangesText() is { } changes)
-                _relay!.AppendMessage(new TaskMessage($"{kind} · changes", changes));
+            var changed = ChangesText();
+            if (changed is not null)
+                _relay!.AppendMessage(new TaskMessage($"{kind} · changes", changed));
             if (agent.ProviderSession() is { Length: > 0 } session)
             {
                 _providerSessions[kind] = session;
@@ -696,18 +722,24 @@ internal sealed class LiveChatSession : IRelaySession
                     RunOutcome.Interrupted => $"{kind} stopped. Send a follow-up or switch agent.",
                     _ => $"{kind} ended as {outcome}. Send a follow-up or switch agent.",
                 };
+            if (outcome == RunOutcome.Interrupted)
+                _relay.AppendMessage(new TaskMessage("Relay", $"{kind} stopped. Its changes so far are kept in the folder."));
             if (outcome == RunOutcome.ConfirmedQuota)
                 _relay.AppendMessage(new TaskMessage("Relay", $"{kind} reached its usage limit. Nothing was lost; switch agent to continue with {Other(kind)}."));
             if (agent.ReportedModel() is { } reported && LiveDiagnostics.Sanitize(reported) is { } shown)
                 _relay.AppendMessage(new TaskMessage("Relay", $"{kind} reported model {shown} for this turn."));
             if (agent.Limits?.Invoke() is { Count: > 0 } limits)
                 RecordUsage(kind, limits);
+            Ended(outcome);
             if (agent.Usage?.Invoke() is { } usage)
                 _relay.AppendMessage(new TaskMessage("Relay", $"{kind} usage: {usage}"));
             _current = null;
             _streaming = null;
+            verify = AfterTurn(kind, outcome == RunOutcome.Completed && empty, changed is not null);
             _version++;
         }
+        if (verify)
+            await VerifyAsync(kind);
     }
 
     private async Task<bool> WaitEmpty(Guid runId, TimeSpan limit)
@@ -786,7 +818,11 @@ internal sealed class LiveChatSession : IRelaySession
     public void Dispose()
     {
         lock (_gate)
+        {
             _disposed = true;
+            Flush("none");
+            _checking?.Cancel(); // the lease's kill-on-close job ends a running check when the lease is disposed below
+        }
         Decide(false);
         try
         {

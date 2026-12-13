@@ -1,0 +1,226 @@
+using AiTaskRelay.Core;
+using AiTaskRelay.Desktop;
+using Xunit;
+using static AiTaskRelay.Core.Tests.LiveChatSessionTests;
+
+namespace AiTaskRelay.Core.Tests;
+
+public sealed class CollaborationSessionTests
+{
+    private static int _files;
+
+    /// <summary>The agent edits a file in the worktree, then ends its turn.</summary>
+    private static void Change(LiveChatSession session, FakeChatAgent agent)
+    {
+        File.WriteAllText(Path.Combine(session.WorktreePath, $"change-{Interlocked.Increment(ref _files)}.txt"), "changed");
+        agent.Finish();
+    }
+
+    private static void Collaborate(LiveChatSession session, Func<string, CheckResult> result, List<string>? ran = null)
+    {
+        session.Collaborate = true;
+        session.Checks = ["dotnet test"];
+        session.RunCheck = (command, _) =>
+        {
+            lock (ran ?? [])
+                ran?.Add(command);
+            return Task.FromResult(result(command));
+        };
+    }
+
+    private static CheckResult Passed => new(CheckStatus.Passed, "passed", "ok", TimeSpan.FromSeconds(2));
+    private static CheckResult Failed => new(CheckStatus.Failed, "failed, exit 1", "error CS1002: boom-tail", TimeSpan.FromSeconds(3));
+
+    [Fact]
+    public async Task WithCollaborateOffNoChecksRun()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            var ran = new List<string>();
+            Collaborate(session, _ => Passed, ran);
+            session.Collaborate = false;
+            Assert.True(session.Send("add a page"));
+            Change(session, backend.Agents[0]);
+            await Until(() => !session.Snapshot.Busy);
+            Assert.Empty(ran);
+            Assert.Empty(session.Record.Checks);
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
+    public async Task PassingChecksEndTheMessageWithoutASecondAgent()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            Collaborate(session, _ => Passed);
+            Assert.True(session.Send("add a page"));
+            Change(session, backend.Agents[0]);
+            await Until(() => !session.Snapshot.Busy && session.Record.Checks.Length > 0);
+            Assert.Single(backend.Agents);
+            Assert.Equal(new TaskCheck("dotnet test", CheckStatus.Passed), session.Record.Checks.Single());
+            Assert.Contains(session.Record.Messages, message => message.Text.StartsWith("✓ Check dotnet test"));
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
+    public async Task ATurnThatChangesNothingRunsNoChecks()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            var ran = new List<string>();
+            Collaborate(session, _ => Passed, ran);
+            Assert.True(session.Send("explain the code"));
+            backend.Agents[0].Finish();
+            await Until(() => !session.Snapshot.Busy);
+            Assert.Empty(ran);
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
+    public async Task FailingChecksHandTheOtherAgentAFixJobThenReRun()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            var calls = 0;
+            Collaborate(session, _ => Interlocked.Increment(ref calls) == 1 ? Failed : Passed);
+            Assert.True(session.Send("add a page"));
+            Change(session, backend.Agents[0]);
+            await Until(() => backend.Agents.Count == 2 && backend.Agents[1].Run is not null);
+
+            var fixer = backend.Agents[1];
+            Assert.Equal(AgentKind.Claude, fixer.Kind);
+            Assert.Contains("boom-tail", fixer.Run!.Input);
+            Assert.Contains("Do not redo the task", fixer.Run.Input);
+            Assert.DoesNotContain("Codex reply to", fixer.Run.Input);
+            Assert.Contains(session.Record.Messages, message => message.Text.Contains("collaboration · fix round 1"));
+
+            Change(session, fixer);
+            await Until(() => !session.Snapshot.Busy && session.Record.Checks.Length == 2);
+            Assert.Equal(2, backend.Agents.Count);
+            Assert.Equal([CheckStatus.Failed, CheckStatus.Passed], session.Record.Checks.Select(check => check.Status));
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
+    public async Task ChecksStillFailingAfterTwoFixRoundsComeBackToTheOperator()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            Collaborate(session, _ => Failed);
+            Assert.True(session.Send("add a page"));
+            for (var turn = 0; turn < 3; turn++)
+            {
+                await Until(() => backend.Agents.Count == turn + 1 && backend.Agents[turn].Run is not null);
+                Change(session, backend.Agents[turn]);
+            }
+            await Until(() => !session.Snapshot.Busy && session.Record.Messages.Any(message => message.Text.Contains("still failing after 2 fix rounds")));
+            Assert.Equal(3, backend.Agents.Count);
+            Assert.Equal([AgentKind.Codex, AgentKind.Claude, AgentKind.Codex], backend.Agents.Select(agent => agent.Kind));
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
+    public async Task StoppingDuringACheckRecordsItUnverifiedAndStartsNoOne()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            var started = new TaskCompletionSource();
+            session.Collaborate = true;
+            session.Checks = ["dotnet test"];
+            session.RunCheck = async (_, stop) =>
+            {
+                started.TrySetResult();
+                try { await Task.Delay(Timeout.Infinite, stop); }
+                catch (OperationCanceledException) { }
+                return new CheckResult(CheckStatus.Unverified, "stopped, not verified", "", TimeSpan.FromSeconds(1));
+            };
+            Assert.True(session.Send("add a page"));
+            Change(session, backend.Agents[0]);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(session.Snapshot.Busy);
+            Assert.False(session.Send("not while checks run"));
+
+            session.Interrupt();
+            await Until(() => !session.Snapshot.Busy);
+            Assert.Equal(CheckStatus.Unverified, session.Record.Checks.Single().Status);
+            Assert.Single(backend.Agents);
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
+    public async Task AReceiverThatIsNotSetUpStartsNoFix()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            session.SetPreference(AgentKind.Claude, session.Preference(AgentKind.Claude) with { Enabled = false });
+            Collaborate(session, _ => Failed);
+            Assert.True(session.Send("add a page"));
+            Change(session, backend.Agents[0]);
+            await Until(() => !session.Snapshot.Busy && session.Record.Checks.Length > 0);
+            Assert.Single(backend.Agents);
+            Assert.Contains(session.Record.Messages, message => message.Text.Contains("Claude is not set up"));
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
+    public async Task RequestedReviewRunsReadOnlyAndRestoresTheMode()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            Assert.False(session.RequestReview());
+            Assert.True(session.Send("add a page"));
+            Change(session, backend.Agents[0]);
+            await Until(() => !session.Snapshot.Busy);
+            var before = session.Mode(AgentKind.Claude);
+
+            Assert.True(session.RequestReview());
+            var reviewer = backend.Agents[1];
+            Assert.Equal(PermissionMode.Plan, reviewer.Settings.Mode);
+            Assert.Contains("Do not edit files", reviewer.Run!.Input);
+            reviewer.Finish();
+            await Until(() => !session.Snapshot.Busy);
+            Assert.Equal(before, session.Mode(AgentKind.Claude));
+            Assert.Equal(2, backend.Agents.Count);
+        }
+        finally { Close(opened); }
+    }
+}
