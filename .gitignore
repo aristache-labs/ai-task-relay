@@ -3,3 +3,4 @@ obj/
 TestResults/
 node_modules/
 artifacts/
+*.zip
