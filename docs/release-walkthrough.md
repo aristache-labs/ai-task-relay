@@ -74,15 +74,15 @@ Budget: about 10–15 small agent turns. Keep prompts tiny.
 
 | Section | Result | Notes |
 |---|---|---|
-| 0 Build | | |
-| 1 Start → switch → continue | | |
-| 2 Stop | | |
-| 3 History / recovery | | |
-| 4 Usage switching | | |
-| 5 Collaboration | | |
-| 6 Routing | | |
-| 7 Performance | | |
+| 0 Build | ✅ | Every run; published build launches without a .NET prompt. |
+| 1 Start → switch → continue | ✅ | Codex → Claude → Codex with an edited handoff (2026-12-12); re-run on a33ae5d by hand and on Auto. |
+| 2 Stop | ✅ | No orphaned processes (2026-12-12); "Codex stopped…" on a33ae5d. |
+| 3 History / recovery | ✅ | 3.1–3.2 on c074b36 and 31ea557; 3.3–3.4 on 652ddf2; sidebar title on a33ae5d. |
+| 4 Usage switching | ◐ | 4.1–4.2 switched before sending (2026-12-12). 4.3 both agents low: covered by tests only, not yet seen with real agents. |
+| 5 Collaboration | ✅ | Check passed, fix round, read-only review, Stop during a check (2026-12-12). |
+| 6 Routing | ✅ | Light/Normal on 8c3657f; Retry with Strong to completion on 31ea557; stats file on 31ea557. |
+| 7 Performance | ✅ | 5,000-message demo on 8c3657f: typing p95 40.3 ms, Stop p95 57.1 ms; resize on 603bae7. |
 
-Build: ______  Date: ______  Codex CLI: ______  Claude CLI: ______
+Build: a33ae5d (sections spread across c074b36–a33ae5d; reports in `docs/walkthroughs/`)  Date: 2026-12-13  Codex CLI: 0.177.1  Claude CLI: 2.1.345
 
 A release ships when sections 0–3 pass. Sections 4–7 are opt-in features: a failure there is documented under Limitations in the README or fixed before release.
