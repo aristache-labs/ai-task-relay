@@ -198,6 +198,30 @@ public sealed class CollaborationSessionTests
     }
 
     [Fact]
+    public async Task OnAutoAnUnavailableFixerStillOffersRetryWithStrong()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            session.SetPreference(AgentKind.Claude, session.Preference(AgentKind.Claude) with { Enabled = false });
+            session.Select(AgentKind.Codex, new("gpt-6.1-sol", "medium"));
+            session.Auto = true;
+            Collaborate(session, _ => Failed);
+            Assert.True(session.Send("add a page"));
+            Change(session, backend.Agents[0]);
+            await Until(() => !session.Snapshot.Busy && session.Record.Checks.Length > 0);
+            Assert.Equal("Retry with gpt-6.1-sol / xhigh", session.Escalation());
+            Assert.True(session.Escalate());
+            Assert.Equal("xhigh", backend.Agents[1].Settings.Effort);
+            Assert.Contains("boom-tail", backend.Agents[1].Run!.Input);
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
     public async Task RequestedReviewRunsReadOnlyAndRestoresTheMode()
     {
         if (!OperatingSystem.IsWindows())

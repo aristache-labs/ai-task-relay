@@ -51,7 +51,9 @@ internal sealed partial class LiveChatSession
         }
         if (!Collaborate || !completed || _disposed)
         {
-            _round = 0;
+            // A usage limit hands the same fix job on, so its round still counts.
+            if (_relay?.Task.Outcome != RunOutcome.ConfirmedQuota)
+                _round = 0;
             return false;
         }
         if (!changed)
@@ -145,6 +147,8 @@ internal sealed partial class LiveChatSession
         {
             _relay!.AppendMessage(new TaskMessage("Relay", $"Checks failed. {why}"));
             _round = 0;
+            _offer = true;
+            _retry = (kind, Handoff.BuildFix(_relay.Task, failures, Patch(), 1));
             return;
         }
         _round++;
