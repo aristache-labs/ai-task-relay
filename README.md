@@ -10,13 +10,13 @@
 
 <br />
 
-![Status](https://img.shields.io/badge/Status-Demo%20mode-76f5e1?style=flat-square&labelColor=0f6e68)
+![Status](https://img.shields.io/badge/Status-Live%20chat-76f5e1?style=flat-square&labelColor=0f6e68)
 ![Stars](https://shields.io/github/stars/aristache-labs/ai-task-relay?style=flat-square&labelColor=0f6e68&color=76f5e1)
 ![Last commit](https://shields.io/github/last-commit/aristache-labs/ai-task-relay?style=flat-square&labelColor=0f6e68&color=76f5e1)
 ![Issues](https://shields.io/github/issues/aristache-labs/ai-task-relay?style=flat-square&labelColor=0f6e68&color=76f5e1)
 
 <strong>C# &middot; .NET 10 &middot; Avalonia &middot; Windows 11 x64</strong><br>
-<sub>The current desktop demo uses deterministic fake agents in a disposable Git worktree. Offline tests exercise task handoffs, Windows process containment, provider protocol fixtures, encrypted checkpoints, and desktop interactions.</sub>
+<sub>Live chat runs Codex and Claude Code on your own project, each task in its own Git worktree. A Demo mode with fake agents needs no sign-in. Offline tests exercise task handoffs, Windows process containment, provider protocol fixtures, encrypted checkpoints, and desktop interactions.</sub>
 
 <br />
 
@@ -33,7 +33,7 @@ AI Task Relay is a standalone desktop prototype for continuing coding tasks betw
 
 Switching agents presents a compact handoff for review and confirmation. Each provider has its own session. The receiving agent gets task context and access to the existing files.
 
-The current application runs in **Demo mode** with fake agents. Live provider authentication, billing, and permissions still require verification. Both live Codex smoke tests remain blocked.
+Run it with `--live-chat <project folder>` to work with the real agents. The release walkthrough ([docs/release-walkthrough.md](docs/release-walkthrough.md)) passed on the published Windows build. Run it without arguments for **Demo mode**, which uses fake agents and needs no sign-in.
 
 ## Table of Contents
 
@@ -83,7 +83,7 @@ The current application runs in **Demo mode** with fake agents. Live provider au
 
 ### Shared conversation
 
-The desktop demo shows one conversation, the active fake agent, a composer, and Stop. Typing and scrolling remain available during simulated streaming. The project sidebar identifies the disposable fixture.
+Each chat shows one conversation, the active agent and its model, a composer, and Stop. Typing and scrolling stay available while the agent streams. The sidebar lists the project's chats. Model and effort are chosen per turn, or **Auto** picks Light, Normal or Strong.
 
 ### Manual handoff
 
@@ -97,11 +97,13 @@ The desktop demo shows one conversation, the active fake agent, a composer, and 
 
 The collapsible **Changes & Checks** panel shows changed paths and check status. An interrupted check stays **Unverified** through handoff and recovery.
 
+With **⚑ Collaborate** on, your check command runs after each turn. A failure starts a fix round with the other agent. If the fixer can't make a change, the app offers **Retry with Strong**. **Request review** asks the other agent for a read-only review. Pressing Stop during a check records it as *stopped, not verified*.
+
 ### History and recovery
 
-Saved tasks use encrypted local checkpoints. **New no-save task** selects an in-memory conversation. **Delete Relay history…** asks for confirmation before removing saved conversation and recovery copies.
+Saved tasks use encrypted local checkpoints. **New no-save task** selects an in-memory conversation. **Delete history…** asks for confirmation before removing saved conversation and recovery copies.
 
-The encrypted-history implementation and its Windows recovery verification are under active development.
+A chat interrupted by a crash or kill is recovered on the next launch. **Delete history…** also removes routing stats.
 
 ---
 
@@ -158,7 +160,7 @@ dotnet build .\AiTaskRelay.slnx -c Release
 dotnet run --project .\src\AiTaskRelay.Desktop\AiTaskRelay.Desktop.csproj -c Release --no-build
 ~~~
 
-The window is labeled **Demo mode**. It creates a disposable Git fixture for the task.
+Without arguments the window is labeled **Demo mode** and creates a disposable Git fixture. For Live chat, add `-- --live-chat <project folder>`.
 
 ### 4. No-save or stress mode
 
@@ -234,7 +236,6 @@ There is no installer, MSIX or auto-update: the publish folder is the package. B
   - before sending a message, when the 5-hour or weekly window is at or below its reserve, or has less left than 1.5x a typical recent turn (that estimate is capped at 10%).
 - **Usage is known only after the agent's first turn in a chat.** Codex also reads its usage at startup.
 - **It never switches on rate limits or overload.**
-- **Stopping during a collaboration check is not yet verified on the current release build.** The design records a stopped check as "stopped, not verified" (never passed), but release walkthrough §5.5 has not been re-run on this build. See `docs/walkthroughs/walkthrough-followup-a1d895f.md`.
 - **No packaging beyond the publish folder** — no installer, signing or update channel.
 
 ---
@@ -252,9 +253,14 @@ There is no installer, MSIX or auto-update: the publish folder is the package. B
 
 ## Uninstall
 
-Close the demo before removing your build directory. Saved Relay history is stored under %LOCALAPPDATA%\AI Task Relay Demo\History and can be removed through the confirmed **Delete Relay history…** action.
+Close the app, then delete the publish folder. Relay keeps its data in two places under `%LOCALAPPDATA%`:
 
-Keep project and worktree contents separately when removing the application.
+- `AiTaskRelay\` holds Live chat: `chats\` (saved chats), `worktrees\` (each chat's linked worktree), `folder-history\` (history for plain, non-Git folders), `codex-profile\`, `settings.json`, `last-agent.txt` and `routing-stats.jsonl`.
+- `AI Task Relay Demo\History\` holds Demo mode history.
+
+**Delete history…** removes saved chats and routing stats from inside the app.
+
+Before deleting `AiTaskRelay\worktrees\`, commit or copy any agent edits you want to keep: uncommitted changes live only there. Afterwards, run `git worktree prune` in each project so Git forgets the removed worktrees.
 
 ---
 
@@ -263,16 +269,16 @@ Keep project and worktree contents separately when removing the application.
 - Saved conversation checkpoints are encrypted with AES-GCM. Windows DPAPI protects the key for the current user.
 - No-save tasks keep Relay conversation history in memory.
 - Handoffs use a bounded, reviewed payload and require confirmation.
-- The desktop demo uses local fake agents. Provider protocol verification uses local fake stdio servers.
+- Live chat sends your prompts and project files to Codex or Claude Code under your own account. Demo mode and the offline tests use local fake agents.
 - Deleting Relay history concerns Relay's local records. Provider-side retention is controlled by each provider.
 
 ---
 
 ## FAQ
 
-**Does the demo use my Codex or Claude account?**
+**Does it use my Codex or Claude account?**
 
-It uses deterministic fake agents. Live provider integration still needs separate authentication, billing, and permission verification.
+Demo mode doesn't: it uses fake agents. Live chat (`--live-chat <project folder>`) uses your own Codex (ChatGPT sign-in) and Claude Code (claude.ai subscription) accounts and counts against their usage.
 
 **Why is Switch agent disabled after Stop?**
 
