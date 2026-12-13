@@ -152,6 +152,24 @@ internal sealed class ChatHistory
         catch (IOException error) { return $"The chat was deleted, but its worktree could not be removed: {error.Message}"; }
     }
 
+    /// <summary>
+    /// Deletes every chat of <paramref name="repository"/> (with their linked worktrees and relay/ branches) and drops the project
+    /// from the list. The project folder itself is never touched. Returns notes for anything kept.
+    /// </summary>
+    internal static IReadOnlyList<string> DeleteProject(string root, string repository, IKeyProtector? protector = null)
+    {
+        var folder = Folder(root, repository);
+        if (!Directory.Exists(folder))
+            return [];
+        var notes = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(folder, "*.json").ToList())
+            if (Path.GetFileName(file) != Current && Read(file) is { } pointer && Open(root, repository, protector, pointer.ChatId) is var (history, worktree)
+                && history.DeleteWithWorktree(worktree) is { } note)
+                notes.Add(note);
+        Directory.Delete(folder, recursive: true);
+        return notes;
+    }
+
     /// <summary>Deletes this conversation, then returns a new empty chat for the same worktree.</summary>
     internal ChatHistory DeleteAndStartOver(GitWorktree worktree)
     {

@@ -165,4 +165,26 @@ public sealed class WalkthroughFixTests
         Assert.Equal("#ff8fa3d6", Ink(new DemoWindow.ChatLine("Codex · changes", "x", false)));
         Assert.Equal("#ffd2cec6", Ink(new DemoWindow.ChatLine("Relay", "note", false)));
     }
+
+    [Fact]
+    public void DeletingAnotherProjectsChatsRemovesTheirWorktreesAndKeepsTheProject()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var data = Directory.CreateTempSubdirectory("relay-data-").FullName;
+        var chats = Path.Combine(data, "chats");
+        var repository = fixture.Source.Path;
+        var worktrees = new[] { GitWorktree.CreateLinked(repository, Path.Combine(data, "worktrees")), GitWorktree.CreateLinked(repository, Path.Combine(data, "worktrees")) };
+        foreach (var worktree in worktrees)
+            ChatHistory.Start(chats, repository, worktree, new PlainFolderTests.PlainKey()).Store.Save(new TaskRecord("task") { Agent = AgentKind.Codex });
+        Assert.Contains(repository, ChatHistory.Projects(chats), StringComparer.OrdinalIgnoreCase);
+
+        Assert.Empty(ChatHistory.DeleteProject(chats, repository, new PlainFolderTests.PlainKey()));
+
+        Assert.Empty(ChatHistory.Projects(chats));
+        Assert.All(worktrees, worktree => Assert.False(Directory.Exists(worktree.Path)));
+        Assert.True(File.Exists(Path.Combine(repository, "README.md")) || Directory.Exists(repository));
+        Directory.Delete(data, true);
+    }
 }

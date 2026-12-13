@@ -424,6 +424,11 @@
                   <DataTemplate>
                     <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Padding="9,4"
                             Click="OpenProject" ToolTip.Tip="{Binding Path}" AutomationProperties.Name="{Binding Name}">
+                      <Button.ContextMenu>
+                        <ContextMenu>
+                          <MenuItem Header="Delete chats…" Classes="danger" Click="AskDeleteProject" />
+                        </ContextMenu>
+                      </Button.ContextMenu>
                       <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="#BAB6AE" FontWeight="SemiBold" />
                     </Button>
                   </DataTemplate>

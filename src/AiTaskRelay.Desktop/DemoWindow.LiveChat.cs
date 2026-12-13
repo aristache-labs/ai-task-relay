@@ -676,8 +676,9 @@ public sealed partial class DemoWindow
 
     private void AskDeletePastChat(object? sender, RoutedEventArgs args)
     {
-        if ((sender as Control)?.DataContext is not ChatEntry entry || (sender as MenuItem)?.Parent is not ContextMenu { PlacementTarget: Control row })
+        if ((sender as Control)?.DataContext is not ChatEntry entry)
             return;
+        var row = RowOf(entry, PastChatsAbove, PastChats);
         ConfirmDelete(row, entry.Title, Linked, async () =>
         {
             var openPath = _chatWorktree?.Path;
@@ -708,11 +709,30 @@ public sealed partial class DemoWindow
 
     private static string? Run(Action action) { action(); return null; }
 
-    private void ConfirmDelete(Control anchor, string title, bool linked, Func<Task> delete)
+    private void AskDeleteProject(object? sender, RoutedEventArgs args)
+    {
+        if ((sender as Control)?.DataContext is not ProjectEntry project)
+            return;
+        var row = RowOf(project, OtherProjects);
+        ConfirmDelete(row, project.Name, linked: true, async () =>
+        {
+            if (_chatsRoot is not { } root)
+                return;
+            foreach (var note in await Task.Run(() => ChatHistory.DeleteProject(root, project.Path)))
+                await Add("Relay", note);
+            await RefreshPastChats();
+        }, $"Delete every chat of \"{project.Name}\"? Their worktrees and relay branches are removed too, with any changes in them. The project folder is kept.", "Delete chats");
+    }
+
+    // A ContextMenu opened by right-click leaves PlacementTarget null, so the confirmation anchors on the item's row in its list.
+    private Control RowOf(object item, params ItemsControl[] lists) =>
+        lists.Select(list => list.ContainerFromItem(item)).OfType<Control>().FirstOrDefault() ?? ProjectSidebar;
+
+    private void ConfirmDelete(Control anchor, string title, bool linked, Func<Task> delete, string? text = null, string action = "Delete chat")
     {
         var flyout = new Flyout { Placement = PlacementMode.Right };
         var cancel = new Button { Content = "Cancel" };
-        var confirm = new Button { Content = "Delete chat", Classes = { "danger" } };
+        var confirm = new Button { Content = action, Classes = { "danger" } };
         cancel.Click += (_, _) => flyout.Hide();
         confirm.Click += (_, _) =>
         {
@@ -724,7 +744,7 @@ public sealed partial class DemoWindow
             Spacing = 8, MaxWidth = 300,
             Children =
             {
-                new TextBlock { Text = linked ? $"Delete \"{title}\"? Its worktree and relay branch are removed too, with any changes in them." : $"Delete \"{title}\" and its recovery copy? The folder's files are kept.", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                new TextBlock { Text = text ?? (linked ? $"Delete \"{title}\"? Its worktree and relay branch are removed too, with any changes in them." : $"Delete \"{title}\" and its recovery copy? The folder's files are kept."), TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                 new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Children = { cancel, confirm } },
             },
         };
