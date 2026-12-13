@@ -234,6 +234,7 @@ There is no installer, MSIX or auto-update: the publish folder is the package. B
   - before sending a message, when the 5-hour or weekly window is at or below its reserve, or has less left than 1.5x a typical recent turn (that estimate is capped at 10%).
 - **Usage is known only after the agent's first turn in a chat.** Codex also reads its usage at startup.
 - **It never switches on rate limits or overload.**
+- **Stopping during a collaboration check is not yet verified on the current release build.** The design records a stopped check as "stopped, not verified" (never passed), but release walkthrough §5.5 has not been re-run on this build. See `docs/walkthroughs/walkthrough-followup-a1d895f.md`.
 - **No packaging beyond the publish folder** — no installer, signing or update channel.
 
 ---
