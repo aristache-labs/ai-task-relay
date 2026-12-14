@@ -2,6 +2,12 @@
 
 Brief: [release-walkthrough.md](../release-walkthrough.md), sections 0–3, plus the requested short §4 check. This report records the 1.3.1 run only.
 
+## Overall status
+
+**1.3.1 release bar passed** (sections 0–3), combining the rerun with the manual follow-up checks below. §4 also switched before sending as designed (first message, since Codex's usage was already known); the reason text it showed is reworded in `85dc9ce` for the next release.
+
+The manual follow-ups recorded pass/fail only, without exact on-screen text for §3.3 and §3.4.
+
 ## Build under test
 
 - Released zip `AiTaskRelay-1.3.1-win-x64.zip` (tag `v1.3.1`, `df0c212`).
@@ -25,8 +31,8 @@ Brief: [release-walkthrough.md](../release-walkthrough.md), sections 0–3, plus
 |---|---|---|
 | §1.4 Edited handoff | ✅ | Deleted the whole first line in ✎ Edit text, confirmed. Transcript: `Codex → Claude · confirmed handoff · edited · claude-sonnet-5-5 / low`. |
 | §2 Stop and processes | ✅ | Stopped a 1,000-test-run turn. Status: `Claude stopped. Its changes so far are kept in the folder.` About 10 s after Stop, `Get-Process codex,claude,python` showed only the process IDs present before the turn. |
-| §3.3 No-save | ◐ | Not run: the computer-control tool may not change in-app privacy settings. |
-| §3.4 Delete history | ◐ | Not run, same reason. `routing-stats.jsonl` backed up to `%TEMP%\routing-stats-backup.jsonl` (643 bytes); the original is still present. |
+| §3.3 No-save | ✅ | Run by hand (the computer-control tool may not change in-app privacy settings): the No-save chat was gone after close and reopen. |
+| §3.4 Delete history | ✅ | Run by hand: Delete history… removed the chat and `routing-stats.jsonl`; the worktree was kept. The stats file had been backed up to `%TEMP%\routing-stats-backup.jsonl` (643 bytes) first. |
 
 ### Rerun deviations and final state
 
