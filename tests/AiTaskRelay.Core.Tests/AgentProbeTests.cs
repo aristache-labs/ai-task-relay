@@ -211,7 +211,13 @@ public sealed class AgentProbeTests : IDisposable
         var probe = Probe(args =>
         {
             arguments = args;
-            return connection = new ScriptedConnection(frame => frame.GetProperty("type").GetString() == "control_request" ? ["""{"type":"system","subtype":"noise"}""", fixture.ReplaceLineEndings("")] : []);
+            return connection = new ScriptedConnection(frame => frame.GetProperty("request_id").GetString() switch
+            {
+                "initialize" => ["""{"type":"system","subtype":"noise"}""", fixture.ReplaceLineEndings("")],
+                // As Claude Code 2.1.345 answers get_usage (trimmed): percent utilization and ISO reset times.
+                "get_usage" => ["""{"type":"control_response","response":{"subtype":"success","request_id":"get_usage","response":{"rate_limits":{"five_hour":{"utilization":19,"utilization_precise":19,"resets_at":"2026-12-14T13:30:00.086060+00:00"},"seven_day":{"utilization":71,"utilization_precise":70.8,"resets_at":"2026-12-16T07:00:00.086082+00:00"},"seven_day_opus":null,"extra_usage":{"is_enabled":false}}}}}"""],
+                _ => [],
+            });
         });
 
         var status = await probe.StatusAsync(AgentKind.Claude, null);
@@ -219,9 +225,28 @@ public sealed class AgentProbeTests : IDisposable
         Assert.True(status.CanChat, status.Blocker);
         Assert.Equal("plan: team", status.Billing);
         Assert.Contains(status.Models, model => model.Id == "claude-sonnet-5-5");
+        var limits = status.Limits!.OrderBy(window => window.Weekly).ToList();
+        Assert.Equal(19, limits[0].UsedPercent);
+        Assert.Equal(70.8, limits[1].UsedPercent, 3);
+        Assert.Equal(DateTimeOffset.Parse("2026-12-16T07:00:00.086082+00:00"), limits[1].ResetsAt);
         Assert.Contains("--no-session-persistence", arguments!);
         Assert.Contains("--tools", arguments!);
         Assert.All(connection!.Written, frame => Assert.Equal("control_request", frame.GetProperty("type").GetString()));
+    }
+
+    [Fact]
+    public async Task ClaudeWithoutGetUsageStillReportsModels()
+    {
+        Exe("claude");
+        var fixture = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "claude-initialize-models.json"));
+        var probe = Probe(_ => new ScriptedConnection(frame => frame.GetProperty("request_id").GetString() == "initialize"
+            ? [fixture.ReplaceLineEndings("")]
+            : ["""{"type":"control_response","response":{"subtype":"error","request_id":"get_usage","error":"Unsupported control request subtype: get_usage"}}"""]));
+
+        var status = await probe.StatusAsync(AgentKind.Claude, null);
+
+        Assert.True(status.CanChat, status.Blocker);
+        Assert.Null(status.Limits);
     }
 
     [Theory]

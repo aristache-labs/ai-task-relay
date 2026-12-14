@@ -53,6 +53,30 @@ public sealed class ClaudeCodeAdapter(
         return found.GroupBy(window => window.Weekly).Select(group => group.MaxBy(window => window.UsedPercent)!);
     }
 
+    /// <summary>
+    /// The plan windows in a get_usage control response's rate_limits, read before Claude's first turn (Claude Code 2.1.345). Unlike
+    /// rate_limit_event, utilization here is already a percent and resets_at is an ISO time. Several weekly windows: the fullest decides.
+    /// </summary>
+    public static IReadOnlyList<UsageWindow> StartupWindows(JsonElement rateLimits)
+    {
+        if (rateLimits.ValueKind != JsonValueKind.Object)
+            return [];
+        var found = new List<UsageWindow>();
+        foreach (var entry in rateLimits.EnumerateObject())
+        {
+            if (PlanWindow(entry.Name) is not { } weekly || entry.Value.ValueKind != JsonValueKind.Object)
+                continue;
+            var value = entry.Value;
+            var used = value.TryGetProperty("utilization_precise", out var precise) && precise.ValueKind == JsonValueKind.Number ? precise
+                : value.TryGetProperty("utilization", out var plain) && plain.ValueKind == JsonValueKind.Number ? plain : default;
+            if (used.ValueKind != JsonValueKind.Number)
+                continue;
+            DateTimeOffset? reset = Text(value, "resets_at") is { } at && DateTimeOffset.TryParse(at, out var parsed) ? parsed : null;
+            found.Add(new(weekly, used.GetDouble(), reset));
+        }
+        return [.. found.GroupBy(window => window.Weekly).Select(group => group.MaxBy(window => window.UsedPercent)!)];
+    }
+
     private static DateTimeOffset? Reset(JsonElement info) =>
         info.TryGetProperty("resetsAt", out var at) && at.ValueKind == JsonValueKind.Number ? DateTimeOffset.FromUnixTimeSeconds(at.GetInt64()) : null;
 

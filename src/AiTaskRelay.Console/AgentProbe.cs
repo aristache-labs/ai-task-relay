@@ -221,8 +221,8 @@ internal sealed class AgentProbe(ConnectProbe connect, RunTool run, Func<string,
 
         try
         {
-            var models = await ClaudeModelsAsync(executable, environment, cancel);
-            return status with { Models = models, Blocker = models.Count == 0 ? "Claude reported no models." : null, NextAction = models.Count == 0 ? "Refresh models" : null };
+            var (models, limits) = await ClaudeModelsAsync(executable, environment, cancel);
+            return status with { Models = models, Limits = limits, Blocker = models.Count == 0 ? "Claude reported no models." : null, NextAction = models.Count == 0 ? "Refresh models" : null };
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or JsonException or TimeoutException or OperationCanceledException)
         {
@@ -248,24 +248,36 @@ internal sealed class AgentProbe(ConnectProbe connect, RunTool run, Func<string,
         }
     }
 
-    private async Task<IReadOnlyList<ModelOption>> ClaudeModelsAsync(string executable, Dictionary<string, string> environment, CancellationToken cancel)
+    /// <summary>Models from initialize, then plan usage from get_usage so it is known before Claude's first turn. No prompt is sent.</summary>
+    private async Task<(IReadOnlyList<ModelOption> Models, IReadOnlyList<UsageWindow>? Limits)> ClaudeModelsAsync(
+        string executable, Dictionary<string, string> environment, CancellationToken cancel)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         timeout.CancelAfter(ProbeTimeout);
         await using var connection = await connect(executable, ClaudeLaunchArguments.BuildDiagnostic(), environment);
         await connection.WriteAsync(JsonSerializer.Serialize(new { type = "control_request", request_id = "initialize", request = new { subtype = "initialize" } }));
+        IReadOnlyList<ModelOption>? models = null;
         while (await connection.ReadAsync(timeout.Token) is { } line)
         {
             using var document = JsonDocument.Parse(line);
             var frame = document.RootElement;
-            if (Text(frame, "type") != "control_response" || !frame.TryGetProperty("response", out var response) || Text(response, "request_id") != "initialize")
+            if (Text(frame, "type") != "control_response" || !frame.TryGetProperty("response", out var response))
                 continue;
-            if (Text(response, "subtype") != "success" || !response.TryGetProperty("response", out var body))
-                throw new InvalidOperationException("Claude refused the initialize request.");
-            return ClaudeCatalog.Parse(body);
+            var id = Text(response, "request_id");
+            if (id == "initialize")
+            {
+                if (Text(response, "subtype") != "success" || !response.TryGetProperty("response", out var body))
+                    throw new InvalidOperationException("Claude refused the initialize request.");
+                models = ClaudeCatalog.Parse(body);
+                await connection.WriteAsync(JsonSerializer.Serialize(new { type = "control_request", request_id = "get_usage", request = new { subtype = "get_usage" } }));
+            }
+            // get_usage is optional: an older Claude Code answers "Unsupported", and usage then stays unknown until the first turn.
+            else if (id == "get_usage" && models is not null)
+                return (models, Text(response, "subtype") == "success" && response.TryGetProperty("response", out var usage) &&
+                    usage.TryGetProperty("rate_limits", out var limits) && ClaudeCodeAdapter.StartupWindows(limits) is { Count: > 0 } windows ? windows : null);
         }
 
-        throw new IOException("Claude closed the connection before answering initialize.");
+        return models is not null ? (models, null) : throw new IOException("Claude closed the connection before answering initialize.");
     }
 
     /// <summary>Opens the official sign-in in a terminal window. Relay never sees the credentials; Refresh re-checks afterwards.</summary>

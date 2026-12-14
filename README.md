@@ -234,7 +234,7 @@ There is no installer, MSIX or auto-update: the publish folder is the package. B
 - **Automatic switching is opt-in.** When enabled, the relay switches agents:
   - after a confirmed usage limit, following a 10-second countdown you can cancel; or
   - before sending a message, when the 5-hour or weekly window is at or below its reserve, or has less left than 1.5x a typical recent turn (that estimate is capped at 10%).
-- **Usage is known only after the agent's first turn in a chat.** Codex also reads its usage at startup.
+- **Both agents read their usage at startup**, so the reserve check works before the first turn. Claude does this through Claude Code's `get_usage` request; an older Claude Code without it leaves Claude's usage unknown until its first turn.
 - **Rate limits and overload never switch on their own.** The turn ends as a temporary failure with **Retry** and **Continue with <other agent>**, which opens the reviewed handoff.
 - **No packaging beyond the publish folder** — no installer, signing or update channel.
 

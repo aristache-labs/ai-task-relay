@@ -19,6 +19,15 @@ Brief: [release-walkthrough.md](../release-walkthrough.md), sections 0–3, plus
 | 3 History / recovery | ◐ | After normal close/reopen, the chat, Codex GPT-5.6-Luna / low, `Approve for me`, settings, and edits were restored; sidebar showed `● Saved on this device · encrypted`. Started `Read test_greet.py and explain each assertion.`, then force-terminated only the verified 1.3.1 Relay process (PID 4036) mid-turn. After reopen, transcript showed `Codex's last turn was cut off when Relay closed. Its changes so far are kept in the folder, and that turn will not continue unless you ask again.` Status showed `Reopened after an interrupted turn. The next message starts Codex afresh with the conversation as context.` Worktree edits remained. No-save and Delete history were not run. |
 | 4 Usage switching (short) | ◐ | Initial and final reserves: Codex 5-hour/weekly `5%`/`3%`, Claude `5%`/`3%`. Automatic switching was already enabled and was left enabled. Codex 5-hour reserve was temporarily set to `95%` when Settings reported `42% used` (58% left). On the **first** tiny message, transcript showed `Codex → Claude · switched before sending · Codex 5-hour limit 58% left, a turn needs about 95% (resets Mon 15:48) · claude-sonnet-5-5 / low`; Claude replied `First.` The second tiny message stayed with Claude and it replied `Second.` The requested switch-on-second-message sequence did not occur. Codex reserve was restored to `5%`; the other three values remained `3%`, `5%`, `3%`. |
 
+### Manual follow-up checks — 2026-12-14
+
+| Check | Result | Evidence |
+|---|---|---|
+| §1.4 Edited handoff | ✅ | Deleted the whole first line in ✎ Edit text, confirmed. Transcript: `Codex → Claude · confirmed handoff · edited · claude-sonnet-5-5 / low`. |
+| §2 Stop and processes | ✅ | Stopped a 1,000-test-run turn. Status: `Claude stopped. Its changes so far are kept in the folder.` About 10 s after Stop, `Get-Process codex,claude,python` showed only the process IDs present before the turn. |
+| §3.3 No-save | ◐ | Not run: the computer-control tool may not change in-app privacy settings. |
+| §3.4 Delete history | ◐ | Not run, same reason. `routing-stats.jsonl` backed up to `%TEMP%\routing-stats-backup.jsonl` (643 bytes); the original is still present. |
+
 ### Rerun deviations and final state
 
 - The edited handoff was attempted, but the confirmation header lacked `edited`; its exact text was recorded above.
