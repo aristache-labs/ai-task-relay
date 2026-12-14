@@ -61,6 +61,20 @@ public sealed class ModelCatalogTests
     }
 
     [Fact]
+    public void FastTierComesFromCodexServiceTiersAndClaudeDocsList()
+    {
+        var codex = CodexCatalog.ParsePage(Json("""
+            {"data":[
+            {"model":"a","supportedReasoningEfforts":[{"reasoningEffort":"low"}],"defaultServiceTier":"default","serviceTiers":[{"id":"default","name":"Standard","description":""},{"id":"priority","name":"Fast","description":""}]},
+            {"model":"b","supportedReasoningEfforts":[{"reasoningEffort":"low"}]}]}
+            """)).Models;
+        Assert.Equal("priority", codex[0].FastTier);
+        Assert.Null(codex[1].FastTier);
+        var claude = ClaudeCatalog.Parse(Json("""{"models":[{"value":"o","resolvedModel":"claude-opus-5-5"},{"value":"o5","resolvedModel":"claude-opus-5"},{"value":"s","resolvedModel":"claude-sonnet-5-5"},{"value":"o47","resolvedModel":"claude-opus-4-7"}]}"""));
+        Assert.Equal([ModelOption.ClaudeFast, ModelOption.ClaudeFast, null, null], claude.Select(model => model.FastTier));
+    }
+
+    [Fact]
     public void ClaudeKeepsAModelWithMissingEffortLevelsButOffersNoEffort()
     {
         var models = ClaudeCatalog.Parse(Json("""{"models":[{"value":"x","resolvedModel":"claude-x","supportsEffort":true}]}"""));

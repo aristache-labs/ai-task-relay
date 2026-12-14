@@ -204,6 +204,9 @@
     <Style Selector="MenuItem:pointerover /template/ Border#PART_LayoutRoot">
       <Setter Property="Background" Value="#302F2C" />
     </Style>
+    <Style Selector="MenuItem.open /template/ Border#PART_LayoutRoot">
+      <Setter Property="Background" Value="#302F2C" />
+    </Style>
     <Style Selector="MenuItem.danger">
       <Setter Property="Foreground" Value="#F2A3A3" />
     </Style>
@@ -1108,7 +1111,7 @@
                 </StackPanel>
                 <StackPanel Spacing="6" IsVisible="{Binding IsVisible, ElementName=AutoSwitchOnQuota}">
                   <TextBlock Text="Auto routing tiers" FontWeight="SemiBold" />
-                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="With Auto on in the composer: a short question or plan uses Light, a change, a fix job or a review uses Normal, and Strong is only used when you accept a retry after a failure. Default means Normal follows the composer pick, and Light and Strong use that model at its lowest and highest allowed effort. Only models and efforts allowed above are listed." />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="With Auto on in the composer: a short question or plan uses Light, a change, a fix job or a review uses Normal, and Strong is only used when you accept a retry after a failure. Each tier picks only a model; the effort is the one chosen in the composer, since each agent names its efforts differently. Default uses the composer's model, and a Strong retry runs at that model's highest allowed effort. Only models allowed above are listed." />
                   <Grid x:Name="TierGrid" ColumnDefinitions="90,Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
                     <TextBlock Grid.Column="1" Text="Light" Classes="label" />
                     <TextBlock Grid.Column="2" Text="Normal" Classes="label" />

@@ -47,6 +47,16 @@ public sealed class ChatPermitTests : IDisposable
     }
 
     [Fact]
+    public void OnlyTheFastModeSettingsValueGetsPast()
+    {
+        var fast = ClaudeLaunchArguments.BuildChat("claude-sonnet-5-5", "low", null, fast: true);
+        Assert.Contains(LaunchGate.ClaudeFastSettings, fast);
+        Assert.NotNull(Claude(fast).Permit);
+        Assert.Contains("chosen permission mode", Claude([.. ClaudeLaunchArguments.BuildChat("claude-sonnet-5-5", "low", null), "--settings", "{\"hooks\":{}}"]).Reason);
+        Assert.Contains("chosen permission mode", Claude([.. fast, "--settings", "x.json"]).Reason);
+    }
+
+    [Fact]
     public void ChatPermitAcceptsMissingBillingButStillChecksSandboxAndApproval()
     {
         var home = Directory.CreateDirectory(Path.Combine(_dir.FullName, "home")).FullName;

@@ -8,8 +8,12 @@ namespace AiTaskRelay.ClaudeCode;
 /// model id, which is what the session's init frame reports, so the launch check compares like with like. The "default" alias marks the
 /// provider default; it is not listed twice.
 /// </summary>
-public static class ClaudeCatalog
+public static partial class ClaudeCatalog
 {
+    // shortcut: Claude Code does not report fast-mode support per model; this is the docs' list (code.claude.com/docs/en/fast-mode, Dec 2026). Update it when the docs change.
+    [System.Text.RegularExpressions.GeneratedRegex(@"^claude-(fable-5-2|opus-5-5|opus-5)(\[|-\d{8}|$)")]
+    private static partial System.Text.RegularExpressions.Regex FastModels();
+
     public static IReadOnlyList<ModelOption> Parse(JsonElement initializeResponse)
     {
         if (!initializeResponse.TryGetProperty("models", out var rows) || rows.ValueKind != JsonValueKind.Array)
@@ -28,7 +32,7 @@ public static class ClaudeCatalog
 
             if (models.Any(model => model.Id == id))
                 continue;
-            models.Add(new(id, Efforts(row), Text(row, "displayName")));
+            models.Add(new(id, Efforts(row), Text(row, "displayName"), FastTier: FastModels().IsMatch(id) ? ModelOption.ClaudeFast : null));
         }
 
         return defaultModel is null ? models : models.Select(model => model.Id == defaultModel ? model with { IsDefault = true } : model).ToList();

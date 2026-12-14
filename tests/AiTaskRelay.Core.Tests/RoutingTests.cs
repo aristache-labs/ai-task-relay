@@ -60,7 +60,7 @@ public sealed class RoutingTests
     }
 
     [Fact]
-    public async Task AutoRunsAQuestionAtLightAndAChangeAtNormal()
+    public async Task AutoKeepsTheComposerEffortForQuestionsAndChanges()
     {
         if (!OperatingSystem.IsWindows())
             return;
@@ -71,12 +71,29 @@ public sealed class RoutingTests
             session.Select(AgentKind.Codex, new("gpt-6.1-sol", "medium"));
             session.Auto = true;
             Assert.True(session.Send("what does the parser do?"));
-            Assert.Equal("low", backend.Agents[0].Settings.Effort);
+            Assert.Equal("medium", backend.Agents[0].Settings.Effort);
             backend.Agents[0].Finish();
             await Until(() => !session.Snapshot.Busy);
             Assert.True(session.Send("add a page"));
             Assert.Equal("medium", backend.Agents[1].Settings.Effort);
             Assert.Equal("Codex is working · Auto: change → gpt-6.1-sol / medium", session.Snapshot.Status);
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
+    public async Task FastIsRequestedOnlyOnAModelThatListsAFasterTier()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, _, _) = opened;
+        try
+        {
+            session.Select(AgentKind.Codex, new("gpt-6.1-sol", "medium"));
+            session.SetFast(AgentKind.Codex, true);
+            Assert.True(session.Fast(AgentKind.Codex));
+            Assert.False(session.Planned(AgentKind.Codex)!.Fast); // the fixture's model lists no service tier
         }
         finally { Close(opened); }
     }

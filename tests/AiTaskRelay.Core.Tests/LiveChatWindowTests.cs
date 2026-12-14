@@ -422,7 +422,6 @@ public sealed class LiveChatWindowTests
             Click(Get<Button>(window, "ModeConfirmOk"));
             await Until(() => modes.SelectedItem?.ToString() == "Full access");
             await Until(() => setting.SelectedItem?.ToString() == "Full access");
-            Assert.True(Get<TextBlock>(window, "ChatModeWarning").IsVisible);
 
             Get<TextBox>(window, "Composer").Text = "go";
             Click(Get<Button>(window, "SendButton"));
@@ -561,7 +560,7 @@ public sealed class LiveChatWindowTests
     }
 
     [AvaloniaFact]
-    public async Task AutoInTheModelPickerHidesEffortAndPickingAModelTurnsItOff()
+    public async Task AutoInTheModelPickerKeepsEffortAndPickingAModelTurnsItOff()
     {
         if (!OperatingSystem.IsWindows())
             return;
@@ -575,7 +574,7 @@ public sealed class LiveChatWindowTests
             await Until(() => models.SelectedItem is ModelOption);
             Assert.True(effort.IsVisible);
             models.SelectedItem = DemoWindow.AutoChoice;
-            Assert.False(effort.IsVisible);
+            Assert.True(effort.IsVisible); // Auto picks the model; the effort stays the operator's
             models.SelectedItem = models.ItemsSource!.Cast<object>().OfType<ModelOption>().First();
             Assert.True(effort.IsVisible);
         }

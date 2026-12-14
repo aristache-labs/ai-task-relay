@@ -14,6 +14,8 @@ public partial class DemoWindow
     {
         var current = ChatModelSelector.SelectedItem;
         var menu = new MenuFlyout { Placement = PlacementMode.TopEdgeAlignedLeft };
+        if (SpeedRow() is { } speed)
+            menu.Items.Add(speed);
         menu.Items.Add(new MenuItem { Header = MenuRow(current, true), IsHitTestVisible = false });
         menu.Items.Add(new Separator());
         if (ChatEffortPicker.IsVisible && ChatEffortSelector.ItemsSource is IEnumerable<string> efforts && efforts.Any())
@@ -31,7 +33,32 @@ public partial class DemoWindow
         menu.ShowAt(ChatModelButton);
     }
 
+    /// <summary>"⚡ 1.5x speed · More usage", like the design; only when the model (on Auto, any offered model) has a faster tier.</summary>
+    private MenuItem? SpeedRow()
+    {
+        if (Chat is not { } chat || _pickerFor is not { } kind)
+            return null;
+        var offered = ChatModelSelector.SelectedItem is ModelOption model ? [model] : chat.Offered(kind);
+        if (!offered.Any(option => option.FastTier is not null))
+            return null;
+        var on = chat.Fast(kind);
+        var row = new MenuItem
+        {
+            Header = MenuRow("⚡ 1.5x speed", on, null),
+            [ToolTip.TipProperty] = kind == AgentKind.Claude
+                ? "Claude fast mode: billed to usage credits. On Team or Enterprise an Owner must turn it on, or Claude reports it is unavailable."
+                : "Codex's faster service tier: uses your limits faster.",
+        };
+        row.Click += (_, _) =>
+        {
+            chat.SetFast(kind, !on);
+            SaveSettings();
+        };
+        return row;
+    }
+
     private MenuFlyout? _sideMenu;
+    private MenuItem? _sideRow;
 
     /// <summary>A main-menu row that opens its list in a second menu beside the first, on hover or click.</summary>
     private MenuItem Opens(MenuFlyout parent, Control header, IEnumerable<MenuItem> choices)
@@ -39,13 +66,20 @@ public partial class DemoWindow
         var row = new MenuItem { Header = header, StaysOpenOnClick = true };
         void Show()
         {
+            if (_sideMenu is { IsOpen: true } && _sideRow == row)
+                return;
             _sideMenu?.Hide();
+            // The row whose list is open stays highlighted while the pointer is in that list.
+            _sideRow?.Classes.Remove("open");
+            row.Classes.Add("open");
+            _sideRow = row;
             var list = new MenuFlyout { Placement = PlacementMode.RightEdgeAlignedTop, HorizontalOffset = 6 };
             foreach (var choice in choices)
             {
                 choice.Click += (_, _) => parent.Hide();
                 list.Items.Add(choice);
             }
+            list.Closed += (_, _) => row.Classes.Remove("open");
             _sideMenu = list;
             list.ShowAt(row);
         }
@@ -92,9 +126,9 @@ public partial class DemoWindow
     private static Control MenuRow(object? item, bool selected, Control? badge = null)
     {
         var description = ComposerMenu.Description.Convert(item, typeof(string), null, null) as string;
-        var text = new StackPanel { Spacing = 2, Width = 200 };
+        var text = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Left };
         var label = new TextBlock { Text = ComposerMenu.Label.Convert(item, typeof(string), null, null) as string, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        text.Width = badge is null ? 200 : 260;
+        text.Width = 250; // one width for every row, with or without a badge, so labels and checks line up
         text.Children.Add(badge is null ? label : new StackPanel { Orientation = Orientation.Horizontal, Children = { label, badge } });
         if (description is not null)
             text.Children.Add(new TextBlock { Text = description, FontSize = 11, Foreground = Brush.Parse("#B0ACA4"), TextWrapping = TextWrapping.Wrap });
