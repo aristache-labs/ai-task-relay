@@ -16,7 +16,9 @@ internal sealed record SetupItem(string Name, SetupState State, string Detail, S
 internal static class SetupCheck
 {
     internal const string GitInstall = "winget install --id Git.Git --exact --source winget";
-    internal const string CodexInstall = "winget install --id OpenAI.Codex --exact --source winget";
+    // OpenAI's documented Windows install, which is also its update (learn.chatgpt.com/codex/cli); the winget package lags behind it.
+    internal const string CodexInstall = "irm https://chatgpt.com/codex/install.ps1 | iex";
+    internal const string CodexUpgrade = "winget upgrade --id OpenAI.Codex --exact --source winget";
     internal const string ClaudeInstall = "irm https://claude.ai/install.ps1 | iex";
 
     internal static string? InstallCommand(SetupAction action) => action switch
@@ -28,9 +30,24 @@ internal static class SetupCheck
     };
 
     /// <summary>The CLI's own updater, run on the install Relay uses. Null for any other action.</summary>
-    internal static string? UpdateCommand(SetupAction action, string? executable) =>
-        executable is not null && action is SetupAction.UpdateCodex or SetupAction.UpdateClaude
-            ? $"& '{executable.Replace("'", "''")}' update" : null;
+    /// Codex's own "update" cannot tell how it was installed, so the way is detected here: the standalone installer (codex-package.json
+    /// beside bin) reruns that installer, npm and winget installs use npm and winget, anything else tries the CLI's own updater.
+    internal static string? UpdateCommand(SetupAction action, string? executable)
+    {
+        if (executable is null || action is not (SetupAction.UpdateCodex or SetupAction.UpdateClaude))
+            return null;
+        if (action == SetupAction.UpdateCodex)
+        {
+            var path = executable.Replace('/', '\\');
+            if (System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(path)) is { } root && File.Exists(System.IO.Path.Combine(root, "codex-package.json")))
+                return CodexInstall;
+            if (path.Contains(@"\npm\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\node_modules\", StringComparison.OrdinalIgnoreCase))
+                return "npm install --global @openai/codex@latest";
+            if (path.Contains(@"\WinGet\", StringComparison.OrdinalIgnoreCase))
+                return CodexUpgrade;
+        }
+        return $"& '{executable.Replace("'", "''")}' update";
+    }
 
     internal static IReadOnlyList<SetupItem> Build(bool gitFound, AgentStatus codex, AgentStatus claude, string? latestCodex = null, string? latestClaude = null)
     {
