@@ -173,7 +173,8 @@ public sealed class DesktopDemoTests
             await Until(() => switchAgent.IsEnabled);
             Assert.False(stop.IsVisible);
             Assert.True(Get<Button>(window, "SendButton").IsVisible);
-            Assert.Contains(checks.Items.Cast<DemoWindow.CheckRow>(), check => check.Status == CheckStatus.Unverified);
+            // The interrupted runs and the new one are the same check: one card, however many times it ran.
+            Assert.Single(checks.Items.Cast<DemoWindow.CheckRow>());
             Assert.False(Directory.Exists(noSaveDirectory));
             Click(switchAgent);
             await Until(() => preview.IsVisible && Get<Button>(window, "CancelPreviewButton").IsEnabled);
@@ -205,7 +206,7 @@ public sealed class DesktopDemoTests
             var files = Get<ItemsControl>(window, "FileRows").Items.Cast<string>();
             Assert.Contains("MM tracked.txt", files);
             Assert.Contains("?? notes.txt", files);
-            Assert.Contains(checks.Items.Cast<DemoWindow.CheckRow>(), check => check.Status == CheckStatus.Unverified);
+            Assert.Single(checks.Items.Cast<DemoWindow.CheckRow>()); // still the one card for the same check after the handoff
         }
         finally
         {

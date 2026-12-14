@@ -70,6 +70,13 @@ public sealed class TaskCoordinator
             Save(_task with { Checks = _task.Checks.Add(new TaskCheck(name, status)) });
     }
 
+    /// <summary>Drops recorded checks (all, or those of one command) from the task, for the Changes panel's Clear; nothing else changes.</summary>
+    public void ClearChecks(string? name = null)
+    {
+        lock (_gate)
+            Save(_task with { Checks = name is null ? [] : [.. _task.Checks.Where(check => check.Name != name)] });
+    }
+
     public void UpdateContext(string? correction, string? decision, string remainingWork)
     {
         lock (_gate)

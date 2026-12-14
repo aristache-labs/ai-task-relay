@@ -973,7 +973,7 @@ public sealed partial class DemoWindow : Window
         PaintAgent(Chat?.Snapshot.Active ?? _record.Agent);
         if (Live is null)
             Composer.Watermark = _record.Agent is { } replyingTo ? $"Reply to {replyingTo}…" : "Message…";
-        ChangesAgent.Text = _record.Agent is { } agent ? $"· {agent} active" : "";
+        ChangesAgent.Text = _record.Agent is { } agent ? $"by {agent}" : "";
         RailAgent.Text = _record.Agent is null ? "No active run" : $"{_record.Agent} · {(Live is null && Chat is null ? "simulated" : "live")}";
         if (Chat is { } live && live.Selection(live.Snapshot.Active) is { } chosen)
             RailAgent.Text = $"{live.Snapshot.Active} · live\n{chosen.Model} / {chosen.Effort}";
@@ -985,7 +985,7 @@ public sealed partial class DemoWindow : Window
         }
         else if (DemoComposerSettings.IsVisible)
             DemoComposerSelection.Text = "Simulated";
-        SetChangeRows(_record.Checks.TakeLast(4).Select(check => new CheckRow(check.Name, check.Status)).ToArray(), _changes);
+        SetChangeRows(GroupChecks(_record.Checks, Chat?.CheckRuns, _openChecks), _changes);
         RunsSection.IsVisible = Live is not null;
         if (Live is { } runs)
         {
@@ -1018,23 +1018,9 @@ public sealed partial class DemoWindow : Window
         CheckRows.ItemsSource = checks;
         FileRows.ItemsSource = files;
         NoChecks.IsVisible = checks.Count == 0;
+        ClearChecksButton.IsVisible = checks.Count > 0 && Chat is not null;
         NoFiles.IsVisible = files.Count == 0;
         FileCount.Text = files.Count == 1 ? "1 file" : $"{files.Count} files";
-    }
-
-    internal sealed record CheckRow(string Name, CheckStatus Status)
-    {
-        public IBrush StatusBrush => Status switch
-        {
-            CheckStatus.Passed => PassedBrush,
-            CheckStatus.Failed => FailedBrush,
-            CheckStatus.Unverified => UnverifiedBrush,
-            _ => Brushes.LightGray,
-        };
-
-        private static readonly IBrush PassedBrush = new SolidColorBrush(Color.Parse("#A3B49A"));
-        private static readonly IBrush FailedBrush = new SolidColorBrush(Color.Parse("#F2A3A3"));
-        private static readonly IBrush UnverifiedBrush = new SolidColorBrush(Color.Parse("#8FA3D6"));
     }
 
     private async Task Add(string author, string message, bool user = false)

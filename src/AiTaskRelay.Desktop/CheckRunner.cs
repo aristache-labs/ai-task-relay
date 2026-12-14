@@ -9,6 +9,9 @@ namespace AiTaskRelay.Desktop;
 /// <summary>One check's result: Passed only on exit code 0; a stop is Unverified, never Passed.</summary>
 internal sealed record CheckResult(CheckStatus Status, string Detail, string Output, TimeSpan Elapsed);
 
+/// <summary>One run of a check, kept while the chat is open so the Changes panel can show its summary, reason and output.</summary>
+internal sealed record CheckRun(string Name, CheckResult Result, DateTime At);
+
 /// <summary>
 /// Runs one approved check in the worktree under the writer lease, like an agent: its own Job Object, confirmed empty before the
 /// lease is released. Costs no model usage.

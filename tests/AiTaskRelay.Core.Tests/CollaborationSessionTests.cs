@@ -53,6 +53,76 @@ public sealed class CollaborationSessionTests
     }
 
     [Fact]
+    public async Task RerunChecksRecordsTheResultsButNeverStartsAFixJob()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            var ran = new List<string>();
+            Collaborate(session, _ => Failed, ran);
+            Assert.False(session.RerunChecks()); // nothing has run yet: there is no task to attach results to
+            Assert.True(session.Send("add a page"));
+            session.Collaborate = false; // so the turn itself runs no checks
+            Change(session, backend.Agents[0]);
+            await Until(() => !session.Snapshot.Busy);
+            Assert.Empty(ran);
+
+            Assert.True(session.RerunChecks());
+            await Until(() => !session.Snapshot.Busy);
+
+            Assert.Equal(["dotnet test"], ran);
+            Assert.Equal(CheckStatus.Failed, session.Record.Checks.Last().Status);
+            Assert.Single(backend.Agents); // no fix job went to the other agent
+            Assert.Equal("Checks failed. Send a follow-up or switch agent.", session.Snapshot.Status);
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
+    public async Task ClearChecksDropsRecordedChecksAndTheirDetailButNotWhileOneRuns()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            var gate = new TaskCompletionSource();
+            var hold = false;
+            Collaborate(session, _ => Passed);
+            session.Checks = ["dotnet test", "git status"];
+            var inner = session.RunCheck!;
+            session.RunCheck = async (command, stop) => { if (hold) await gate.Task; return await inner(command, stop); };
+            Assert.True(session.Send("add a page"));
+            session.Collaborate = false;
+            Change(session, backend.Agents[0]);
+            await Until(() => !session.Snapshot.Busy);
+
+            Assert.True(session.RerunChecks());
+            await Until(() => !session.Snapshot.Busy);
+            Assert.Equal(2, session.Record.Checks.Length);
+
+            Assert.True(session.ClearChecks("git status"));
+            Assert.Equal(["dotnet test"], session.Record.Checks.Select(check => check.Name));
+            Assert.Equal(["dotnet test"], session.CheckRuns.Select(run => run.Name));
+
+            hold = true;
+            Assert.True(session.RerunChecks());
+            Assert.False(session.ClearChecks()); // a check is running: refused, nothing lost
+            gate.SetResult();
+            await Until(() => !session.Snapshot.Busy);
+
+            Assert.True(session.ClearChecks());
+            Assert.Empty(session.Record.Checks);
+            Assert.Empty(session.CheckRuns);
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
     public async Task PassingChecksEndTheMessageWithoutASecondAgent()
     {
         if (!OperatingSystem.IsWindows())

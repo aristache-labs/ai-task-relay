@@ -16,7 +16,7 @@ public partial class DemoWindow
     private async Task RefreshDiffPanel(bool force = false)
     {
         var chatMode = Chat is not null;
-        DiffHeader.IsVisible = DiffSection.IsVisible = chatMode;
+        DiffHeader.IsVisible = DiffSection.IsVisible = SetUpChecksButton.IsVisible = chatMode;
         FilesLabel.IsVisible = FileRows.IsVisible = !chatMode;
         if (!chatMode)
             return;
@@ -66,6 +66,7 @@ public partial class DemoWindow
         var shown = filter.Length == 0 ? _panelFiles
             : [.. _panelFiles.Where(file => file.Relative.Contains(filter, StringComparison.OrdinalIgnoreCase))];
         DiffFiles.ItemsSource = shown;
+        DiffFilesLabel.Text = $"FILES · {_panelFiles.Count}";
         DiffEmpty.IsVisible = shown.Count == 0;
         DiffEmpty.Text = _panelFiles.Count == 0 ? "No changes yet." : "No files match the filter.";
     }
@@ -80,6 +81,31 @@ public partial class DemoWindow
     }
 
     private void RefreshDiffClicked(object? sender, RoutedEventArgs args) => _ = RefreshDiffPanel(force: true);
+
+    /// <summary>Writes the whole diff (every file this chat changed) to a .diff file and opens it in the default app.</summary>
+    private async void OpenDiffClicked(object? sender, RoutedEventArgs args)
+    {
+        if (string.IsNullOrEmpty(_panelPatch))
+        {
+            await Add("Relay", "There are no changes to open yet.");
+            return;
+        }
+        // One fixed file, overwritten each time, so pressing it again never piles up copies in Temp.
+        var path = Path.Combine(Path.GetTempPath(), "relay-changes.diff");
+        try { await File.WriteAllTextAsync(path, _panelPatch); }
+        catch (IOException) { await Add("Relay", "The diff file is open in another program. Close it and press Open diff again."); return; }
+        LinkActions.Open(path);
+    }
+
+    private void RerunChecksClicked(object? sender, RoutedEventArgs args)
+    {
+        if (Chat is not { } chat)
+            return;
+        if (!chat.RerunChecks())
+            _ = Add("Relay", chat.Checks.Count == 0
+                ? "No checks are approved for this project yet. Turn on Collaborate and approve its checks first."
+                : "Wait for the current turn or check to finish, then rerun.");
+    }
 
     private void OpenPanelFile(object? sender, RoutedEventArgs args)
     {

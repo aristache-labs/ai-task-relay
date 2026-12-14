@@ -36,7 +36,50 @@ internal sealed partial class LiveChatSession
         catch (Exception error) when (error is IOException or InvalidOperationException or ArgumentException) { return _worktree.Path; }
     }
 
+    /// <summary>Removes recorded checks (all, or one command's) from the list. Refused while a check is running, so a result is not lost.</summary>
+    internal bool ClearChecks(string? name = null)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _relay is null || _checking is not null)
+                return false;
+            _relay.ClearChecks(name);
+            _checkRuns.RemoveAll(run => name is null || run.Name == name);
+            _version++;
+            return true;
+        }
+    }
+
     private CancellationTokenSource? _checking;
+    private bool _manualCheck;
+    private readonly List<CheckRun> _checkRuns = [];
+    private const int MaxCheckRuns = 50;
+
+    /// <summary>Every check run of this chat so far (most recent last), with the result each one gave.</summary>
+    internal IReadOnlyList<CheckRun> CheckRuns
+    {
+        get { lock (_gate) return [.. _checkRuns]; }
+    }
+
+    /// <summary>
+    /// "Rerun checks" in the Changes panel: runs the approved checks now and records the results, but never starts a fix job.
+    /// False while a turn or a check runs, before the chat's first turn, or with no approved checks.
+    /// </summary>
+    internal bool RerunChecks()
+    {
+        AgentKind kind;
+        lock (_gate)
+        {
+            if (_disposed || _relay is null || _current is not null || _checking is not null || Checks.Count == 0)
+                return false;
+            kind = _relay.Task.Agent ?? _active;
+            _checking = new CancellationTokenSource();
+            _manualCheck = true;
+            _version++;
+        }
+        _ = Task.Run(() => VerifyAsync(kind));
+        return true;
+    }
     private int _round;
     private (AgentKind Kind, PermissionMode Mode)? _review;
 
@@ -104,6 +147,9 @@ internal sealed partial class LiveChatSession
                 if (_disposed)
                     return;
                 _relay!.AddCheck(command, result.Status);
+                _checkRuns.Add(new CheckRun(command, result, DateTime.Now));
+                if (_checkRuns.Count > MaxCheckRuns)
+                    _checkRuns.RemoveAt(0);
                 _relay.AppendMessage(new TaskMessage("Relay", Describe(command, result)));
                 _version++;
             }
@@ -126,6 +172,13 @@ internal sealed partial class LiveChatSession
         _version++;
         if (_disposed)
             return;
+        // A manual rerun only reports: no fix job, and the last turn's routing stats keep that turn's own result.
+        if (_manualCheck)
+        {
+            _manualCheck = false;
+            _status = stopped ? "Checks stopped, not verified." : failures.Count == 0 ? "The checks passed." : "Checks failed. Send a follow-up or switch agent.";
+            return;
+        }
         Checked(stopped ? "stopped" : failures.Count == 0 ? "passed" : "failed", _round);
         if (stopped || failures.Count == 0)
         {
