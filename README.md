@@ -1,26 +1,37 @@
 <div align="center">
 
+<img src="docs/logo.png" width="76" alt="AI Task Relay">
+
 # AI Task Relay · One task, one conversation
 
 <em>Continue a coding task between agents, with a reviewed handoff and the same working files.</em>
 
 <br />
 
-<a href="#local-setup">Run the Windows demo</a>
+<a href="https://github.com/aristache-labs/ai-task-relay/releases/latest">Download for Windows 11</a>
+
+<br /><br />
+
+<img src="docs/relay-window.png" width="100%" alt="AI Task Relay window: a project sidebar, the shared conversation with a Codex to Claude handoff, the composer with Stop and Switch agent, and the Changes &amp; Checks panel">
+
+<sub>Preview from Demo mode with simulated agents.</sub>
 
 <br />
 
-![Status](https://img.shields.io/badge/Status-Live%20chat-76f5e1?style=flat-square&labelColor=0f6e68)
+![CI](https://shields.io/github/actions/workflow/status/aristache-labs/ai-task-relay/ci.yml?branch=master&style=flat-square&label=CI&labelColor=0f6e68)
+![Release](https://shields.io/github/v/release/aristache-labs/ai-task-relay?style=flat-square&label=Release&labelColor=0f6e68&color=76f5e1)
 ![Stars](https://shields.io/github/stars/aristache-labs/ai-task-relay?style=flat-square&labelColor=0f6e68&color=76f5e1)
+![Contributors](https://shields.io/github/contributors/aristache-labs/ai-task-relay?style=flat-square&labelColor=0f6e68&color=76f5e1)
 ![Last commit](https://shields.io/github/last-commit/aristache-labs/ai-task-relay?style=flat-square&labelColor=0f6e68&color=76f5e1)
 ![Issues](https://shields.io/github/issues/aristache-labs/ai-task-relay?style=flat-square&labelColor=0f6e68&color=76f5e1)
+![Watchers](https://shields.io/github/watchers/aristache-labs/ai-task-relay?style=flat-square&labelColor=0f6e68&color=76f5e1)
 
 <strong>C# &middot; .NET 10 &middot; Avalonia &middot; Windows 11 x64</strong><br>
 <sub>Live chat runs Codex and Claude Code on your own project, each task in its own Git worktree. A Demo mode with fake agents needs no sign-in. Offline tests exercise task handoffs, Windows process containment, provider protocol fixtures, encrypted checkpoints, and desktop interactions.</sub>
 
 <br />
 
-[Stack](#stack) &middot; [The app](#the-app) &middot; [Local setup](#local-setup) &middot; [Privacy](#privacy) &middot; [FAQ](#faq)
+[Stack](#stack) &middot; [The app](#the-app) &middot; [Local setup](#local-setup) &middot; [Install](#install) &middot; [Privacy](#privacy) &middot; [FAQ](#faq)
 
 <br />
 </div>
@@ -211,7 +222,7 @@ See the [Changesets getting-started guide](https://changesets.dev/guide/getting-
 
 ## Install
 
-Build and run the demo from source using [Local setup](#local-setup), or publish a self-contained Windows x64 build (no .NET runtime needed on the target machine):
+Download `AiTaskRelay-<version>-win-x64.zip` from the [latest release](https://github.com/aristache-labs/ai-task-relay/releases/latest) and unzip it anywhere. Or build and run from source using [Local setup](#local-setup), or publish a self-contained Windows x64 build (no .NET runtime needed on the target machine):
 
 ```powershell
 dotnet publish .\src\AiTaskRelay.Desktop\AiTaskRelay.Desktop.csproj -p:PublishProfile=win-x64
@@ -325,7 +336,7 @@ A repository license has yet to be added. Dependencies retain their respective l
 
 ## Support the project
 
-A star on [the repository][repo] helps others find AI Task Relay. Bug reports and reproducible offline test cases help improve the demo.
+A star on [the repository][repo] helps others find AI Task Relay. Bug reports and reproducible offline test cases help improve the app.
 
 ## Connect
 
