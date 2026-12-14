@@ -352,6 +352,15 @@ public sealed class CodexAdapter(
                         lastMessageItem = itemId;
                         messageDelta(parameters.GetProperty("delta").GetString()!);
                     }
+                    // Plan mode's proposed plan is its own item, not a message; the completed item's text is authoritative.
+                    if (method == "item/completed" && Text(parameters, "turnId") == turnId && parameters.TryGetProperty("item", out var planItem) &&
+                        Text(planItem, "type") == "plan" && Text(planItem, "text") is { Length: > 0 } planText)
+                    {
+                        if (lastMessageItem is not null)
+                            messageDelta("\n\n");
+                        lastMessageItem = Text(planItem, "id");
+                        messageDelta(planText);
+                    }
                     if (method == "thread/tokenUsage/updated" && Text(parameters, "turnId") == turnId && parameters.TryGetProperty("tokenUsage", out var tokens))
                         TokensUsed = CodexRoute.DescribeTokens(tokens) ?? TokensUsed;
                     if (method == "account/rateLimits/updated")

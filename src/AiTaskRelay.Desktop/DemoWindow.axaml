@@ -364,6 +364,42 @@
       <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="14" />
     </Style>
+    <!-- Question options: one bordered row each, numbered; the picked one gets the accent border. -->
+    <Style Selector="ToggleButton.choice">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="12,9" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="#262523" />
+      <Setter Property="BorderBrush" Value="#34322F" />
+    </Style>
+    <Style Selector="ToggleButton.choice:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2C2B28" />
+      <Setter Property="BorderBrush" Value="#4A4743" />
+    </Style>
+    <Style Selector="ToggleButton.choice:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2F2A25" />
+      <Setter Property="BorderBrush" Value="#D4926F" />
+    </Style>
+    <Style Selector="ToggleButton.choice:checked TextBlock.choiceNumber">
+      <Setter Property="Foreground" Value="#D4926F" />
+    </Style>
+    <Style Selector="Border.step">
+      <Setter Property="Background" Value="#2A2926" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="9,3" />
+    </Style>
+    <Style Selector="Border.step.current">
+      <Setter Property="Background" Value="#3A322B" />
+    </Style>
+    <Style Selector="Border.detail">
+      <Setter Property="Background" Value="#1A1918" />
+      <Setter Property="BorderBrush" Value="#2B2A27" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="10,8" />
+    </Style>
     <Style Selector="TextBlock.added">
       <Setter Property="Foreground" Value="#A3B49A" />
     </Style>
@@ -844,13 +880,22 @@
         <Border x:Name="ApprovalCard" Grid.Row="2" Classes="card" Margin="0,0,0,8" IsVisible="False">
           <StackPanel Spacing="8">
             <TextBlock x:Name="ApprovalTitle" Text="Simulated approval · continue the fixture check" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock x:Name="ApprovalDetail" Classes="muted" FontFamily="Consolas" TextWrapping="Wrap" IsVisible="False" />
+            <Border Classes="detail" IsVisible="{Binding IsVisible, ElementName=ApprovalDetail}">
+              <ScrollViewer MaxHeight="260">
+                <SelectableTextBlock x:Name="ApprovalDetail" Foreground="#CFCAC2" FontFamily="Consolas,Cascadia Mono,monospace" FontSize="12.5"
+                                     TextWrapping="Wrap" IsVisible="False" />
+              </ScrollViewer>
+            </Border>
             <ScrollViewer x:Name="ApprovalPlanScroll" MaxHeight="360" IsVisible="False">
               <SelectableTextBlock x:Name="ApprovalPlan" TextWrapping="Wrap" AutomationProperties.Name="Proposed plan" />
             </ScrollViewer>
-            <StackPanel x:Name="ApprovalQuestions" Spacing="14" IsVisible="False" />
+            <WrapPanel x:Name="QuestionSteps" ItemSpacing="6" IsVisible="False" />
+            <Panel x:Name="ApprovalQuestions" IsVisible="False" />
             <StackPanel Orientation="Horizontal" Spacing="7">
+              <Button x:Name="BackQuestionButton" Content="Back" Click="BackQuestion" IsVisible="False" />
               <Button x:Name="ApproveButton" Content="Approve" Click="Approve" />
+              <Button x:Name="PlanAcceptEditsButton" Content="Approve · accept edits" Click="ApprovePlanAcceptEdits" IsVisible="False" />
+              <Button x:Name="PlanAskButton" Content="Approve · ask before edits" Click="ApprovePlanAsk" IsVisible="False" />
               <Button x:Name="DenyButton" Content="Deny" Click="Deny" />
               <Button x:Name="DisconnectButton" Content="Simulate disconnect" Click="Disconnect" />
             </StackPanel>

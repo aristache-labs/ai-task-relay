@@ -125,7 +125,7 @@ public sealed class CodexPlanModeTests
         await codex.Completion!.WaitAsync(TimeSpan.FromSeconds(15));
 
         Assert.Equal("Skip or mask?", asked);
-        Assert.Contains("answered Skip", deltas);
+        Assert.Equal(["answered Skip", "\n\n", "# Plan\n1. Test it"], deltas);
         Assert.Equal(RunOutcome.Completed, coordinator.Task.Outcome);
     }
 }

@@ -220,7 +220,8 @@ internal static class CodexStdioFixture
             } });
             using var answer = JsonDocument.Parse(await Console.In.ReadLineAsync() ?? throw new EndOfStreamException());
             var chosen = answer.RootElement.GetProperty("result").GetProperty("answers").GetProperty("passwords").GetProperty("answers")[0].GetString();
-            await Write(new { method = "item/agentMessage/delta", @params = new { threadId = "thread", turnId = "turn", delta = "answered " + chosen } });
+            await Write(new { method = "item/agentMessage/delta", @params = new { threadId = "thread", turnId = "turn", itemId = "m1", delta = "answered " + chosen } });
+            await Write(new { method = "item/completed", @params = new { threadId = "thread", turnId = "turn", item = new { type = "plan", id = "p1", text = "# Plan\n1. Test it" } } });
             await Finish("completed");
             return 0;
         }

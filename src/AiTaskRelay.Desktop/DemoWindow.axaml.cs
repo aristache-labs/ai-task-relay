@@ -928,10 +928,13 @@ public sealed partial class DemoWindow : Window
     }
     private void Approve(object? sender, RoutedEventArgs args)
     {
-        if (Chat is { Snapshot.Approval: { } approval } chat && !CollectAnswers(approval))
+        if (Chat is { Snapshot.Approval: { } approval } && !CollectAnswers(approval))
             return;
-        if (Chat is { Snapshot.Approval: { Plan: not null } plan } live)
-            LeavePlanMode(live, plan.Agent);
+        if (Chat is { Snapshot.Approval: { Plan: not null, Agent: AgentKind.Claude } })
+        {
+            ApprovePlan(PermissionMode.Auto);
+            return;
+        }
         DecideApproval("Approved for the simulated run.", true);
     }
     private void Deny(object? sender, RoutedEventArgs args) => DecideApproval("Denied for the simulated run.", false);

@@ -101,6 +101,9 @@ public sealed class ClaudeCodeAdapter(
     /// </summary>
     public Func<string, JsonElement, JsonElement>? AllowedInput { get; init; }
 
+    /// <summary>Live chat only: a --permission-mode value the session switches to when this approved tool call goes through.</summary>
+    public Func<string, string?>? ModeAfter { get; init; }
+
     public Action<string, string>? Activity { get; init; }
 
     internal static string Step(JsonElement block)
@@ -179,7 +182,7 @@ public sealed class ClaudeCodeAdapter(
                         {
                             var accepted = await approval.Decision;
                             var allowed = accepted && AllowedInput is { } answer ? answer(approval.Tool, approval.Input) : approval.Input;
-                            if (await SendApproval(approval.Id, allowed, accepted, nextLine))
+                            if (await SendApproval(approval.Id, allowed, accepted, nextLine, accepted ? ModeAfter?.Invoke(approval.Tool) : null))
                             {
                                 approvalReplySent = true;
                                 pending = null;
@@ -366,11 +369,13 @@ public sealed class ClaudeCodeAdapter(
         }
     }
 
-    private Task<bool> SendApproval(string? id, JsonElement input, bool accepted, Task? pendingRead = null) =>
+    private Task<bool> SendApproval(string? id, JsonElement input, bool accepted, Task? pendingRead = null, string? mode = null) =>
         WriteUnlessReadReady(_send, pendingRead, () =>
         {
             object decision = accepted && Volatile.Read(ref _interruptSent) == 0
-                ? new { behavior = "allow", updatedInput = input }
+                ? mode is null
+                    ? new { behavior = "allow", updatedInput = input }
+                    : new { behavior = "allow", updatedInput = input, updatedPermissions = new[] { new { type = "setMode", mode, destination = "session" } } }
                 : new { behavior = "deny", message = "Denied by Relay operator." };
             return WriteFrame(new { type = "control_response", response = new { subtype = "success", request_id = id, response = decision } });
         });

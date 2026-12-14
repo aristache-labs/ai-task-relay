@@ -133,7 +133,10 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
             {
                 ChatQuestions.ClaudeAsk => new ChatApproval(AgentKind.Claude, "Answer questions", "", Questions: ChatQuestions.FromClaude(input)),
                 ChatQuestions.ClaudeExitPlan when ChatQuestions.ClaudePlan(input) is { } plan => new ChatApproval(AgentKind.Claude, "Approve plan", "", Plan: plan),
-                _ => new ChatApproval(AgentKind.Claude, tool, Clip(input.ValueKind == JsonValueKind.Object ? input.GetRawText() : tool)),
+                _ => ClaudeApprovals.Describe(tool, input, context.Worktree?.Path) switch
+                {
+                    var (action, detail) => new ChatApproval(AgentKind.Claude, action, detail),
+                },
             }),
             context.Delta, context.TurnEnded,
             _ => context.Note("Claude withdrew its permission request."),
@@ -148,6 +151,8 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
                 // Approving AskUserQuestion without answers would let Claude go on with none; the card requires one per question.
                 AllowedInput = (tool, input) => tool == ChatQuestions.ClaudeAsk && asked is { Questions: not null } request
                     ? ChatQuestions.WithClaudeAnswers(input, request.Reply.Answers) : input,
+                // An approved plan can switch this running session out of plan mode right away, as Claude's own app does.
+                ModeAfter = tool => tool == ChatQuestions.ClaudeExitPlan && asked?.Reply.NextMode is { } next ? PermissionModes.ClaudeFlag(next) : null,
             };
         return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.SessionId, () => reported, () => usage, () => adapter.Limits);
     }

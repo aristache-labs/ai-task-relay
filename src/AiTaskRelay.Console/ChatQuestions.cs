@@ -13,6 +13,9 @@ internal sealed record ChatQuestion(string Id, string Header, string Question, I
 internal sealed class ChatReply
 {
     public IReadOnlyDictionary<string, string[]> Answers { get; set; } = new Dictionary<string, string[]>();
+
+    /// <summary>For an approved plan: the mode to continue in.</summary>
+    public PermissionMode? NextMode { get; set; }
 }
 
 /// <summary>Reads Claude's AskUserQuestion / ExitPlanMode input and Codex's request_user_input params, and builds the replies they expect.</summary>
