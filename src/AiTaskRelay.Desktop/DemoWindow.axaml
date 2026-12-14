@@ -1035,7 +1035,7 @@
             <ScrollViewer HorizontalScrollBarVisibility="Disabled">
               <StackPanel Spacing="12" Margin="16,12">
 <DockPanel>
-                  <Button x:Name="ClearChecksButton" DockPanel.Dock="Right" Classes="tool" Content="Clear" FontSize="12" Padding="8,2" IsVisible="False"
+                  <Button x:Name="ClearChecksButton" DockPanel.Dock="Right" Classes="tool" Content="Clear" FontSize="12" Width="NaN" Height="26" Padding="10,0" IsVisible="False"
                           Click="ClearChecksClicked" AutomationProperties.Name="Clear all checks" ToolTip.Tip="Remove every check from this list" />
                   <TextBlock Text="CHECKS" Classes="label" VerticalAlignment="Center" />
                 </DockPanel>
@@ -1087,7 +1087,7 @@
                                 <TextBlock Text="{Binding History}" FontFamily="Consolas" FontSize="11.5" LineHeight="18" />
                               </StackPanel>
                               <TextBlock Text="Details are kept only while this chat is open." IsVisible="{Binding !HasHistory}" Classes="muted" FontSize="11.5" />
-                              <Button Content="Remove this check" HorizontalAlignment="Left" Classes="tool" FontSize="12" Padding="8,3"
+                              <Button Content="Remove this check" HorizontalAlignment="Left" Classes="tool" FontSize="12" Width="NaN" Height="26" Padding="10,0"
                                       Click="RemoveCheckClicked" AutomationProperties.Name="Remove this check from the list" />
                             </StackPanel>
                           </Border>
