@@ -44,11 +44,13 @@ public partial class DemoWindow
     private void ShowQuestion()
     {
         var panels = QuestionPanels;
+        QuestionCounter.IsVisible = panels.Count > 1;
         if (panels.Count == 0)
         {
             BackQuestionButton.IsVisible = false;
             return;
         }
+        QuestionCounter.Text = $"{_questionIndex + 1}/{panels.Count}";
         for (var i = 0; i < panels.Count; i++)
             panels[i].IsVisible = i == _questionIndex;
         var last = _questionIndex == panels.Count - 1;

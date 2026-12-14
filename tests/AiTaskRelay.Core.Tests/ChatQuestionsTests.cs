@@ -105,7 +105,7 @@ public sealed class AsyncQuestionSessionTests
             await LiveChatSessionTests.Until(() => !session.Snapshot.Busy);
             Assert.Same(asked, session.Snapshot.Approval); // still open after the turn
 
-            backend.AskedLater = null; // the fake would ask again in the next turn
+            (backend.AskedLater, backend.AskApproval) = (null, false); // the fake would ask again in the next turn
             asked!.Reply.Answers = new Dictionary<string, string[]> { ["q0"] = ["Large"] };
             session.DecideFromOperator(true);
             await LiveChatSessionTests.Until(() => backend.Agents.Count == 2 && backend.Agents[1].Run is not null);
@@ -168,6 +168,7 @@ public sealed class PlanSwitchAndFileTests
                 Assert.Equal(folder, Path.GetDirectoryName(file));
                 Assert.EndsWith("-smoke-test.md", file);
                 Assert.Equal("## Smoke test\n\n1. Run it", File.ReadAllText(file));
+                Assert.Equal(file, session.Record.PlanFile); // saved with the chat, so it comes back when the chat is reopened
             }
             backend.Cleanup();
         }

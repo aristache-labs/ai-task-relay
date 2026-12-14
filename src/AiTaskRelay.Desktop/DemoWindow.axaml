@@ -888,7 +888,16 @@
         </Grid>
         <Border x:Name="ApprovalCard" Grid.Row="2" Classes="card" Margin="0,0,0,8" IsVisible="False">
           <StackPanel Spacing="8">
-            <TextBlock x:Name="ApprovalTitle" Text="Simulated approval · continue the fixture check" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <DockPanel>
+              <!-- Questions: back and "1/3" in the top-right corner, like Codex's question card. -->
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <Button x:Name="BackQuestionButton" Classes="tool" Content="‹" FontSize="16" Width="26" Height="24" Padding="0"
+                        HorizontalContentAlignment="Center" Click="BackQuestion" IsVisible="False"
+                        AutomationProperties.Name="Previous question" ToolTip.Tip="Previous question" />
+                <TextBlock x:Name="QuestionCounter" Classes="muted" FontSize="12.5" VerticalAlignment="Center" IsVisible="False" />
+              </StackPanel>
+              <TextBlock x:Name="ApprovalTitle" Text="Simulated approval · continue the fixture check" FontWeight="SemiBold" TextWrapping="Wrap" />
+            </DockPanel>
             <Border Classes="detail" IsVisible="{Binding IsVisible, ElementName=ApprovalDetail}">
               <ScrollViewer MaxHeight="260">
                 <SelectableTextBlock x:Name="ApprovalDetail" Foreground="#CFCAC2" FontFamily="Consolas,Cascadia Mono,monospace" FontSize="12.5"
@@ -901,7 +910,6 @@
             <WrapPanel x:Name="QuestionSteps" ItemSpacing="6" IsVisible="False" />
             <Panel x:Name="ApprovalQuestions" IsVisible="False" />
             <StackPanel Orientation="Horizontal" Spacing="7">
-              <Button x:Name="BackQuestionButton" Content="Back" Click="BackQuestion" IsVisible="False" />
               <Button x:Name="ApproveButton" Content="Approve" Click="Approve" />
               <Button x:Name="PlanAcceptEditsButton" Content="Approve · accept edits" Click="ApprovePlanAcceptEdits" IsVisible="False" />
               <Button x:Name="PlanAskButton" Content="Approve · ask before edits" Click="ApprovePlanAsk" IsVisible="False" />

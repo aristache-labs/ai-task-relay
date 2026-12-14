@@ -68,6 +68,7 @@ internal sealed partial class LiveChatSession : IRelaySession
         lock (_gate)
         {
             _planFile = path;
+            _relay?.SetPlanFile(path);
             _version++;
         }
     }
@@ -251,7 +252,7 @@ internal sealed partial class LiveChatSession : IRelaySession
             {
                 var reply = _streaming?.ToString() ?? "";
                 return new(_version, _active, _current is not null || _checking is not null, reply, _approval?.Request ?? _asked?.Request, _status, _activity, _activitySince,
-                    reply.Length >= _publishedReplyLength ? reply[_publishedReplyLength..] : reply, _planFile);
+                    reply.Length >= _publishedReplyLength ? reply[_publishedReplyLength..] : reply, _planFile ?? _relay?.Task.PlanFile);
             }
         }
     }

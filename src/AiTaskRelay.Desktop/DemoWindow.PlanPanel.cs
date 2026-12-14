@@ -14,7 +14,18 @@ public partial class DemoWindow
     private void ShowPlanFile(string? path)
     {
         PlanToggle.IsVisible = path is not null;
-        if (path is null || path == _shownPlan)
+        if (path is null)
+        {
+            // Another chat with no plan: drop this one's panel.
+            if (_shownPlan is not null)
+            {
+                _shownPlan = null;
+                PlanBlocks.ItemsSource = null;
+                ShowPlan(false);
+            }
+            return;
+        }
+        if (path == _shownPlan)
             return;
         _shownPlan = path;
         string text;

@@ -44,6 +44,8 @@ public sealed record TaskRecord(string Request)
     public string? FixtureDirectory { get; init; }
     /// <summary>Each agent's provider session id (Codex thread, Claude session), so a saved chat can resume it.</summary>
     public ImmutableDictionary<AgentKind, string> ProviderSessions { get; init; } = ImmutableDictionary<AgentKind, string>.Empty;
+    /// <summary>The chat's latest plan (.md), so the Plan panel comes back when the chat is reopened.</summary>
+    public string? PlanFile { get; init; }
 
     internal TaskRecord InterruptChecks() => this with
     {

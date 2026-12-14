@@ -107,6 +107,13 @@ public sealed class TaskCoordinator
                 Save(_task with { ProviderSessions = _task.ProviderSessions.SetItem(kind, session) });
     }
 
+    public void SetPlanFile(string path)
+    {
+        lock (_gate)
+            if (_task.PlanFile != path)
+                Save(_task with { PlanFile = path });
+    }
+
     public void AppendMessage(TaskMessage message, bool includeAsCorrection = false)
     {
         lock (_gate)

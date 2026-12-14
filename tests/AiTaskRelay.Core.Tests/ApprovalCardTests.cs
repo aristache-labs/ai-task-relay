@@ -48,6 +48,7 @@ public sealed class ApprovalCardTests
             var questions = Get<Panel>(window, "ApprovalQuestions");
             var visible = () => questions.Children.OfType<StackPanel>().Single(panel => panel.IsVisible);
             Assert.Equal("Next", approve.Content);
+            Assert.Equal("1/2", Get<TextBlock>(window, "QuestionCounter").Text);
 
             Click(approve); // nothing picked yet
             Assert.Null(agent.Approved);
@@ -58,6 +59,7 @@ public sealed class ApprovalCardTests
             Click(approve);
             Assert.Equal("Submit answers", approve.Content);
             Assert.True(Get<Button>(window, "BackQuestionButton").IsVisible);
+            Assert.Equal("2/2", Get<TextBlock>(window, "QuestionCounter").Text);
 
             foreach (var option in visible().Children.OfType<ToggleButton>())
                 option.IsChecked = true;
