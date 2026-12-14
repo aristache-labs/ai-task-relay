@@ -137,6 +137,22 @@ public sealed class PlainFolderTests : IDisposable
     }
 
     [Fact]
+    public void RepeatedChecksCollapseToOneCardWithTheLatestResultAndARunCount()
+    {
+        var rows = DemoWindow.GroupChecks(
+        [
+            new("dotnet test", CheckStatus.Failed), new("git status", CheckStatus.Passed),
+            new("dotnet test", CheckStatus.Passed), new("dotnet test", CheckStatus.Passed),
+        ]);
+
+        Assert.Equal(["git status", "dotnet test"], rows.Select(row => row.Name)); // ordered by each check's latest run
+        Assert.Equal((CheckStatus.Passed, 3), (rows[1].Status, rows[1].Runs));
+        Assert.Equal((CheckStatus.Passed, 1), (rows[0].Status, rows[0].Runs));
+        Assert.True(rows[1].Repeated);
+        Assert.False(rows[0].Repeated);
+    }
+
+    [Fact]
     public void NewAndDeletedBinaryFilesKeepTheirPathsInTheChangesPanel()
     {
         var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "binary")).FullName;

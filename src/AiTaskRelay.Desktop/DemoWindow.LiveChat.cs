@@ -13,6 +13,7 @@ public sealed partial class DemoWindow
     private ILiveChatBackend? _chatBackend;
     private GitWorktree? _chatWorktree;
     private ChatHistory? _chatHistory;
+    private string? _workspaceProject;
     private string? _chatsRoot;
     private AgentKind _chatFirst;
     private bool _updatingChatPicker;
@@ -77,7 +78,7 @@ public sealed partial class DemoWindow
         ProjectName.Text = Path.GetFileName((history?.Repository ?? worktree.Path).TrimEnd(Path.DirectorySeparatorChar));
         LinkActions.BaseFolder = worktree.Path;
         RenderTerminal();
-        WorkspaceLabel.Text = worktree.PrivateGitDirectory is null ? "linked worktree" : "folder · edited in place";
+        ShowWorkspace(history?.Repository ?? worktree.Path, worktree.Path, worktree.PrivateGitDirectory is not null);
         var session = await Task.Run(() => new LiveChatSession(backend, worktree, first, history is { IsUnsaved: true } ? null : history?.Store));
         _session = session;
         foreach (var kind in new[] { AgentKind.Codex, AgentKind.Claude })
@@ -355,6 +356,10 @@ public sealed partial class DemoWindow
         ReviewDemoSelectionButton.IsEnabled = enabled && _demoPreviewReceiver is not null && _preview is null;
         ChatPicker.IsEnabled = enabled && !snapshot.Busy;
         RerunChecksButton.IsEnabled = enabled && !snapshot.Busy && chat.Checks.Count > 0 && chat.Record.Agent is not null;
+        ToolTip.SetTip(RerunChecksButton, chat.Checks.Count == 0 ? "No checks are set up yet. Use Set up checks… above."
+            : snapshot.Busy ? "Wait for the current turn or check to finish."
+            : chat.Record.Agent is null ? "Send a message first."
+            : "Run the approved checks again. Nothing is changed and no fix job starts.");
         // Switching chats waits for the running turn: the other chats and projects grey out until it ends.
         var canLeave = !snapshot.Busy && !_writerHeld;
         foreach (var other in new Control[] { PastChatsAbove, PastChats, OtherProjectsSection, NewChatButton })
@@ -867,5 +872,24 @@ public sealed partial class DemoWindow
         chat.SetPreference(AgentKind.Codex, chat.Preference(AgentKind.Codex) with { PreferredModel = (CodexPreferredModel.SelectedItem as ModelOption)?.Id, Enabled = CodexEnabled.IsChecked != false });
         chat.SetPreference(AgentKind.Claude, chat.Preference(AgentKind.Claude) with { PreferredModel = (ClaudePreferredModel.SelectedItem as ModelOption)?.Id, Enabled = ClaudeEnabled.IsChecked != false });
         _pickerFor = null;
+    }
+
+    /// <summary>
+    /// The top bar's "where are we working" label: the project's folder, shortened from the left so it never crowds the buttons,
+    /// and whether Relay edits it in place or in a linked worktree. The tooltip has the full paths; a click offers open and copy.
+    /// </summary>
+    private void ShowWorkspace(string project, string worktree, bool inPlace)
+    {
+        _workspaceProject = project;
+        var parts = project.TrimEnd('\\', '/').Split('\\', '/');
+        var shown = parts.Length <= 4 ? project.TrimEnd('\\', '/') : "…\\" + string.Join('\\', parts[^3..]);
+        WorkspaceLabel.Text = $"{shown}  ·  {(inPlace ? "edited in place" : "linked worktree")}";
+        ToolTip.SetTip(WorkspaceLabel, inPlace || worktree == project ? project : $"Project: {project}\nWorktree: {worktree}");
+    }
+
+    private void WorkspaceClicked(object? sender, Avalonia.Input.PointerPressedEventArgs args)
+    {
+        if (_workspaceProject is { } project && sender is Control label && args.GetCurrentPoint(label).Properties.IsLeftButtonPressed)
+            LinkActions.Menu(project, label).Open(label);
     }
 }

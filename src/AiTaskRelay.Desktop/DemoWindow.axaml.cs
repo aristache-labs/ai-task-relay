@@ -985,7 +985,7 @@ public sealed partial class DemoWindow : Window
         }
         else if (DemoComposerSettings.IsVisible)
             DemoComposerSelection.Text = "Simulated";
-        SetChangeRows(_record.Checks.TakeLast(4).Select(check => new CheckRow(check.Name, check.Status)).ToArray(), _changes);
+        SetChangeRows(GroupChecks(_record.Checks, Chat?.CheckRuns, _openChecks), _changes);
         RunsSection.IsVisible = Live is not null;
         if (Live is { } runs)
         {
@@ -1018,32 +1018,9 @@ public sealed partial class DemoWindow : Window
         CheckRows.ItemsSource = checks;
         FileRows.ItemsSource = files;
         NoChecks.IsVisible = checks.Count == 0;
+        ClearChecksButton.IsVisible = checks.Count > 0 && Chat is not null;
         NoFiles.IsVisible = files.Count == 0;
         FileCount.Text = files.Count == 1 ? "1 file" : $"{files.Count} files";
-    }
-
-    internal sealed record CheckRow(string Name, CheckStatus Status)
-    {
-        /// <summary>The chip text: a check that did not finish is "Needs rerun", like the design.</summary>
-        public string Label => Status switch
-        {
-            CheckStatus.Passed => "✓ Passed",
-            CheckStatus.Failed => "✗ Failed",
-            CheckStatus.Unverified => "Needs rerun",
-            _ => "Running…",
-        };
-
-        public IBrush StatusBrush => Status switch
-        {
-            CheckStatus.Passed => PassedBrush,
-            CheckStatus.Failed => FailedBrush,
-            CheckStatus.Unverified => UnverifiedBrush,
-            _ => Brushes.LightGray,
-        };
-
-        private static readonly IBrush PassedBrush = new SolidColorBrush(Color.Parse("#A3B49A"));
-        private static readonly IBrush FailedBrush = new SolidColorBrush(Color.Parse("#F2A3A3"));
-        private static readonly IBrush UnverifiedBrush = new SolidColorBrush(Color.Parse("#8FA3D6"));
     }
 
     private async Task Add(string author, string message, bool user = false)

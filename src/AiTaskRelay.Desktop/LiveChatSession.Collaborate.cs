@@ -36,8 +36,30 @@ internal sealed partial class LiveChatSession
         catch (Exception error) when (error is IOException or InvalidOperationException or ArgumentException) { return _worktree.Path; }
     }
 
+    /// <summary>Removes recorded checks (all, or one command's) from the list. Refused while a check is running, so a result is not lost.</summary>
+    internal bool ClearChecks(string? name = null)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _relay is null || _checking is not null)
+                return false;
+            _relay.ClearChecks(name);
+            _checkRuns.RemoveAll(run => name is null || run.Name == name);
+            _version++;
+            return true;
+        }
+    }
+
     private CancellationTokenSource? _checking;
     private bool _manualCheck;
+    private readonly List<CheckRun> _checkRuns = [];
+    private const int MaxCheckRuns = 50;
+
+    /// <summary>Every check run of this chat so far (most recent last), with the result each one gave.</summary>
+    internal IReadOnlyList<CheckRun> CheckRuns
+    {
+        get { lock (_gate) return [.. _checkRuns]; }
+    }
 
     /// <summary>
     /// "Rerun checks" in the Changes panel: runs the approved checks now and records the results, but never starts a fix job.
@@ -125,6 +147,9 @@ internal sealed partial class LiveChatSession
                 if (_disposed)
                     return;
                 _relay!.AddCheck(command, result.Status);
+                _checkRuns.Add(new CheckRun(command, result, DateTime.Now));
+                if (_checkRuns.Count > MaxCheckRuns)
+                    _checkRuns.RemoveAt(0);
                 _relay.AppendMessage(new TaskMessage("Relay", Describe(command, result)));
                 _version++;
             }

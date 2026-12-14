@@ -16,7 +16,7 @@ public partial class DemoWindow
     private async Task RefreshDiffPanel(bool force = false)
     {
         var chatMode = Chat is not null;
-        DiffHeader.IsVisible = DiffSection.IsVisible = chatMode;
+        DiffHeader.IsVisible = DiffSection.IsVisible = SetUpChecksButton.IsVisible = chatMode;
         FilesLabel.IsVisible = FileRows.IsVisible = !chatMode;
         if (!chatMode)
             return;
@@ -90,8 +90,10 @@ public partial class DemoWindow
             await Add("Relay", "There are no changes to open yet.");
             return;
         }
-        var path = Path.Combine(Path.GetTempPath(), $"relay-changes-{DateTime.Now:yyyyMMdd-HHmmss}.diff");
-        await File.WriteAllTextAsync(path, _panelPatch);
+        // One fixed file, overwritten each time, so pressing it again never piles up copies in Temp.
+        var path = Path.Combine(Path.GetTempPath(), "relay-changes.diff");
+        try { await File.WriteAllTextAsync(path, _panelPatch); }
+        catch (IOException) { await Add("Relay", "The diff file is open in another program. Close it and press Open diff again."); return; }
         LinkActions.Open(path);
     }
 
