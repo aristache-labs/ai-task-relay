@@ -532,11 +532,20 @@ public sealed partial class DemoWindow
         var all = await Task.Run(() => ChatHistory.List(root, current.Repository));
         RailTaskTitle.Text = all.FirstOrDefault(entry => entry.ChatId == current.ChatId)?.Title ?? (current.IsUnsaved ? "Unsaved chat (No-save)" : "New chat");
         // The open chat's row sits where the tree puts it, so a fork shows nested under the chat it came from.
-        var nested = ChatEntry.Nest(all.Any(entry => entry.ChatId == current.ChatId) ? all : [new(current.ChatId, "", DateTime.UtcNow), .. all]);
+        var listed = all.Any(entry => entry.ChatId == current.ChatId) ? all : [new(current.ChatId, "", DateTime.UtcNow), .. all];
+        // The open chat stays visible: its ancestors are never collapsed.
+        for (var parent = listed.FirstOrDefault(entry => entry.ChatId == current.ChatId)?.ParentId; parent is not null;
+             parent = listed.FirstOrDefault(entry => entry.ChatId == parent)?.ParentId)
+            if (!_collapsedChats.Remove(parent))
+                break;
+        var nested = ChatEntry.Nest(listed, _collapsedChats);
         var at = nested.FindIndex(entry => entry.ChatId == current.ChatId);
         PastChatsAbove.ItemsSource = nested[..at];
         PastChats.ItemsSource = nested[(at + 1)..];
         RailTask.Margin = new Avalonia.Thickness(nested[at].Depth * 14, 0, 0, 0);
+        RailTaskChevron.IsVisible = nested[at].HasForks;
+        RailTaskChevron.Classes.Set("open", nested[at].Expanded);
+        ToolTip.SetTip(RailTaskChevron, nested[at].ChevronTip);
         var others = (await Task.Run(() => ChatHistory.Projects(root)))
             .Where(path => !string.Equals(path, current.Repository, StringComparison.OrdinalIgnoreCase))
             .Select(path => new ProjectEntry(path, Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar)))).ToList();
@@ -545,6 +554,31 @@ public sealed partial class DemoWindow
     }
 
     public sealed record ProjectEntry(string Path, string Name);
+
+    /// <summary>Chats whose forks are hidden in the sidebar, for this run of the app.</summary>
+    private readonly HashSet<string> _collapsedChats = [];
+
+    /// <summary>The chevron on a chat row: shows or hides its forks.</summary>
+    private void ToggleForks(object? sender, RoutedEventArgs args)
+    {
+        args.Handled = true;
+        var id = sender == RailTaskChevron ? _chatHistory?.ChatId : ((sender as Control)?.DataContext as ChatEntry)?.ChatId;
+        if (id is null)
+            return;
+        if (!_collapsedChats.Remove(id))
+            _collapsedChats.Add(id);
+        RunAction(RefreshPastChats);
+    }
+
+    /// <summary>A section header's chevron: shows or hides the panel named in its Tag.</summary>
+    private void ToggleSection(object? sender, RoutedEventArgs args)
+    {
+        if (sender is not Button { Tag: string name } button || this.FindControl<Control>(name) is not { } panel)
+            return;
+        panel.IsVisible = !panel.IsVisible;
+        button.Classes.Set("open", panel.IsVisible);
+        ToolTip.SetTip(button, panel.IsVisible ? "Collapse" : "Expand");
+    }
 
     /// <summary>Switches to another project: its last chat if it still opens, otherwise a new chat there.</summary>
     private void OpenProject(object? sender, RoutedEventArgs args) => RunAction(async () =>

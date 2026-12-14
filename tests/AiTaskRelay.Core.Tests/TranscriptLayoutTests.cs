@@ -208,4 +208,15 @@ public sealed class TranscriptLayoutTests
         }
         finally { window.Close(); }
     }
+
+    [Fact]
+    public void ACollapsedChatHidesItsForksAndCountsThem()
+    {
+        var now = DateTime.UtcNow;
+        var nested = ChatEntry.Nest([new("a", "A", now), new("b", "B (fork)", now, "a"), new("c", "C (fork)", now, "b")], new HashSet<string> { "a" });
+        var only = Assert.Single(nested);
+        Assert.Equal(("a", 1, false), (only.ChatId, only.Forks, only.Expanded));
+        Assert.Equal("Show 1 nested chat", only.ChevronTip);
+        Assert.Equal(3, ChatEntry.Nest([new("a", "A", now), new("b", "B (fork)", now, "a"), new("c", "C (fork)", now, "b")]).Count);
+    }
 }

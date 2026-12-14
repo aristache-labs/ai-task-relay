@@ -160,6 +160,30 @@
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="Foreground" Value="#B0ACA4" />
     </Style>
+    <Style Selector="Button.chevron">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.chevron Path">
+      <Setter Property="Data" Value="M 0,0 L 3,3 L 0,6" />
+      <Setter Property="Stroke" Value="#9C988F" />
+      <Setter Property="StrokeThickness" Value="1.4" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    </Style>
+    <Style Selector="Button.chevron.open Path">
+      <Setter Property="RenderTransform" Value="rotate(90deg)" />
+    </Style>
     <Style Selector="Button.drawerOpen">
       <Setter Property="Background" Value="#2B2A27" />
       <Setter Property="BorderBrush" Value="#3A4048" />
@@ -418,19 +442,26 @@
             <DockPanel Margin="6,4,0,0">
               <Button x:Name="NewChatButton" DockPanel.Dock="Right" Content="+ Project" IsVisible="False" Click="NewChat"
                       Background="Transparent" Foreground="#BAB6AE" FontSize="11" Padding="6,1" ToolTip.Tip="New project, import a project, or a new chat here" />
+              <Button DockPanel.Dock="Right" Classes="chevron open" Tag="ProjectChats" Click="ToggleSection"
+                      ToolTip.Tip="Collapse" AutomationProperties.Name="Show or hide this project's chats"><Path /></Button>
               <TextBlock x:Name="ProjectName" Text="relay-fixture" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </DockPanel>
+            <StackPanel x:Name="ProjectChats" Spacing="8">
             <ItemsControl x:Name="PastChatsAbove">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Padding="{Binding Indent}"
+                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" Padding="{Binding Indent}"
                           Click="OpenPastChat" ToolTip.Tip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
                     <Button.ContextMenu>
                       <ContextMenu>
                         <MenuItem Header="Delete chat…" Classes="danger" Click="AskDeletePastChat" />
                       </ContextMenu>
                     </Button.ContextMenu>
-                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="#BAB6AE" />
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Classes="chevron" Classes.open="{Binding Expanded}" IsVisible="{Binding HasForks}"
+                              ToolTip.Tip="{Binding ChevronTip}" AutomationProperties.Name="{Binding ChevronTip}" Click="ToggleForks"><Path /></Button>
+                      <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="#BAB6AE" VerticalAlignment="Center" />
+                    </DockPanel>
                   </Button>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
@@ -448,26 +479,37 @@
                 <Border DockPanel.Dock="Right" Classes="pill" Padding="5,1" Margin="5,0,0,0">
                   <TextBlock x:Name="RailAgentBadge" FontSize="10" Foreground="#A3B49A" />
                 </Border>
+                <Button x:Name="RailTaskChevron" DockPanel.Dock="Right" Classes="chevron" IsVisible="False" Click="ToggleForks"
+                        AutomationProperties.Name="Show or hide nested chats"><Path /></Button>
                 <TextBlock x:Name="RailTaskTitle" Text="Continue the fixture" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
               </DockPanel>
             </Button>
             <ItemsControl x:Name="PastChats">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Padding="{Binding Indent}"
+                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" Padding="{Binding Indent}"
                           Click="OpenPastChat" ToolTip.Tip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
                     <Button.ContextMenu>
                       <ContextMenu>
                         <MenuItem Header="Delete chat…" Classes="danger" Click="AskDeletePastChat" />
                       </ContextMenu>
                     </Button.ContextMenu>
-                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="#BAB6AE" />
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Classes="chevron" Classes.open="{Binding Expanded}" IsVisible="{Binding HasForks}"
+                              ToolTip.Tip="{Binding ChevronTip}" AutomationProperties.Name="{Binding ChevronTip}" Click="ToggleForks"><Path /></Button>
+                      <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="#BAB6AE" VerticalAlignment="Center" />
+                    </DockPanel>
                   </Button>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            </StackPanel>
             <StackPanel x:Name="OtherProjectsSection" IsVisible="False" Spacing="2" Margin="0,8,0,0">
-              <TextBlock Text="OTHER PROJECTS" Classes="label" Margin="6,0,0,2" />
+              <DockPanel Margin="0,0,0,2">
+                <Button DockPanel.Dock="Right" Classes="chevron open" Tag="OtherProjects" Click="ToggleSection"
+                        ToolTip.Tip="Collapse" AutomationProperties.Name="Show or hide other projects"><Path /></Button>
+                <TextBlock Text="OTHER PROJECTS" Classes="label" Margin="6,0,0,0" VerticalAlignment="Center" />
+              </DockPanel>
               <ItemsControl x:Name="OtherProjects">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
