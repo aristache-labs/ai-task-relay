@@ -135,6 +135,7 @@ public partial class DemoWindow
                 var error = await Task.Run(() => paths.Select(path => chat.Discard(path, start)).FirstOrDefault(message => message is not null));
                 if (error is not null)
                     await Add("Relay", error);
+                await Refresh(); // the header's file count is read on chat changes only; a discard is not one
                 await RefreshDiffPanel(force: true);
             });
         };

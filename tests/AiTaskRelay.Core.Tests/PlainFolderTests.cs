@@ -137,6 +137,21 @@ public sealed class PlainFolderTests : IDisposable
     }
 
     [Fact]
+    public void NewAndDeletedBinaryFilesKeepTheirPathsInTheChangesPanel()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "binary")).FullName;
+        File.WriteAllBytes(Path.Combine(folder, "old.bin"), [0, 1, 2, 0]);
+        var tracked = GitWorktree.OpenPlainFolder(folder, Path.Combine(_root.FullName, "history-binary"));
+        var start = tracked.SnapshotTree();
+        File.WriteAllBytes(Path.Combine(folder, "new.png"), [0x89, 0, 0, 1]);
+        File.Delete(Path.Combine(folder, "old.bin"));
+
+        var paths = ToolStep.FromPatch(folder, tracked.DiffTrees(start, tracked.SnapshotTree())).Select(step => step.Split('\n', 2)[0]).ToList();
+
+        Assert.Equal([$"Edit `{Path.Combine(folder, "new.png")}`", $"Edit `{Path.Combine(folder, "old.bin")}`"], paths.Order());
+    }
+
+    [Fact]
     public void TheChangesPanelShowsOnlyTheChatsChangesWithFoldsAndBothLineNumbers()
     {
         var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "panel")).FullName;
