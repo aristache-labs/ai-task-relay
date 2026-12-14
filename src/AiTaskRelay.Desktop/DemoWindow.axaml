@@ -82,8 +82,8 @@
       </Border>
     </DataTemplate>
     <DataTemplate x:Key="PanelFileTemplate">
-      <!-- One file of the Changes panel: folder dimmed, name bright, +/-; opens inline to its diff with old/new numbers. -->
-      <Border BorderBrush="#2C2B28" BorderThickness="0,0,0,1">
+      <!-- One file of the Changes panel, as a card: path, +/-; opens inline to its diff with old/new numbers. -->
+      <Border BorderBrush="#2B2A27" BorderThickness="1" CornerRadius="8" Background="#1C1B19" Margin="0,0,0,8" ClipToBounds="True">
         <StackPanel>
           <Grid ColumnDefinitions="*,Auto,Auto">
             <ToggleButton Classes="disclosure panelFile" IsChecked="{Binding Expanded, Mode=TwoWay}" HorizontalAlignment="Stretch"
@@ -98,8 +98,8 @@
                   <TextBlock Classes="added" Text="{Binding AddedText}" FontSize="12.5" />
                   <TextBlock Classes="removed" Text="{Binding RemovedText}" FontSize="12.5" />
                 </StackPanel>
-                <TextBlock FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
-                  <Run Text="{Binding Folder}" Foreground="#7D858F" /><Run Text="{Binding Name}" Foreground="#ECE9E3" />
+                <TextBlock FontSize="12.5" FontFamily="Consolas" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                  <Run Text="{Binding Folder}" Foreground="#B0ACA4" /><Run Text="{Binding Name}" Foreground="#ECE9E3" />
                 </TextBlock>
               </DockPanel>
             </ToggleButton>
@@ -1016,28 +1016,39 @@
               </Border>
               <TextBox x:Name="DiffFilter" IsVisible="{Binding IsChecked, ElementName=DiffSearchToggle}" Watermark="Filter files…"
                        Margin="10,8,10,4" FontSize="12" TextChanged="DiffFilterChanged" AutomationProperties.Name="Filter changed files" />
-            </StackPanel>          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            </StackPanel>
+            <Border x:Name="ChangesFooter" DockPanel.Dock="Bottom" BorderBrush="#2B2A27" BorderThickness="0,1,0,0" Padding="16,10" IsVisible="{Binding IsVisible, ElementName=DiffHeader}">
+              <Grid ColumnDefinitions="*,8,*">
+                <Button x:Name="OpenDiffButton" Content="Open diff" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                        Click="OpenDiffClicked" AutomationProperties.Name="Open the whole diff" ToolTip.Tip="Open every change as one .diff file" />
+                <Button x:Name="RerunChecksButton" Grid.Column="2" Content="Rerun checks" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                        Click="RerunChecksClicked" AutomationProperties.Name="Rerun checks" />
+              </Grid>
+            </Border>
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
               <StackPanel Spacing="12" Margin="16,12">
-                <StackPanel x:Name="DiffSection" IsVisible="False" Margin="-16,-12,-16,0">
-                  <TextBlock x:Name="DiffEmpty" Text="Loading changes…" Classes="muted" Margin="16,12" />
-                  <ItemsControl x:Name="DiffFiles" ItemTemplate="{StaticResource PanelFileTemplate}" />
-                </StackPanel>              <TextBlock Text="CHECKS" Classes="label" />
+<TextBlock Text="CHECKS" Classes="label" />
                 <TextBlock x:Name="NoChecks" Text="No checks recorded yet." Classes="muted" />
                 <ItemsControl x:Name="CheckRows">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <Border Classes="card" Padding="10,7" Margin="0,0,0,5">
+                      <Border Classes="card" Padding="12,10" Margin="0,0,0,8">
                         <DockPanel>
-                          <Border DockPanel.Dock="Right" Background="#242931" CornerRadius="11" Padding="8,3" Margin="8,0,0,0"
-                                  VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Status}" FontSize="12" Foreground="{Binding StatusBrush}" />
+                          <Border DockPanel.Dock="Right" BorderBrush="{Binding StatusBrush}" BorderThickness="1" CornerRadius="11" Padding="9,3"
+                                  Margin="8,0,0,0" VerticalAlignment="Center" Background="#242321">
+                            <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{Binding StatusBrush}" />
                           </Border>
-                          <TextBlock Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="13" Foreground="#ECE9E3" />
                         </DockPanel>
                       </Border>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <StackPanel x:Name="DiffSection" IsVisible="False" Spacing="8">
+                  <TextBlock x:Name="DiffFilesLabel" Text="FILES" Classes="label" />
+                  <TextBlock x:Name="DiffEmpty" Text="Loading changes…" Classes="muted" />
+                  <ItemsControl x:Name="DiffFiles" ItemTemplate="{StaticResource PanelFileTemplate}" />
+                </StackPanel>
                 <StackPanel x:Name="RunsSection" Spacing="13" IsVisible="False">
                   <TextBlock Text="RUNS · MODEL AND EFFORT" Classes="label" />
                   <Border Classes="card"><TextBlock x:Name="RunRows" TextWrapping="Wrap" FontSize="12" LineHeight="19" AutomationProperties.Name="Run diagnostics" /></Border>

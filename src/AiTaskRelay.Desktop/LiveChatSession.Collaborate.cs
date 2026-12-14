@@ -37,6 +37,27 @@ internal sealed partial class LiveChatSession
     }
 
     private CancellationTokenSource? _checking;
+    private bool _manualCheck;
+
+    /// <summary>
+    /// "Rerun checks" in the Changes panel: runs the approved checks now and records the results, but never starts a fix job.
+    /// False while a turn or a check runs, before the chat's first turn, or with no approved checks.
+    /// </summary>
+    internal bool RerunChecks()
+    {
+        AgentKind kind;
+        lock (_gate)
+        {
+            if (_disposed || _relay is null || _current is not null || _checking is not null || Checks.Count == 0)
+                return false;
+            kind = _relay.Task.Agent ?? _active;
+            _checking = new CancellationTokenSource();
+            _manualCheck = true;
+            _version++;
+        }
+        _ = Task.Run(() => VerifyAsync(kind));
+        return true;
+    }
     private int _round;
     private (AgentKind Kind, PermissionMode Mode)? _review;
 
@@ -126,6 +147,13 @@ internal sealed partial class LiveChatSession
         _version++;
         if (_disposed)
             return;
+        // A manual rerun only reports: no fix job, and the last turn's routing stats keep that turn's own result.
+        if (_manualCheck)
+        {
+            _manualCheck = false;
+            _status = stopped ? "Checks stopped, not verified." : failures.Count == 0 ? "The checks passed." : "Checks failed. Send a follow-up or switch agent.";
+            return;
+        }
         Checked(stopped ? "stopped" : failures.Count == 0 ? "passed" : "failed", _round);
         if (stopped || failures.Count == 0)
         {

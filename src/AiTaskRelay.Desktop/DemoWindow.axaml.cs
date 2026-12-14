@@ -973,7 +973,7 @@ public sealed partial class DemoWindow : Window
         PaintAgent(Chat?.Snapshot.Active ?? _record.Agent);
         if (Live is null)
             Composer.Watermark = _record.Agent is { } replyingTo ? $"Reply to {replyingTo}…" : "Message…";
-        ChangesAgent.Text = _record.Agent is { } agent ? $"· {agent} active" : "";
+        ChangesAgent.Text = _record.Agent is { } agent ? $"by {agent}" : "";
         RailAgent.Text = _record.Agent is null ? "No active run" : $"{_record.Agent} · {(Live is null && Chat is null ? "simulated" : "live")}";
         if (Chat is { } live && live.Selection(live.Snapshot.Active) is { } chosen)
             RailAgent.Text = $"{live.Snapshot.Active} · live\n{chosen.Model} / {chosen.Effort}";
@@ -1024,6 +1024,15 @@ public sealed partial class DemoWindow : Window
 
     internal sealed record CheckRow(string Name, CheckStatus Status)
     {
+        /// <summary>The chip text: a check that did not finish is "Needs rerun", like the design.</summary>
+        public string Label => Status switch
+        {
+            CheckStatus.Passed => "✓ Passed",
+            CheckStatus.Failed => "✗ Failed",
+            CheckStatus.Unverified => "Needs rerun",
+            _ => "Running…",
+        };
+
         public IBrush StatusBrush => Status switch
         {
             CheckStatus.Passed => PassedBrush,

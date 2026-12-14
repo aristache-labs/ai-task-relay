@@ -66,6 +66,7 @@ public partial class DemoWindow
         var shown = filter.Length == 0 ? _panelFiles
             : [.. _panelFiles.Where(file => file.Relative.Contains(filter, StringComparison.OrdinalIgnoreCase))];
         DiffFiles.ItemsSource = shown;
+        DiffFilesLabel.Text = $"FILES · {_panelFiles.Count}";
         DiffEmpty.IsVisible = shown.Count == 0;
         DiffEmpty.Text = _panelFiles.Count == 0 ? "No changes yet." : "No files match the filter.";
     }
@@ -80,6 +81,29 @@ public partial class DemoWindow
     }
 
     private void RefreshDiffClicked(object? sender, RoutedEventArgs args) => _ = RefreshDiffPanel(force: true);
+
+    /// <summary>Writes the whole diff (every file this chat changed) to a .diff file and opens it in the default app.</summary>
+    private async void OpenDiffClicked(object? sender, RoutedEventArgs args)
+    {
+        if (string.IsNullOrEmpty(_panelPatch))
+        {
+            await Add("Relay", "There are no changes to open yet.");
+            return;
+        }
+        var path = Path.Combine(Path.GetTempPath(), $"relay-changes-{DateTime.Now:yyyyMMdd-HHmmss}.diff");
+        await File.WriteAllTextAsync(path, _panelPatch);
+        LinkActions.Open(path);
+    }
+
+    private void RerunChecksClicked(object? sender, RoutedEventArgs args)
+    {
+        if (Chat is not { } chat)
+            return;
+        if (!chat.RerunChecks())
+            _ = Add("Relay", chat.Checks.Count == 0
+                ? "No checks are approved for this project yet. Turn on Collaborate and approve its checks first."
+                : "Wait for the current turn or check to finish, then rerun.");
+    }
 
     private void OpenPanelFile(object? sender, RoutedEventArgs args)
     {

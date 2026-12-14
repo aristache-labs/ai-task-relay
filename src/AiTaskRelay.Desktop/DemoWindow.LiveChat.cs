@@ -354,6 +354,7 @@ public sealed partial class DemoWindow
         DemoSelectionPanel.IsEnabled = enabled;
         ReviewDemoSelectionButton.IsEnabled = enabled && _demoPreviewReceiver is not null && _preview is null;
         ChatPicker.IsEnabled = enabled && !snapshot.Busy;
+        RerunChecksButton.IsEnabled = enabled && !snapshot.Busy && chat.Checks.Count > 0 && chat.Record.Agent is not null;
         // Switching chats waits for the running turn: the other chats and projects grey out until it ends.
         var canLeave = !snapshot.Busy && !_writerHeld;
         foreach (var other in new Control[] { PastChatsAbove, PastChats, OtherProjectsSection, NewChatButton })

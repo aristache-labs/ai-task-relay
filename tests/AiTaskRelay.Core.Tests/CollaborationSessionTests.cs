@@ -53,6 +53,35 @@ public sealed class CollaborationSessionTests
     }
 
     [Fact]
+    public async Task RerunChecksRecordsTheResultsButNeverStartsAFixJob()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, backend, _) = opened;
+        try
+        {
+            var ran = new List<string>();
+            Collaborate(session, _ => Failed, ran);
+            Assert.False(session.RerunChecks()); // nothing has run yet: there is no task to attach results to
+            Assert.True(session.Send("add a page"));
+            session.Collaborate = false; // so the turn itself runs no checks
+            Change(session, backend.Agents[0]);
+            await Until(() => !session.Snapshot.Busy);
+            Assert.Empty(ran);
+
+            Assert.True(session.RerunChecks());
+            await Until(() => !session.Snapshot.Busy);
+
+            Assert.Equal(["dotnet test"], ran);
+            Assert.Equal(CheckStatus.Failed, session.Record.Checks.Last().Status);
+            Assert.Single(backend.Agents); // no fix job went to the other agent
+            Assert.Equal("Checks failed. Send a follow-up or switch agent.", session.Snapshot.Status);
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
     public async Task PassingChecksEndTheMessageWithoutASecondAgent()
     {
         if (!OperatingSystem.IsWindows())
