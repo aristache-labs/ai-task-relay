@@ -35,10 +35,12 @@ internal static class UsagePolicy
             if (window.ResetsAt is { } reset && reset <= now)
                 continue;
             var costs = recentCosts(window.Weekly);
-            var need = Math.Max(window.Weekly ? reserve.Weekly : reserve.FiveHour, Estimate(costs));
+            var kept = window.Weekly ? reserve.Weekly : reserve.FiveHour;
+            var estimate = Estimate(costs);
             var left = 100 - window.UsedPercent;
-            if (left <= need)
-                return $"{kind} {(window.Weekly ? "weekly" : "5-hour")} limit {left:0.#}% left, a turn needs about {need:0.#}%" +
+            if (left <= Math.Max(kept, estimate))
+                return $"{kind} {(window.Weekly ? "weekly" : "5-hour")} limit {left:0.#}% left, " +
+                    (kept >= estimate ? $"at or below its {kept:0.#}% reserve" : $"a turn needs about {estimate:0.#}%") +
                     (window.ResetsAt is { } at ? $" (resets {at.ToLocalTime():ddd HH:mm})" : "");
         }
         return null;

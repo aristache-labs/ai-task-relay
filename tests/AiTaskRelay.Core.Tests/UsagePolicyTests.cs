@@ -28,6 +28,8 @@ public sealed class UsagePolicyTests
         Assert.Null(UsagePolicy.Low(AgentKind.Claude, windows, None, new(), Now));
         var reason = UsagePolicy.Low(AgentKind.Claude, windows, _ => [4, 6], new(), Now);
         Assert.Equal("Claude 5-hour limit 6% left, a turn needs about 7.5%", reason);
+        Assert.Equal("Codex 5-hour limit 58% left, at or below its 95% reserve",
+            UsagePolicy.Low(AgentKind.Codex, [new(false, 42, null)], _ => [], new(95, 3), Now));
     }
 
     [Fact]

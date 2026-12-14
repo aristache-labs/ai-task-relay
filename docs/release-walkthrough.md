@@ -43,7 +43,7 @@ Budget: about 10–15 small agent turns. Keep prompts tiny.
 ## 4. Usage-aware switching (opt-in)
 
 1. Settings → Agents: turn on automatic switching. Set the active agent's 5-hour reserve **above** its current percent left (for example 95%).
-2. Send a small message, then another. **Expect:** the second goes to the other agent with "switched before sending · <reason>".
+2. Send a small message. **Expect:** it goes to the other agent with "switched before sending · <agent> 5-hour limit N% left, at or below its 95% reserve". If the agent's usage isn't known yet (Claude before its first turn in the chat), the first message runs on it and the second one switches.
 3. If both agents are under their reserve: **Expect:** "Both agents are low on usage … Sending to <agent> anyway."
 4. Set the reserves back to 5% / 3%.
 
