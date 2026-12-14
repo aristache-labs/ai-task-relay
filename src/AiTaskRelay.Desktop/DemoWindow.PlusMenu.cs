@@ -36,9 +36,9 @@ public partial class DemoWindow
         folder.Click += (_, _) => PickAttachments(folders: true);
         var plan = new MenuItem
         {
-            Header = PermissionModes.Label(agent, PermissionMode.Plan),
+            Header = "Plan mode",
             ToggleType = MenuItemToggleType.CheckBox,
-            IsChecked = chat.Mode(agent) == PermissionMode.Plan,
+            IsChecked = chat.Planning(agent),
         };
         plan.Click += (_, _) => TogglePlan(chat);
         var commands = new MenuItem { Header = "Commands" };
@@ -93,6 +93,11 @@ public partial class DemoWindow
     internal void TogglePlan(LiveChatSession chat)
     {
         var agent = chat.Snapshot.Active;
+        if (agent == AgentKind.Codex)
+        {
+            chat.SetPlanning(agent, !chat.Planning(agent));
+            return;
+        }
         var current = chat.Mode(agent);
         var next = current == PermissionMode.Plan ? _modeBeforePlan ?? PermissionMode.Ask : PermissionMode.Plan;
         _modeBeforePlan = current == PermissionMode.Plan ? null : current;

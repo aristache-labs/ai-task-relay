@@ -86,7 +86,7 @@ public sealed class ChatPermitTests : IDisposable
     [Theory]
     [InlineData(PermissionMode.Ask, "read-only", "on-request")]
     [InlineData(PermissionMode.AcceptEdits, "workspace-write", "on-request")]
-    [InlineData(PermissionMode.Plan, "read-only", "never")]
+    [InlineData(PermissionMode.ReadOnly, "read-only", "never")]
     [InlineData(PermissionMode.FullAccess, "danger-full-access", "never")]
     public void CodexPermitRequiresTheModesSandboxAndApproval(PermissionMode mode, string sandbox, string approval)
     {

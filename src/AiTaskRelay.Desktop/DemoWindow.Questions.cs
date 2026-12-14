@@ -136,7 +136,11 @@ public partial class DemoWindow
                 return false;
             }
         }
-        approval.Reply.Answers = panels.ToDictionary(panel => ((ChatQuestion)panel.Tag!).Id, panel => Picked(panel).ToArray());
+        // Claude keys answers by question text, so two identical questions share one answer rather than throwing.
+        var answers = new Dictionary<string, string[]>();
+        foreach (var panel in panels)
+            answers[((ChatQuestion)panel.Tag!).Id] = [.. Picked(panel)];
+        approval.Reply.Answers = answers;
         return true;
     }
 

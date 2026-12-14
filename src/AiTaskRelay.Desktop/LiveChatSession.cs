@@ -6,7 +6,7 @@ namespace AiTaskRelay.Desktop;
 
 /// <summary>What the window shows for Live chat. Streaming is the active turn's text so far; Approval is the request awaiting the operator.</summary>
 internal sealed record ChatSnapshot(int Version, AgentKind Active, bool Busy, string Streaming, ChatApproval? Approval, string Status,
-    string Activity = "Working", DateTime ActivitySince = default, string? VerboseStreaming = null);
+    string Activity = "Working", DateTime ActivitySince = default, string? VerboseStreaming = null, string? PlanFile = null);
 
 /// <summary>
 /// Live chat with real providers in a linked worktree. One agent writes at a time: each turn runs in its own Windows Job Object, and the
@@ -24,6 +24,64 @@ internal sealed partial class LiveChatSession : IRelaySession
     // In memory only: every new window starts each agent in its asking mode.
     private readonly Dictionary<AgentKind, PermissionMode> _modes = [];
 
+    // Codex's plan mode is a switch beside its permissions (as in the Codex app); Claude's is one of its permission modes.
+    private readonly HashSet<AgentKind> _planning = [];
+    private string? _planFile;
+
+    /// <summary>Where finished plans are written as markdown, one file per plan.</summary>
+    internal static string PlansFolder { get; set; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiTaskRelay", "plans");
+
+    internal bool Planning(AgentKind kind)
+    {
+        lock (_gate)
+            return kind == AgentKind.Claude ? Mode(kind) == PermissionMode.Plan : _planning.Contains(kind);
+    }
+
+    /// <summary>Codex only: turns its plan mode on or off from the next turn, keeping the permission mode.</summary>
+    internal void SetPlanning(AgentKind kind, bool on)
+    {
+        if (kind != AgentKind.Codex)
+            throw new ArgumentException("Only Codex has a separate plan switch.", nameof(kind));
+        lock (_gate)
+        {
+            if (on ? _planning.Add(kind) : _planning.Remove(kind))
+                _version++;
+        }
+    }
+
+    /// <summary>Writes a finished plan to its own .md file, named from its first heading, and shows it.</summary>
+    internal void SavePlan(AgentKind kind, string text)
+    {
+        string path;
+        try
+        {
+            Directory.CreateDirectory(PlansFolder);
+            path = Path.Combine(PlansFolder, $"{DateTime.Now:yyyyMMdd-HHmmss}-{PlanSlug(text, kind)}.md");
+            File.WriteAllText(path, text);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            AddMessage(new TaskMessage("Relay", $"The plan could not be saved as a file: {error.Message}"));
+            return;
+        }
+        lock (_gate)
+        {
+            _planFile = path;
+            _version++;
+        }
+    }
+
+    internal static string PlanSlug(string text, AgentKind kind)
+    {
+        var title = text.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0)?.TrimStart('#', ' ') ?? "";
+        var slug = new string([.. title.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-')]);
+        while (slug.Contains("--", StringComparison.Ordinal))
+            slug = slug.Replace("--", "-", StringComparison.Ordinal);
+        slug = slug.Trim('-');
+        return slug.Length == 0 ? $"{kind.ToString().ToLowerInvariant()}-plan" : slug[..Math.Min(slug.Length, 60)].TrimEnd('-');
+    }
+
     internal PermissionMode Mode(AgentKind kind)
     {
         lock (_gate)
@@ -33,6 +91,12 @@ internal sealed partial class LiveChatSession : IRelaySession
     /// <summary>Applies from the agent's next turn; a turn already running keeps the mode it started with.</summary>
     internal void SetMode(AgentKind kind, PermissionMode mode)
     {
+        // A Codex chat saved while Plan was one of its permission modes: plan mode on, read only.
+        if (kind == AgentKind.Codex && mode == PermissionMode.Plan)
+        {
+            SetPlanning(kind, true);
+            mode = PermissionMode.ReadOnly;
+        }
         if (!PermissionModes.For(kind).Contains(mode))
             throw new ArgumentException($"{kind} does not offer that mode.", nameof(mode));
         lock (_gate)
@@ -58,6 +122,11 @@ internal sealed partial class LiveChatSession : IRelaySession
     private string? _turnBaseline;
     private bool _hasReasoningSummary;
     private (ChatApproval Request, TaskCompletionSource<bool> Decision)? _approval;
+    // A question the agent asked without blocking (Codex request_user_input_async). It outlives the turn and never blocks an
+    // approval: a blocking request is shown first, and this one comes back once that is decided.
+    private (ChatApproval Request, TaskCompletionSource<bool> Decision)? _asked;
+    // An answer that reached the adapter after its turn ended; sent as the next message once the turn is fully wound down.
+    private string? _unsent;
     private string _status = "Nothing has been sent. Choose a model and effort, then send the first message.";
     private int _version;
     private bool _disposed;
@@ -181,8 +250,8 @@ internal sealed partial class LiveChatSession : IRelaySession
             lock (_gate)
             {
                 var reply = _streaming?.ToString() ?? "";
-                return new(_version, _active, _current is not null || _checking is not null, reply, _approval?.Request, _status, _activity, _activitySince,
-                    reply.Length >= _publishedReplyLength ? reply[_publishedReplyLength..] : reply);
+                return new(_version, _active, _current is not null || _checking is not null, reply, _approval?.Request ?? _asked?.Request, _status, _activity, _activitySince,
+                    reply.Length >= _publishedReplyLength ? reply[_publishedReplyLength..] : reply, _planFile);
             }
         }
     }
@@ -624,11 +693,12 @@ internal sealed partial class LiveChatSession : IRelaySession
         try { _turnBaseline = _worktree.SnapshotTree(); } catch (IOException) { _turnBaseline = null; }
         _hasReasoningSummary = false;
         _providerSessions.TryGetValue(kind, out var resume);
-        return _backend.CreateAgent(kind, settings with { Mode = _modes.TryGetValue(kind, out var mode) ? mode : PermissionMode.Ask }, resume, new LiveChatContext(_lease,
+        return _backend.CreateAgent(kind, settings with { Mode = _modes.TryGetValue(kind, out var mode) ? mode : PermissionMode.Ask, Plan = _planning.Contains(kind) }, resume, new LiveChatContext(_lease,
             delta => { lock (_gate) { reply.Append(delta); _version++; } },
             (run, outcome) => _relay?.ObserveTurnEnd(run, outcome),
             AskAsync,
-            note => AddMessage(new TaskMessage("Relay", note)), _worktree, (step, text) => Step(reply, kind, step, text)));
+            note => AddMessage(new TaskMessage("Relay", note)), _worktree, (step, text) => Step(reply, kind, step, text),
+            AskLaterAsync, text => { lock (_gate) _unsent = text; }, plan => SavePlan(kind, plan)));
     }
 
     private bool Begin(LiveChatAgent agent, string status)
@@ -649,6 +719,70 @@ internal sealed partial class LiveChatSession : IRelaySession
         var runId = task.RunId!.Value;
         _ = Task.Run(() => WatchAsync(agent, task.Agent!.Value, runId));
         return true;
+    }
+
+    private Task<bool> AskLaterAsync(ChatApproval request)
+    {
+        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        (ChatApproval, TaskCompletionSource<bool>)? replaced;
+        lock (_gate)
+        {
+            if (_disposed)
+                return Task.FromResult(false);
+            replaced = _asked;
+            _asked = (request, decision);
+            _version++;
+        }
+        replaced?.Item2.TrySetResult(false); // a newer question supersedes an unanswered one
+        return decision.Task;
+    }
+
+    /// <summary>
+    /// The operator's answer on the card: a blocking approval if one is open, else the open non-blocking question. An answered
+    /// question goes into the running turn when there is one, otherwise it is sent as the next message.
+    /// </summary>
+    internal void DecideFromOperator(bool approved)
+    {
+        (ChatApproval Request, TaskCompletionSource<bool> Decision)? asked;
+        bool running;
+        lock (_gate)
+        {
+            if (_approval is not null)
+                asked = null;
+            else
+            {
+                asked = _asked;
+                _asked = null;
+                _version++;
+            }
+            running = _current is not null;
+        }
+        if (asked is not { } question)
+        {
+            Decide(approved);
+            return;
+        }
+        if (!approved || running)
+        {
+            question.Decision.TrySetResult(approved);
+            return;
+        }
+        question.Decision.TrySetResult(false);
+        if (!Send(ChatQuestions.AsText(question.Request.Questions ?? [], question.Request.Reply.Answers)))
+            AddMessage(new TaskMessage("Relay", "Your answer could not be sent now. Send it as a message when the agent is free."));
+    }
+
+    /// <summary>A typed message answers the agent instead, so an open non-blocking question is closed.</summary>
+    internal void DismissAsked()
+    {
+        (ChatApproval Request, TaskCompletionSource<bool> Decision)? asked;
+        lock (_gate)
+        {
+            (asked, _asked) = (_asked, null);
+            if (asked is not null)
+                _version++;
+        }
+        asked?.Decision.TrySetResult(false);
     }
 
     private Task<bool> AskAsync(ChatApproval request)
@@ -677,6 +811,7 @@ internal sealed partial class LiveChatSession : IRelaySession
 
         Decide(false);
         var verify = false;
+        string? unsent;
         var empty = await WaitEmpty(runId, _backend.SettleTimeout);
         if (!empty)
         {
@@ -740,8 +875,11 @@ internal sealed partial class LiveChatSession : IRelaySession
             _current = null;
             _streaming = null;
             verify = AfterTurn(kind, outcome == RunOutcome.Completed && empty, changed is not null);
+            (unsent, _unsent) = (_unsent, null);
             _version++;
         }
+        if (unsent is not null && !Send(unsent))
+            AddMessage(new TaskMessage("Relay", "Your answer arrived after the turn ended and could not be sent now. Send it as a message."));
         if (verify)
             await VerifyAsync(kind);
     }
@@ -828,6 +966,7 @@ internal sealed partial class LiveChatSession : IRelaySession
             _checking?.Cancel(); // the lease's kill-on-close job ends a running check when the lease is disposed below
         }
         Decide(false);
+        _asked?.Decision.TrySetResult(false);
         try
         {
             if (Record.RunId is { } id && _lease.IsHeld)

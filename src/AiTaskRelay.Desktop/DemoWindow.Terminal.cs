@@ -48,7 +48,7 @@ public sealed partial class DemoWindow
     /// <summary>Shows the right side when either panel is open, splitting it between them when both are.</summary>
     private void LayoutSidePanels()
     {
-        var (changes, terminal) = (ChangesPanel.IsVisible, TerminalPanel.IsVisible);
+        var (changes, terminal) = (ChangesPanel.IsVisible || PlanPanel.IsVisible, TerminalPanel.IsVisible);
         SidePanels.IsVisible = changes || terminal;
         SideSplitter.IsVisible = changes && terminal;
         SideStack.RowDefinitions[0].Height = changes ? GridLength.Star : new GridLength(0);

@@ -115,15 +115,18 @@ public sealed class ComposerToolsTests : IDisposable
             var agent = chat.Snapshot.Active;
 
             var rows = window.BuildPlusMenu(chat).Items.OfType<MenuItem>().ToList();
-            Assert.Equal(["Files…", "Folder…", PermissionModes.Label(agent, PermissionMode.Plan), "Commands"], rows.Select(r => r.Header as string));
+            Assert.Equal(["Files…", "Folder…", "Plan mode", "Commands"], rows.Select(r => r.Header as string));
             var expectedCommand = agent == AgentKind.Codex ? "/explain" : "/claude-only";
             Assert.Equal([expectedCommand], rows[3].Items.OfType<MenuItem>().Select(i => i.Header as string));
 
             var before = chat.Mode(agent);
             window.TogglePlan(chat);
-            await Until(() => chat.Mode(agent) == PermissionMode.Plan);
+            await Until(() => chat.Planning(agent));
+            // Codex's plan mode sits beside its permissions: the chip shows and the permission mode stays.
+            Assert.Equal(agent == AgentKind.Codex ? before : PermissionMode.Plan, chat.Mode(agent));
+            await Until(() => Get<Button>(window, "PlanChip").IsVisible == (agent == AgentKind.Codex));
             window.TogglePlan(chat);
-            await Until(() => chat.Mode(agent) == before);
+            await Until(() => !chat.Planning(agent) && chat.Mode(agent) == before);
 
             window.AddAttachments([file, file]);
             Assert.True(Get<ItemsControl>(window, "AttachmentStrip").IsVisible);

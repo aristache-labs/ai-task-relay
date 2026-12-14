@@ -123,6 +123,8 @@ public sealed partial class DemoWindow
             ActivityLabel.Text = snapshot.Busy ? $"{snapshot.Active.ToString().ToUpperInvariant()} · LIVE" : "LIVE";
             ActivityText.Text = snapshot.Status;
             ShowChatApproval(snapshot.Approval);
+            PlanChip.IsVisible = snapshot.Active == AgentKind.Codex && chat.Planning(AgentKind.Codex);
+            ShowPlanFile(snapshot.PlanFile);
             if (_pickerFor != snapshot.Active)
                 await FillChatPicker();
             if (_action.IsCompleted)
@@ -217,7 +219,6 @@ public sealed partial class DemoWindow
             (AgentKind.Codex, PermissionMode.Ask) => "Reads the project and asks before actions that need more access.",
             (AgentKind.Codex, PermissionMode.AcceptEdits) => "Edits within the worktree and asks before going beyond the sandbox.",
             (AgentKind.Codex, PermissionMode.ReadOnly) => "Reads files without writing or asking to leave the sandbox.",
-            (AgentKind.Codex, PermissionMode.Plan) => "Read only, and Codex plans first: it can ask you questions and ends with a plan.",
             (_, PermissionMode.FullAccess) => "Runs with unrestricted access and skips approval prompts.",
             (_, PermissionMode.Ask) => "Asks before tool actions that require approval.",
             (_, PermissionMode.AcceptEdits) => "Accepts file edits automatically. Other tools can still require approval.",
@@ -343,6 +344,7 @@ public sealed partial class DemoWindow
             return;
         }
 
+        chat.DismissAsked();
         Composer.Text = "";
         SetAttachments([]);
         Composer.Focus();

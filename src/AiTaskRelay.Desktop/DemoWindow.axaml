@@ -593,6 +593,12 @@
                         AutomationProperties.Name="Transcript view"
                         ToolTip.Tip="Choose how much activity appears in the conversation." />
             </Border>
+            <Button x:Name="PlanToggle" Click="TogglePlanPanel" IsVisible="False" AutomationProperties.Name="Plan" ToolTip.Tip="Show or hide the latest plan">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <TextBlock Text="&#xE9D5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" />
+                <TextBlock Text="Plan" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="TerminalToggle" Click="ToggleTerminal" AutomationProperties.Name="Terminal" ToolTip.Tip="Show or hide the terminal">
               <StackPanel Orientation="Horizontal" Spacing="7">
                 <TextBlock Text="&gt;_" FontFamily="Consolas" />
@@ -778,6 +784,9 @@
                                                FontFamily="{Binding $parent[ListBoxItem].DataContext.TextFont}" FontSize="{Binding $parent[ListBoxItem].DataContext.TextSize}"
                                                LineHeight="{Binding $parent[ListBoxItem].DataContext.TextLine}" Foreground="{Binding $parent[ListBoxItem].DataContext.TextBrush}"
                                                Background="Transparent" Classes="message" />
+                          <Border IsVisible="{Binding IsTable}" BorderBrush="#34322F" BorderThickness="1" CornerRadius="8" ClipToBounds="True" Margin="0,4">
+                            <Grid local:MarkdownText.Rows="{Binding Rows}" />
+                          </Border>
                           <Border Classes="code" IsVisible="{Binding IsCode}" Padding="12,8,6,8">
                             <Grid ColumnDefinitions="*,Auto">
                               <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12.5"
@@ -1035,6 +1044,14 @@
                             SelectionChanged="ChatModeChanged" PlaceholderText="Permissions" />
                     </StackPanel>
                   </Border>
+                <!-- Codex's plan mode, on top of its permissions; click to turn it off. -->
+                <Button x:Name="PlanChip" Classes="switchAgent" Padding="9,4" FontSize="12" MinHeight="28" VerticalAlignment="Center" IsVisible="False"
+                        Click="PlanChipClicked" AutomationProperties.Name="Plan mode is on" ToolTip.Tip="Plan mode is on. Click to turn it off.">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="&#xEA80;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock Text="Plan" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
                 <Button x:Name="SwitchButton" Classes="switchAgent" Padding="9,4" FontSize="12" MinHeight="28"
                         Content="⇄  Switch agent" Click="Switch" IsEnabled="False" VerticalAlignment="Center"
                         AutomationProperties.Name="Switch agent" ToolTip.Tip="Switch agent" />
@@ -1069,6 +1086,42 @@
         <Thumb x:Name="SideResizer" Cursor="SizeWestEast" DragDelta="ResizeSidePanels" Background="#22211F" Width="5" HorizontalAlignment="Left"
                AutomationProperties.Name="Resize side panel" />
         <Grid x:Name="SideStack" Grid.Column="1" RowDefinitions="*,Auto,*">
+        <!-- The latest plan, read from its .md file, like the Plan pane in Claude's app. Shares the top half with Changes & checks. -->
+        <Border x:Name="PlanPanel" Grid.Row="0" Background="#171716" IsVisible="False">
+          <DockPanel>
+            <Border DockPanel.Dock="Top" BorderBrush="#2B2A27" BorderThickness="0,0,0,1" Padding="16,4,8,4">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Classes="tool" Content="×" FontSize="17" Click="TogglePlanPanel"
+                        AutomationProperties.Name="Close plan" ToolTip.Tip="Close panel" />
+                <Button DockPanel.Dock="Right" Classes="tool" Width="NaN" Padding="10,0" FontSize="12" Content="Open file" Click="OpenPlanFile"
+                        AutomationProperties.Name="Open the plan file" ToolTip.Tip="Open the .md file in your editor" />
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock Text="Plan" FontWeight="SemiBold" />
+                  <TextBlock x:Name="PlanName" Classes="muted" FontSize="12" MaxWidth="240" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </DockPanel>
+            </Border>
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <ItemsControl x:Name="PlanBlocks" Margin="18,14">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Panel Margin="0,0,0,8">
+                      <SelectableTextBlock local:MarkdownText.Text="{Binding Text}" TextWrapping="Wrap" IsVisible="{Binding IsProse}"
+                                           FontSize="13.5" LineHeight="21" Foreground="#E6E2DA" Background="Transparent" Classes="message" />
+                      <Border IsVisible="{Binding IsTable}" BorderBrush="#34322F" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                        <Grid local:MarkdownText.Rows="{Binding Rows}" />
+                      </Border>
+                      <Border Classes="code" IsVisible="{Binding IsCode}" Padding="12,8">
+                        <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12.5"
+                                             Foreground="#D2CEC6" Background="Transparent" Classes="message" />
+                      </Border>
+                    </Panel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </DockPanel>
+        </Border>
         <Border x:Name="ChangesPanel" Grid.Row="0"
                 Background="#171716" BorderBrush="#302F2C" BorderThickness="0" IsVisible="False" KeyDown="ChangesKeyDown">
           <DockPanel>

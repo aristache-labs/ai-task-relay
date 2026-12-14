@@ -85,6 +85,30 @@ public sealed class ApprovalCardTests
         });
     }
 
+    [AvaloniaFact]
+    public async Task TwoQuestionsWithTheSameTextSubmitWithoutThrowing()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        ChatApproval? request = null;
+        await WithApproval(kind => request = new ChatApproval(kind, "Answer questions", "", Questions:
+        [
+            new("Why?", "", "Why?", [new("A", "")]),
+            new("Why?", "", "Why?", [new("B", "")]),
+        ]), async (window, agent) =>
+        {
+            var approve = Get<Button>(window, "ApproveButton");
+            var questions = Get<Panel>(window, "ApprovalQuestions");
+            foreach (var _ in Enumerable.Range(0, 2))
+            {
+                questions.Children.OfType<StackPanel>().Single(panel => panel.IsVisible).Children.OfType<ToggleButton>().First().IsChecked = true;
+                Click(approve);
+            }
+            await LiveChatSessionTests.Until(() => agent.Approved == true);
+            Assert.Equal(["B"], request!.Reply.Answers["Why?"]);
+        });
+    }
+
     private static async Task WithApproval(Func<AgentKind, ChatApproval> approval, Func<DemoWindow, FakeChatAgent, Task> check)
     {
         using var fixture = new FixtureScenario();

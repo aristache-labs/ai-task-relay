@@ -9,7 +9,8 @@ namespace AiTaskRelay.Desktop;
 /// <summary>
 /// Shows agent replies with the little markdown they use: **bold**, `code`, # headings and | tables |. Everything else stays plain text.
 /// [label](target) links are clickable (see <see cref="LinkActions"/>).
-/// shortcut: tables are aligned monospace text (a long row wraps), and there is no nested emphasis; switch to a markdown control if replies need it.
+/// In chat replies tables are grids (<see cref="Blocks"/>); elsewhere (plan card) they are aligned monospace text.
+/// shortcut: no nested emphasis; switch to a markdown control if replies need it.
 /// </summary>
 public static partial class MarkdownText
 {
@@ -19,7 +20,11 @@ public static partial class MarkdownText
     private static readonly FontFamily Code = new("Consolas");
     private static readonly IBrush CodeBrush = new SolidColorBrush(Color.Parse("#C3D0BA"));
 
-    static MarkdownText() => TextProperty.Changed.AddClassHandler<SelectableTextBlock>((block, _) => Render(block, block.GetValue(TextProperty)));
+    static MarkdownText()
+    {
+        TextProperty.Changed.AddClassHandler<SelectableTextBlock>((block, _) => Render(block, block.GetValue(TextProperty)));
+        RowsProperty.Changed.AddClassHandler<Grid>((grid, _) => RenderTable(grid, grid.GetValue(RowsProperty)));
+    }
 
     public static string? GetText(SelectableTextBlock block) => block.GetValue(TextProperty);
 
@@ -59,7 +64,51 @@ public static partial class MarkdownText
     /// <summary>One piece of a reply: prose (rendered by <see cref="Parse"/>) or a command/code block shown with Copy and Run.</summary>
     public sealed record Block(string Text, bool IsCode)
     {
-        public bool IsProse => !IsCode;
+        /// <summary>A markdown table's cells, header row first; null for prose and code.</summary>
+        public IReadOnlyList<IReadOnlyList<string>>? Rows { get; init; }
+        public bool IsTable => Rows is not null;
+        public bool IsProse => !IsCode && !IsTable;
+    }
+
+    public static readonly AttachedProperty<IReadOnlyList<IReadOnlyList<string>>?> RowsProperty =
+        AvaloniaProperty.RegisterAttached<Grid, IReadOnlyList<IReadOnlyList<string>>?>("Rows", typeof(MarkdownText));
+
+    public static IReadOnlyList<IReadOnlyList<string>>? GetRows(Grid grid) => grid.GetValue(RowsProperty);
+
+    public static void SetRows(Grid grid, IReadOnlyList<IReadOnlyList<string>>? value) => grid.SetValue(RowsProperty, value);
+
+    private static readonly IBrush RuleBrush = new SolidColorBrush(Color.Parse("#34322F"));
+    private static readonly IBrush HeaderBrush = new SolidColorBrush(Color.Parse("#262523"));
+
+    /// <summary>Lays a table out as a grid: a shaded header, a line under every row, and cells that wrap and keep inline markdown.</summary>
+    private static void RenderTable(Grid grid, IReadOnlyList<IReadOnlyList<string>>? rows)
+    {
+        grid.Children.Clear();
+        grid.RowDefinitions.Clear();
+        grid.ColumnDefinitions.Clear();
+        if (rows is not { Count: > 0 })
+            return;
+        var columns = rows.Max(row => row.Count);
+        for (var c = 0; c < columns; c++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star) { MinWidth = 60 });
+        for (var r = 0; r < rows.Count; r++)
+        {
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            for (var c = 0; c < columns; c++)
+            {
+                var text = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap, FontWeight = r == 0 ? FontWeight.SemiBold : FontWeight.Normal, Classes = { "message" } };
+                SetText(text, c < rows[r].Count ? rows[r][c] : "");
+                var cell = new Border
+                {
+                    Child = text, Padding = new Thickness(10, 7), BorderBrush = RuleBrush,
+                    BorderThickness = new Thickness(c == 0 ? 0 : 1, 0, 0, r == rows.Count - 1 ? 0 : 1),
+                    Background = r == 0 ? HeaderBrush : Brushes.Transparent,
+                };
+                Grid.SetRow(cell, r);
+                Grid.SetColumn(cell, c);
+                grid.Children.Add(cell);
+            }
+        }
     }
 
     /// <summary>
@@ -77,8 +126,21 @@ public static partial class MarkdownText
                 blocks.Add(new(string.Join("\n", prose), false));
             prose.Clear();
         }
-        foreach (var line in text.Replace("\r\n", "\n").Split('\n'))
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        for (var index = 0; index < lines.Length; index++)
         {
+            var line = lines[index];
+            if (code is null && TableRow().IsMatch(line) && index + 1 < lines.Length && TableRule().IsMatch(lines[index + 1]))
+            {
+                Flush();
+                var end = index + 2;
+                while (end < lines.Length && TableRow().IsMatch(lines[end]))
+                    end++;
+                IReadOnlyList<IReadOnlyList<string>> rows = [.. new[] { line }.Concat(lines[(index + 2)..end]).Select(row => (IReadOnlyList<string>)Cells(row))];
+                blocks.Add(new(string.Join("\n", lines[index..end]), false) { Rows = rows });
+                index = end - 1;
+                continue;
+            }
             if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
             {
                 if (code is null)

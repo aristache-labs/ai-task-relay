@@ -26,6 +26,18 @@ public sealed class CodexAdapter(
     /// </summary>
     public Func<JsonElement, Task<IReadOnlyDictionary<string, string[]>?>>? AskUser { get; init; }
 
+    /// <summary>
+    /// Live chat only: answers questions Codex asks without blocking (request_user_input_async, an agent message carrying "questions").
+    /// Gets the questions array and returns the reply text, or null when the operator skipped. The reply is steered into the running turn.
+    /// </summary>
+    public Func<JsonElement, Task<string?>>? AnswerLater { get; init; }
+
+    /// <summary>An <see cref="AnswerLater"/> reply that could not be steered because its turn had ended; the caller sends it as a message.</summary>
+    public Action<string>? Unsteered { get; init; }
+
+    /// <summary>Plan mode's finished plan (markdown), for the caller to save and show.</summary>
+    public Action<string>? PlanReady { get; init; }
+
     internal static (string Kind, string Text)? Describe(JsonElement item, bool started)
     {
         var kind = Text(item, "type");
@@ -352,6 +364,39 @@ public sealed class CodexAdapter(
                         lastMessageItem = itemId;
                         messageDelta(parameters.GetProperty("delta").GetString()!);
                     }
+                    // Async questions arrive as a finished agent message with no deltas; show it, and steer the answer into this turn.
+                    if (method == "item/completed" && Text(parameters, "turnId") == turnId && parameters.TryGetProperty("item", out var asked) &&
+                        Text(asked, "type") == "agentMessage" && asked.TryGetProperty("questions", out var questions) &&
+                        questions.ValueKind == JsonValueKind.Array && questions.GetArrayLength() > 0)
+                    {
+                        if (lastMessageItem is not null)
+                            messageDelta("\n\n");
+                        lastMessageItem = Text(asked, "id");
+                        messageDelta(Text(asked, "text") ?? "");
+                        if (AnswerLater is { } answerLater && !diag)
+                        {
+                            var pending = questions.Clone();
+                            var (askedThread, askedTurn) = (threadId, turnId);
+                            _ = Task.Run(async () =>
+                            {
+                                if (await answerLater(pending) is not { Length: > 0 } reply)
+                                    return;
+                                bool active;
+                                lock (_turnGate)
+                                    active = _turn == (askedThread, askedTurn);
+                                try
+                                {
+                                    if (active)
+                                    {
+                                        await Request(8, "turn/steer", new { threadId = askedThread, expectedTurnId = askedTurn, input = new[] { new { type = "text", text = reply } } });
+                                        return;
+                                    }
+                                }
+                                catch (Exception error) when (error is IOException or ObjectDisposedException) { }
+                                Unsteered?.Invoke(reply); // the turn ended first: never drop the answer
+                            });
+                        }
+                    }
                     // Plan mode's proposed plan is its own item, not a message; the completed item's text is authoritative.
                     if (method == "item/completed" && Text(parameters, "turnId") == turnId && parameters.TryGetProperty("item", out var planItem) &&
                         Text(planItem, "type") == "plan" && Text(planItem, "text") is { Length: > 0 } planText)
@@ -360,6 +405,7 @@ public sealed class CodexAdapter(
                             messageDelta("\n\n");
                         lastMessageItem = Text(planItem, "id");
                         messageDelta(planText);
+                        PlanReady?.Invoke(planText);
                     }
                     if (method == "thread/tokenUsage/updated" && Text(parameters, "turnId") == turnId && parameters.TryGetProperty("tokenUsage", out var tokens))
                         TokensUsed = CodexRoute.DescribeTokens(tokens) ?? TokensUsed;

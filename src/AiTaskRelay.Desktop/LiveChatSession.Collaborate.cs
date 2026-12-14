@@ -81,7 +81,7 @@ internal sealed partial class LiveChatSession
         return true;
     }
     private int _round;
-    private (AgentKind Kind, PermissionMode Mode)? _review;
+    private (AgentKind Kind, PermissionMode Mode, bool Planning)? _review;
 
     /// <summary>Called under the gate when a turn ends. True when the checks should run next; they then count as busy.</summary>
     private bool AfterTurn(AgentKind kind, bool completed, bool changed)
@@ -89,6 +89,8 @@ internal sealed partial class LiveChatSession
         if (_review is { } review && review.Kind == kind)
         {
             _modes[kind] = review.Mode;
+            if (review.Planning)
+                _planning.Add(kind);
             _review = null;
             return false;
         }
@@ -227,12 +229,15 @@ internal sealed partial class LiveChatSession
                 return false;
             }
             var mode = Mode(receiver);
-            _review = (receiver, mode);
-            // A review only reads; Codex's Plan would also switch it into its question-asking plan mode.
+            var planning = _planning.Remove(receiver);
+            _review = (receiver, mode, planning);
+            // A review only reads; Codex's plan mode would also switch it into asking questions.
             _modes[receiver] = receiver == AgentKind.Codex ? PermissionMode.ReadOnly : PermissionMode.Plan;
             if (StartJob(receiver, Handoff.BuildReview(_relay.Task, Patch()), "collaboration · review"))
                 return true;
             _modes[receiver] = mode;
+            if (planning)
+                _planning.Add(receiver);
             _review = null;
             return false;
         }

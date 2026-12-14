@@ -15,7 +15,8 @@ internal sealed record ChatApproval(AgentKind Agent, string Action, string Detai
 
 internal sealed record LiveChatContext(
     WindowsWriterLease Lease, Action<string> Delta, Action<Guid, RunOutcome> TurnEnded, Func<ChatApproval, Task<bool>> Approve, Action<string> Note,
-    GitWorktree? Worktree = null, Action<string, string>? Activity = null);
+    GitWorktree? Worktree = null, Action<string, string>? Activity = null,
+    Func<ChatApproval, Task<bool>>? AskLater = null, Action<string>? Unsent = null, Action<string>? Plan = null);
 
 /// <summary>One provider turn. ProviderSession is the id the next turn of the same provider resumes; ReportedModel comes only from this turn's connection.</summary>
 internal sealed record LiveChatAgent(

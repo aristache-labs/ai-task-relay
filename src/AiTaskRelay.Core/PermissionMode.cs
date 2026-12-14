@@ -7,7 +7,7 @@ public static class PermissionModes
 {
     public static IReadOnlyList<PermissionMode> For(AgentKind agent) => agent == AgentKind.Claude
         ? [PermissionMode.Ask, PermissionMode.AcceptEdits, PermissionMode.Plan, PermissionMode.Auto, PermissionMode.FullAccess]
-        : [PermissionMode.Ask, PermissionMode.AcceptEdits, PermissionMode.ReadOnly, PermissionMode.Plan, PermissionMode.FullAccess];
+        : [PermissionMode.Ask, PermissionMode.AcceptEdits, PermissionMode.ReadOnly, PermissionMode.FullAccess];
 
     public static string Label(AgentKind agent, PermissionMode mode) => agent == AgentKind.Claude
         ? mode switch
@@ -41,8 +41,8 @@ public static class PermissionModes
     };
 
     /// <summary>
-    /// Codex sandbox and approval policy. Ask runs read-only with on-request, so every change must be approved; Read only and Plan never
-    /// escalates (Plan also turns on Codex's plan collaboration mode); Approve for me lets Codex edit inside the worktree without asking.
+    /// Codex sandbox and approval policy. Ask runs read-only with on-request, so every change must be approved; Read only never escalates;
+    /// Approve for me lets Codex edit inside the worktree without asking. Codex's plan mode is a separate switch on top of any of these.
     /// </summary>
     public static (string Sandbox, string Approval) Codex(PermissionMode mode) => mode switch
     {

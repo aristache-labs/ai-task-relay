@@ -94,7 +94,7 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
             throw new InvalidOperationException(permit.Reason);
         CodexAdapter? adapter = null;
         adapter = new CodexAdapter(context.Lease, new CodexLaunch(status.Executable!, arguments, settings.Model, settings.Effort, granted, route, resume,
-            settings.Fast ? status.Models.FirstOrDefault(model => model.Id == settings.Model)?.FastTier : null, settings.Mode == PermissionMode.Plan),
+            settings.Fast ? status.Models.FirstOrDefault(model => model.Id == settings.Model)?.FastTier : null, settings.Plan || settings.Mode == PermissionMode.Plan),
             (method, parameters) => context.Approve(new ChatApproval(AgentKind.Codex,
                 method.Contains("commandExecution", StringComparison.Ordinal) ? "Run a command" : "Change files", CodexDetail(parameters))),
             context.Delta,
@@ -111,6 +111,14 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
                 var request = new ChatApproval(AgentKind.Codex, "Answer questions", "", Questions: ChatQuestions.FromCodex(parameters));
                 return await context.Approve(request) ? request.Reply.Answers : null;
             },
+            AnswerLater = async questions =>
+            {
+                var request = new ChatApproval(AgentKind.Codex, "Answer questions", "", Questions: ChatQuestions.FromCodexAsync(questions));
+                // Its own channel: an open question never blocks or auto-declines a command or edit approval.
+                return await (context.AskLater ?? context.Approve)(request) ? ChatQuestions.AsText(request.Questions!, request.Reply.Answers) : null;
+            },
+            Unsteered = context.Unsent,
+            PlanReady = context.Plan,
             ReviewChange = settings.Mode == PermissionMode.Ask && context.Worktree is { } worktree
                 ? new CodexEditReview(worktree, context.Approve).ReviewAsync
                 : null,
@@ -132,7 +140,7 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
             (tool, input) => context.Approve(asked = tool switch
             {
                 ChatQuestions.ClaudeAsk => new ChatApproval(AgentKind.Claude, "Answer questions", "", Questions: ChatQuestions.FromClaude(input)),
-                ChatQuestions.ClaudeExitPlan when ChatQuestions.ClaudePlan(input) is { } plan => new ChatApproval(AgentKind.Claude, "Approve plan", "", Plan: plan),
+                ChatQuestions.ClaudeExitPlan when ChatQuestions.ClaudePlan(input) is { } plan => Planned(context, new ChatApproval(AgentKind.Claude, "Approve plan", "", Plan: plan)),
                 _ => ClaudeApprovals.Describe(tool, input, context.Worktree?.Path) switch
                 {
                     var (action, detail) => new ChatApproval(AgentKind.Claude, action, detail),
@@ -164,4 +172,10 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
 
     private static string? Text(JsonElement element, string property) =>
         element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static ChatApproval Planned(LiveChatContext context, ChatApproval approval)
+    {
+        context.Plan?.Invoke(approval.Plan!);
+        return approval;
+    }
 }

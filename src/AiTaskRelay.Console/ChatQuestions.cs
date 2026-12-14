@@ -36,6 +36,20 @@ internal static class ChatQuestions
             ? [.. list.EnumerateArray().Select(q => new ChatQuestion(Text(q, "id"), Text(q, "header"), Text(q, "question"), Options(q)))]
             : [];
 
+    /// <summary>request_user_input_async questions: a title and plain option labels.</summary>
+    public static IReadOnlyList<ChatQuestion> FromCodexAsync(JsonElement questions) =>
+        questions.ValueKind == JsonValueKind.Array
+            // Ids are positions: two questions may share a title.
+            ? [.. questions.EnumerateArray().Select((q, index) => new ChatQuestion($"q{index}", "", Text(q, "title"),
+                q.TryGetProperty("options", out var options) && options.ValueKind == JsonValueKind.Array
+                    ? [.. options.EnumerateArray().Where(o => o.ValueKind == JsonValueKind.String).Select(o => new ChatOption(o.GetString()!, ""))]
+                    : []))]
+            : [];
+
+    /// <summary>The answers as the message Codex gets: each question followed by the chosen answers.</summary>
+    public static string AsText(IReadOnlyList<ChatQuestion> questions, IReadOnlyDictionary<string, string[]> answers) =>
+        string.Join("\n\n", questions.Where(q => answers.ContainsKey(q.Id)).Select(q => $"{q.Question}\n→ {string.Join(", ", answers[q.Id])}"));
+
     public static string? ClaudePlan(JsonElement input) => input.TryGetProperty("plan", out var plan) && plan.ValueKind == JsonValueKind.String ? plan.GetString() : null;
 
     /// <summary>The AskUserQuestion input with the operator's answers added, as Claude Code expects it back.</summary>

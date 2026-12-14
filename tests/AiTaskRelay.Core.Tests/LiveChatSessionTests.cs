@@ -14,6 +14,9 @@ internal sealed class FakeChatBackend : ILiveChatBackend
     public bool AskApproval;
     /// <summary>The request the agent makes when <see cref="AskApproval"/> is set; an edit of tracked.txt when null.</summary>
     public Func<AgentKind, ChatApproval>? Approval;
+    /// <summary>A non-blocking question the agent posts (not awaited) before anything else in its turn.</summary>
+    public Func<AgentKind, ChatApproval>? AskedLater;
+    public readonly List<bool> LaterAnswers = [];
     /// <summary>The fake turn reports a status, a thinking step and a command, and streams part of its reply before it is finished.</summary>
     public bool Steps;
     public bool ReasoningSummary = true;
@@ -73,6 +76,8 @@ internal sealed class FakeChatAgent(AgentKind kind, RequestedSettings settings, 
         context.Lease.Launch(run.Id, ContainmentFixture.Dotnet, ContainmentFixture.Arguments("parent", directory), directory);
         Completion = Task.Run(async () =>
         {
+            if (backend.AskedLater is { } later && context.AskLater is { } askLater)
+                _ = askLater(later(Kind)).ContinueWith(answer => { lock (backend.LaterAnswers) backend.LaterAnswers.Add(answer.Result); });
             if (backend.AskApproval)
                 Approved = await context.Approve(backend.Approval?.Invoke(Kind) ?? new ChatApproval(Kind, "Edit", "tracked.txt"));
             if (backend.Steps)

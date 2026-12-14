@@ -110,10 +110,11 @@ public sealed class CodexPlanModeTests
         using var lease = new WindowsWriterLease(fixture.Worktree.Path);
         var coordinator = new TaskCoordinator(fixture.Worktree, lease, new MemoryTaskStore(), new TaskRecord("Edit the fixture."));
         var deltas = new List<string>();
-        string? asked = null;
+        string? asked = null, planned = null;
         var codex = new CodexAdapter(lease, CodexFixtureLaunch.Create(fixture, "plan") with { Plan = true }, (_, _) => Task.FromResult(false),
             deltas.Add, coordinator.ObserveTurnEnd)
         {
+            PlanReady = plan => planned = plan,
             AskUser = parameters =>
             {
                 asked = parameters.GetProperty("questions")[0].GetProperty("question").GetString();
@@ -126,6 +127,55 @@ public sealed class CodexPlanModeTests
 
         Assert.Equal("Skip or mask?", asked);
         Assert.Equal(["answered Skip", "\n\n", "# Plan\n1. Test it"], deltas);
+        Assert.Equal("# Plan\n1. Test it", planned);
         Assert.Equal(RunOutcome.Completed, coordinator.Task.Outcome);
+    }
+}
+
+public sealed class CodexAsyncQuestionTests
+{
+    [Fact]
+    public async Task AsyncQuestionsAreShownAndTheAnswerIsSteeredIntoTheTurn()
+    {
+        using var fixture = new FixtureScenario();
+        using var lease = new WindowsWriterLease(fixture.Worktree.Path);
+        var coordinator = new TaskCoordinator(fixture.Worktree, lease, new MemoryTaskStore(), new TaskRecord("Edit the fixture."));
+        var deltas = new List<string>();
+        var codex = new CodexAdapter(lease, CodexFixtureLaunch.Create(fixture, "plan-async") with { Plan = true }, (_, _) => Task.FromResult(false),
+            value => { lock (deltas) deltas.Add(value); }, coordinator.ObserveTurnEnd)
+        {
+            AnswerLater = questions => Task.FromResult<string?>(questions[0].GetProperty("title").GetString() + " → Small"),
+        };
+
+        Assert.True(coordinator.Start(codex));
+        await codex.Completion!.WaitAsync(TimeSpan.FromSeconds(15));
+
+        Assert.Equal(["Which scope?\n- Small\n- Large", "\n\n", "steered: Which scope? → Small"], deltas);
+        Assert.Equal(RunOutcome.Completed, coordinator.Task.Outcome);
+    }
+}
+
+public sealed class CodexLateAnswerTests
+{
+    [Fact]
+    public async Task AnAnswerAfterTheTurnEndedIsHandedBackNotDropped()
+    {
+        using var fixture = new FixtureScenario();
+        using var lease = new WindowsWriterLease(fixture.Worktree.Path);
+        var coordinator = new TaskCoordinator(fixture.Worktree, lease, new MemoryTaskStore(), new TaskRecord("Edit the fixture."));
+        var answer = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var unsent = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var codex = new CodexAdapter(lease, CodexFixtureLaunch.Create(fixture, "plan-async-late") with { Plan = true }, (_, _) => Task.FromResult(false),
+            _ => { }, coordinator.ObserveTurnEnd)
+        {
+            AnswerLater = _ => answer.Task,
+            Unsteered = text => unsent.TrySetResult(text),
+        };
+
+        Assert.True(coordinator.Start(codex));
+        await codex.Completion!.WaitAsync(TimeSpan.FromSeconds(15));
+        answer.SetResult("Which scope?\n→ Small");
+
+        Assert.Equal("Which scope?\n→ Small", await unsent.Task.WaitAsync(TimeSpan.FromSeconds(15)));
     }
 }

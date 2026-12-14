@@ -125,7 +125,7 @@ internal static class CodexStdioFixture
         // Plan mode is experimental in the App Server; the client must ask for it, and only then.
         var experimental = initialize.GetProperty("params").TryGetProperty("capabilities", out var capabilities) &&
             capabilities.ValueKind == JsonValueKind.Object && capabilities.GetProperty("experimentalApi").GetBoolean();
-        if (experimental != (scenario == "plan"))
+        if (experimental != scenario.StartsWith("plan", StringComparison.Ordinal))
             throw new InvalidOperationException("Unexpected initialize capabilities.");
         await Write(new { id = initialize.GetProperty("id"), result = new
         {
@@ -200,10 +200,10 @@ internal static class CodexStdioFixture
             parameters.GetProperty("effort").GetString() != "low" ||
             parameters.GetProperty("sandboxPolicy").GetProperty("networkAccess").GetBoolean())
             throw new InvalidOperationException("Unexpected turn parameters.");
-        if (scenario == "plan" && (!parameters.TryGetProperty("collaborationMode", out var collaboration) ||
+        if (scenario.StartsWith("plan", StringComparison.Ordinal) && (!parameters.TryGetProperty("collaborationMode", out var collaboration) ||
             collaboration.GetProperty("mode").GetString() != "plan" || collaboration.GetProperty("settings").GetProperty("model").GetString() != "gpt-6.1-sol"))
             throw new InvalidOperationException("Plan mode was not requested.");
-        if (scenario != "plan" && parameters.TryGetProperty("collaborationMode", out _))
+        if (!scenario.StartsWith("plan", StringComparison.Ordinal) && parameters.TryGetProperty("collaborationMode", out _))
             throw new InvalidOperationException("Plan mode was requested outside Plan.");
         if (scenario == "interactive")
             await Write(new { method = "item/agentMessage/delta", @params = new { threadId = "thread", turnId = "turn", delta = "before response" } });
@@ -211,6 +211,34 @@ internal static class CodexStdioFixture
 
         if (scenario == "disconnect")
             return 0;
+        if (scenario == "plan-async-late")
+        {
+            // The turn ends right after asking, before any answer: the answer must not be dropped.
+            await Write(new { method = "item/completed", @params = new { threadId = "thread", turnId = "turn", item = new
+            {
+                type = "agentMessage", id = "call_q", text = "Which scope?", delivery = "async",
+                questions = new[] { new { title = "Which scope?", options = new[] { "Small", "Large" } } },
+            } } });
+            await Finish("completed");
+            return 0;
+        }
+        if (scenario == "plan-async")
+        {
+            // request_user_input_async: the question is a finished agent message; the answer comes back as a steer into this turn.
+            await Write(new { method = "item/completed", @params = new { threadId = "thread", turnId = "turn", item = new
+            {
+                type = "agentMessage", id = "call_q", text = "Which scope?\n- Small\n- Large", delivery = "async",
+                questions = new[] { new { title = "Which scope?", options = new[] { "Small", "Large" } } },
+            } } });
+            var steer = await Expect("turn/steer");
+            var steered = steer.GetProperty("params");
+            if (steered.GetProperty("expectedTurnId").GetString() != "turn")
+                throw new InvalidOperationException("Steered into another turn.");
+            await Write(new { id = steer.GetProperty("id"), result = new { turnId = "turn" } });
+            await Write(new { method = "item/agentMessage/delta", @params = new { threadId = "thread", turnId = "turn", itemId = "m2", delta = "steered: " + steered.GetProperty("input")[0].GetProperty("text").GetString() } });
+            await Finish("completed");
+            return 0;
+        }
         if (scenario == "plan")
         {
             await Write(new { id = 92, method = "item/tool/requestUserInput", @params = new

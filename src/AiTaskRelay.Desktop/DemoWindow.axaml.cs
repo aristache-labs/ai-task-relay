@@ -779,6 +779,8 @@ public sealed partial class DemoWindow : Window
     {
         ChangesPanel.IsVisible = !ChangesPanel.IsVisible;
         ChangesToggle.Classes.Set("drawerOpen", ChangesPanel.IsVisible);
+        if (ChangesPanel.IsVisible)
+            ShowPlan(false);
         LayoutSidePanels();
         if (ChangesPanel.IsVisible)
         {
@@ -943,7 +945,7 @@ public sealed partial class DemoWindow : Window
     {
         if (Chat is { } chat)
         {
-            chat.Decide(approved);
+            chat.DecideFromOperator(approved);
             ApprovalCard.IsVisible = false;
             return;
         }
