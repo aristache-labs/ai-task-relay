@@ -42,16 +42,26 @@ public sealed class ClaudeCodeAdapter(
                     found.Add(window);
         if (Window(info) is { } top && !found.Any(window => window.Weekly == top.Weekly))
             found.Add(top);
+        // On paid extra usage (overage) a plan window is used up, so the fullest one counts as 100% and auto-switch moves off Claude.
+        if (info.TryGetProperty("isUsingOverage", out var overage) && overage.ValueKind == JsonValueKind.True)
+        {
+            var spent = found.MaxBy(window => window.UsedPercent);
+            found.Remove(spent!);
+            found.Add(new(spent?.Weekly ?? false, 100, spent?.ResetsAt ?? Reset(info)));
+        }
         // Several weekly windows (all models, Opus, Sonnet): the fullest one decides.
         return found.GroupBy(window => window.Weekly).Select(group => group.MaxBy(window => window.UsedPercent)!);
     }
+
+    private static DateTimeOffset? Reset(JsonElement info) =>
+        info.TryGetProperty("resetsAt", out var at) && at.ValueKind == JsonValueKind.Number ? DateTimeOffset.FromUnixTimeSeconds(at.GetInt64()) : null;
 
     /// <summary>A rejection is 100% used. Otherwise only a reported utilization counts (a fraction, or a percent above 1); none means unknown.</summary>
     internal static UsageWindow? Window(JsonElement info, string? type = null)
     {
         if (PlanWindow(type ?? Text(info, "rateLimitType")) is not { } weekly)
             return null;
-        DateTimeOffset? reset = info.TryGetProperty("resetsAt", out var at) && at.ValueKind == JsonValueKind.Number ? DateTimeOffset.FromUnixTimeSeconds(at.GetInt64()) : null;
+        var reset = Reset(info);
         if (Text(info, "status") == "rejected")
             return new(weekly, 100, reset);
         if (!info.TryGetProperty("utilization", out var used) || used.ValueKind != JsonValueKind.Number)
@@ -266,9 +276,9 @@ public sealed class ClaudeCodeAdapter(
                         if (type == "rate_limit_event")
                         {
                             var limit = frame.GetProperty("rate_limit_info");
-                            // A rejection on the plan's 5-hour or weekly window is a used-up limit, like credits_required.
+                            // A rejection on the plan's 5-hour or weekly window, or on paid extra usage (overage), is a used-up limit, like credits_required.
                             confirmedQuota = Text(limit, "status") == "rejected" &&
-                                (Text(limit, "errorCode") == "credits_required" || PlanWindow(Text(limit, "rateLimitType")) is not null);
+                                (Text(limit, "errorCode") == "credits_required" || Text(limit, "rateLimitType") == "overage" || PlanWindow(Text(limit, "rateLimitType")) is not null);
                             foreach (var window in Windows(limit))
                                 _limits[window.Weekly] = window;
                             if (Text(limit, "status") == "rejected")

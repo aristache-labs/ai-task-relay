@@ -83,6 +83,24 @@ public sealed class UsagePolicyTests
     }
 
     [Fact]
+    public void ClaudeOnPaidExtraUsageCountsAsALimitReached()
+    {
+        using var json = JsonDocument.Parse("""{"status":"allowed","rateLimitType":"overage","isUsingOverage":true,"unifiedWindows":{"five_hour":{"utilization":0.98,"resetsAt":1797011400,"status":"allowed"},"seven_day":{"utilization":0.40,"resetsAt":1797404400,"status":"allowed"}}}""");
+        var windows = ClaudeCodeAdapter.Windows(json.RootElement).OrderBy(window => window.Weekly).ToList();
+        Assert.Equal(100, windows[0].UsedPercent);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1797011400), windows[0].ResetsAt);
+        Assert.Equal(40, windows[1].UsedPercent, 3);
+        Assert.NotNull(UsagePolicy.Low(AgentKind.Claude, windows, _ => [], new(), Now));
+    }
+
+    [Fact]
+    public void ClaudeNotOnExtraUsageIsUnchanged()
+    {
+        using var json = JsonDocument.Parse("""{"status":"allowed","rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.5,"status":"allowed"}}}""");
+        Assert.Equal(50, Assert.Single(ClaudeCodeAdapter.Windows(json.RootElement)).UsedPercent, 3);
+    }
+
+    [Fact]
     public void UseElsewhereOnTheAccountDoesNotInflateTheEstimate()
     {
         // 21% used, and the rise since the last turn was 66% because another session used the same account.
