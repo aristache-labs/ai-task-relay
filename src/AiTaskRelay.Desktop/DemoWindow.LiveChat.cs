@@ -20,7 +20,7 @@ public sealed partial class DemoWindow
     private bool _updatingPreferences;
     private AgentKind? _pickerFor;
     private Guid? _dismissedQuotaRun;
-    private LiveChatSession? Chat => _session as LiveChatSession;
+    internal LiveChatSession? Chat => _session as LiveChatSession;
 
     // Live chat: nothing is sent until the operator sends a message; switching agents always shows a handoff preview first.
     internal DemoWindow(ILiveChatBackend backend, GitWorktree worktree, AgentKind first = AgentKind.Codex, ChatHistory? history = null, string? chatsRoot = null) : this(noSave: true)
@@ -153,10 +153,16 @@ public sealed partial class DemoWindow
         ApprovalDetail.IsVisible = approval is not null;
         if (approval is null)
             return;
-        ApprovalTitle.Text = approval.Review ? $"{approval.Agent}: {approval.Action}" : $"{approval.Agent} wants to: {approval.Action}";
-        ApproveButton.Content = approval.Review ? "Keep" : "Approve";
-        DenyButton.Content = approval.Review ? "Revert" : "Deny";
+        ApprovalTitle.Text = approval.Questions is not null ? $"{approval.Agent} has questions"
+            : approval.Plan is not null ? $"{approval.Agent} proposes this plan"
+            : approval.Review ? $"{approval.Agent}: {approval.Action}" : $"{approval.Agent} wants to: {approval.Action}";
+        ApproveButton.Content = approval.Questions is not null ? "Submit answers" : approval.Plan is not null ? "Approve plan"
+            : approval.Review ? "Keep" : "Approve";
+        DenyButton.Content = approval.Questions is not null ? "Skip" : approval.Plan is not null ? "Keep planning"
+            : approval.Review ? "Revert" : "Deny";
         ApprovalDetail.Text = approval.Detail;
+        ApprovalDetail.IsVisible = approval.Detail.Length > 0;
+        ShowPlanAndQuestions(approval);
     }
 
     /// <summary>The composer shows the active agent's model and effort, limited to what its provider listed and Settings allow.</summary>
@@ -210,7 +216,8 @@ public sealed partial class DemoWindow
         {
             (AgentKind.Codex, PermissionMode.Ask) => "Reads the project and asks before actions that need more access.",
             (AgentKind.Codex, PermissionMode.AcceptEdits) => "Edits within the worktree and asks before going beyond the sandbox.",
-            (AgentKind.Codex, PermissionMode.Plan) => "Reads files without writing or asking to leave the sandbox.",
+            (AgentKind.Codex, PermissionMode.ReadOnly) => "Reads files without writing or asking to leave the sandbox.",
+            (AgentKind.Codex, PermissionMode.Plan) => "Read only, and Codex plans first: it can ask you questions and ends with a plan.",
             (_, PermissionMode.FullAccess) => "Runs with unrestricted access and skips approval prompts.",
             (_, PermissionMode.Ask) => "Asks before tool actions that require approval.",
             (_, PermissionMode.AcceptEdits) => "Accepts file edits automatically. Other tools can still require approval.",
@@ -326,7 +333,8 @@ public sealed partial class DemoWindow
 
     private void SendChat(LiveChatSession chat, string text) => RunAction(async () =>
     {
-        if (!await Task.Run(() => chat.Send(text)))
+        var outgoing = Outgoing(chat, text);
+        if (!await Task.Run(() => chat.Send(outgoing)))
         {
             ActivityText.Text = chat.Snapshot.Busy ? "Wait for the current turn to finish, or press Stop."
                 : chat.Record.Agent is { } owner && owner != chat.Snapshot.Active ? "Use Switch agent to hand the task over first."
@@ -336,6 +344,7 @@ public sealed partial class DemoWindow
         }
 
         Composer.Text = "";
+        SetAttachments([]);
         Composer.Focus();
     });
 

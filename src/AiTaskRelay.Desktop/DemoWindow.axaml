@@ -722,6 +722,18 @@
                     <TextBlock Text="●" Foreground="#D4926F" FontSize="10" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding Status}" Foreground="#B0ACA4" FontSize="12.5" />
                   </StackPanel>
+                  <ItemsControl ItemsSource="{Binding AttachedFiles}" IsVisible="{Binding HasAttachments}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="5" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Classes="pill" ToolTip.Tip="{Binding Path}">
+                          <TextBlock Text="{Binding Label}" FontSize="12" MaxWidth="260" TextTrimming="CharacterEllipsis" />
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
                   <ItemsControl ItemsSource="{Binding Blocks}" IsVisible="{Binding HasText}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
@@ -833,6 +845,10 @@
           <StackPanel Spacing="8">
             <TextBlock x:Name="ApprovalTitle" Text="Simulated approval · continue the fixture check" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock x:Name="ApprovalDetail" Classes="muted" FontFamily="Consolas" TextWrapping="Wrap" IsVisible="False" />
+            <ScrollViewer x:Name="ApprovalPlanScroll" MaxHeight="360" IsVisible="False">
+              <SelectableTextBlock x:Name="ApprovalPlan" TextWrapping="Wrap" AutomationProperties.Name="Proposed plan" />
+            </ScrollViewer>
+            <StackPanel x:Name="ApprovalQuestions" Spacing="14" IsVisible="False" />
             <StackPanel Orientation="Horizontal" Spacing="7">
               <Button x:Name="ApproveButton" Content="Approve" Click="Approve" />
               <Button x:Name="DenyButton" Content="Deny" Click="Deny" />
@@ -903,6 +919,22 @@
                 </StackPanel>
               </StackPanel>
             </Border>
+            <ItemsControl x:Name="AttachmentStrip" IsVisible="False">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="5" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="pill" ToolTip.Tip="{Binding Path}">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                      <TextBlock Text="{Binding Label}" FontSize="12" MaxWidth="220" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      <Button Content="×" Padding="4,0" MinHeight="0" Background="Transparent" BorderThickness="0" FontSize="12"
+                              Tag="{Binding Path}" Click="RemoveAttachment" AutomationProperties.Name="{Binding RemoveName}" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <TextBox x:Name="Composer" Watermark="Reply in the shared conversation…" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="58"
                      Classes="composer" Background="Transparent" BorderThickness="0" FontSize="14" MaxHeight="138"
                      AutomationProperties.Name="Message composer" />
@@ -918,6 +950,9 @@
                 </Grid>
               </StackPanel>
               <WrapPanel ItemSpacing="6" LineSpacing="5">
+                <Button x:Name="PlusButton" Classes="switchAgent" Padding="8,2" FontSize="15" MinHeight="28" VerticalAlignment="Center"
+                        Content="+" Click="OpenPlusMenu" IsVisible="{Binding IsVisible, ElementName=ChatPicker}"
+                        AutomationProperties.Name="Add files, plan mode and commands" ToolTip.Tip="Add files, plan mode and commands" />
                 <Border x:Name="ChatAgentPill" Classes="pill">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <Ellipse x:Name="ChatAgentDot" Fill="#A3B49A" Width="6" Height="6" VerticalAlignment="Center" />

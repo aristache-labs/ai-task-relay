@@ -95,6 +95,12 @@ public sealed class ClaudeCodeAdapter(
     }
 
     /// <summary>Live chat only: what Claude is doing ("status") and each finished step ("thinking" or "tool"), for the transcript.</summary>
+    /// <summary>
+    /// Live chat only: the input sent back with an approved tool call. AskUserQuestion gets the operator's answers this way; other tools
+    /// keep their input unchanged.
+    /// </summary>
+    public Func<string, JsonElement, JsonElement>? AllowedInput { get; init; }
+
     public Action<string, string>? Activity { get; init; }
 
     internal static string Step(JsonElement block)
@@ -157,7 +163,7 @@ public sealed class ClaudeCodeAdapter(
             var initialized = false;
             string? session = null;
             bool textStreamed = false, textBlockPending = false;
-            (string? Id, JsonElement Input, Task<bool> Decision)? pending = null;
+            (string? Id, JsonElement Input, Task<bool> Decision, string Tool)? pending = null;
             var toolUses = new Dictionary<string, JsonElement>();
             try
             {
@@ -171,7 +177,9 @@ public sealed class ClaudeCodeAdapter(
                         // Process any available transport frame before accepting an operator reply.
                         if (!nextLine.IsCompleted)
                         {
-                            if (await SendApproval(approval.Id, approval.Input, await approval.Decision, nextLine))
+                            var accepted = await approval.Decision;
+                            var allowed = accepted && AllowedInput is { } answer ? answer(approval.Tool, approval.Input) : approval.Input;
+                            if (await SendApproval(approval.Id, allowed, accepted, nextLine))
                             {
                                 approvalReplySent = true;
                                 pending = null;
@@ -232,7 +240,10 @@ public sealed class ClaudeCodeAdapter(
                         {
                             var input = request.GetProperty("input").Clone();
                             if (session is not null && pending is null && Volatile.Read(ref _interruptSent) == 0)
-                                pending = (id, input, approve(request.GetProperty("tool_name").GetString()!, input));
+                            {
+                                var tool = request.GetProperty("tool_name").GetString()!;
+                                pending = (id, input, approve(tool, input), tool);
+                            }
                             else
                                 await SendApproval(id, input, accepted: false);
                         }

@@ -87,6 +87,10 @@ public sealed partial class DemoWindow : Window
         InitializeComponent();
         // Tunnel: the TextBox accepts Return and would insert the newline before a bubbling handler saw the key.
         Composer.AddHandler(KeyDownEvent, ComposerKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        Composer.TextChanged += ComposerTextChanged;
+        DragDrop.SetAllowDrop(Composer, true);
+        Composer.AddHandler(DragDrop.DragOverEvent, ComposerDragOver);
+        Composer.AddHandler(DragDrop.DropEvent, ComposerDrop);
         ChatList.AddHandler(Avalonia.Controls.Primitives.ToggleButton.IsCheckedChangedEvent, RevealOpened);
         _minimumWindowSize = new Size(MinWidth, MinHeight);
         Win32Properties.AddWndProcHookCallback(this, ObserveWindowMove);
@@ -719,6 +723,8 @@ public sealed partial class DemoWindow : Window
 
     private void ComposerKeyDown(object? sender, KeyEventArgs args)
     {
+        if (args.Key == Key.V && args.KeyModifiers.HasFlag(KeyModifiers.Control) && Chat is not null)
+            PasteAttachments(args);
         // Enter sends, Shift+Enter adds a line. Enter never adds a line, even while sending is unavailable.
         if (args.Key != Key.Enter || args.KeyModifiers.HasFlag(KeyModifiers.Shift))
             return;
@@ -920,7 +926,14 @@ public sealed partial class DemoWindow : Window
         CloseSettings(sender, args);
         args.Handled = true;
     }
-    private void Approve(object? sender, RoutedEventArgs args) => DecideApproval("Approved for the simulated run.", true);
+    private void Approve(object? sender, RoutedEventArgs args)
+    {
+        if (Chat is { Snapshot.Approval: { } approval } chat && !CollectAnswers(approval))
+            return;
+        if (Chat is { Snapshot.Approval: { Plan: not null } plan } live)
+            LeavePlanMode(live, plan.Agent);
+        DecideApproval("Approved for the simulated run.", true);
+    }
     private void Deny(object? sender, RoutedEventArgs args) => DecideApproval("Denied for the simulated run.", false);
 
     private void DecideApproval(string message, bool approved)
@@ -1205,7 +1218,9 @@ public sealed partial class DemoWindow : Window
         public DateTime? At { get; init; }
         public bool HasActions => IsAgent && Index >= 0;
         /// <summary>Agent replies split into prose and command blocks; everything else is one prose block.</summary>
-        public IReadOnlyList<MarkdownText.Block> Blocks => IsAgent ? MarkdownText.Blocks(Text) : [new(Text, false)];
+        public IReadOnlyList<MarkdownText.Block> Blocks => IsAgent ? MarkdownText.Blocks(Text) : [new(IsUser ? PromptAttachments.Split(Text).Text : Text, false)];
+        public IReadOnlyList<AttachmentChip> AttachedFiles => IsUser ? [.. PromptAttachments.Split(Text).Paths.Select(path => new AttachmentChip(path))] : [];
+        public bool HasAttachments => AttachedFiles.Count > 0;
 
         public bool IsTool => !IsUser && Author.EndsWith(" · tool", StringComparison.Ordinal);
         public int ToolCount { get; init; } = 1;

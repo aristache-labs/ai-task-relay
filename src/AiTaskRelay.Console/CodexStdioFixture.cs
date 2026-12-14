@@ -121,11 +121,17 @@ internal static class CodexStdioFixture
         // The route facts below describe this process: its own CODEX_HOME and its own inherited credentials.
         var home = Environment.GetEnvironmentVariable("CODEX_HOME");
         var leaked = CredentialVariables.Any(name => Environment.GetEnvironmentVariable(name) is { Length: > 0 });
-        await Reply("initialize", new
+        var initialize = await Expect("initialize");
+        // Plan mode is experimental in the App Server; the client must ask for it, and only then.
+        var experimental = initialize.GetProperty("params").TryGetProperty("capabilities", out var capabilities) &&
+            capabilities.ValueKind == JsonValueKind.Object && capabilities.GetProperty("experimentalApi").GetBoolean();
+        if (experimental != (scenario == "plan"))
+            throw new InvalidOperationException("Unexpected initialize capabilities.");
+        await Write(new { id = initialize.GetProperty("id"), result = new
         {
             userAgent = scenario == "route-version" ? "codex_cli_rs/0.166.0 (Windows 10.0; x86_64)" : "codex_cli_rs/0.167.0 (Windows 10.0; x86_64)",
             codexHome = home, platformFamily = "windows", platformOs = "windows",
-        });
+        } });
         await Expect("initialized");
         var account = await Expect("account/read");
         if (account.GetProperty("params").GetProperty("refreshToken").GetBoolean())
@@ -194,12 +200,30 @@ internal static class CodexStdioFixture
             parameters.GetProperty("effort").GetString() != "low" ||
             parameters.GetProperty("sandboxPolicy").GetProperty("networkAccess").GetBoolean())
             throw new InvalidOperationException("Unexpected turn parameters.");
+        if (scenario == "plan" && (!parameters.TryGetProperty("collaborationMode", out var collaboration) ||
+            collaboration.GetProperty("mode").GetString() != "plan" || collaboration.GetProperty("settings").GetProperty("model").GetString() != "gpt-6.1-sol"))
+            throw new InvalidOperationException("Plan mode was not requested.");
+        if (scenario != "plan" && parameters.TryGetProperty("collaborationMode", out _))
+            throw new InvalidOperationException("Plan mode was requested outside Plan.");
         if (scenario == "interactive")
             await Write(new { method = "item/agentMessage/delta", @params = new { threadId = "thread", turnId = "turn", delta = "before response" } });
         await Write(new { id = start.GetProperty("id"), result = new { turn = new { id = "turn" } } });
 
         if (scenario == "disconnect")
             return 0;
+        if (scenario == "plan")
+        {
+            await Write(new { id = 92, method = "item/tool/requestUserInput", @params = new
+            {
+                threadId = "thread", turnId = "turn", itemId = "ask", isBlocking = true,
+                questions = new[] { new { id = "passwords", header = "Passwords", question = "Skip or mask?", options = new[] { new { label = "Skip", description = "Send nothing" } } } },
+            } });
+            using var answer = JsonDocument.Parse(await Console.In.ReadLineAsync() ?? throw new EndOfStreamException());
+            var chosen = answer.RootElement.GetProperty("result").GetProperty("answers").GetProperty("passwords").GetProperty("answers")[0].GetString();
+            await Write(new { method = "item/agentMessage/delta", @params = new { threadId = "thread", turnId = "turn", delta = "answered " + chosen } });
+            await Finish("completed");
+            return 0;
+        }
         if (scenario is "quota" or "transient" or "route-managed-ok")
         {
             object info = scenario != "transient" ? "usageLimitExceeded" : new { httpConnectionFailed = new { httpStatusCode = 503 } };

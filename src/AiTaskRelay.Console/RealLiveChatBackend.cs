@@ -94,7 +94,7 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
             throw new InvalidOperationException(permit.Reason);
         CodexAdapter? adapter = null;
         adapter = new CodexAdapter(context.Lease, new CodexLaunch(status.Executable!, arguments, settings.Model, settings.Effort, granted, route, resume,
-            settings.Fast ? status.Models.FirstOrDefault(model => model.Id == settings.Model)?.FastTier : null),
+            settings.Fast ? status.Models.FirstOrDefault(model => model.Id == settings.Model)?.FastTier : null, settings.Mode == PermissionMode.Plan),
             (method, parameters) => context.Approve(new ChatApproval(AgentKind.Codex,
                 method.Contains("commandExecution", StringComparison.Ordinal) ? "Run a command" : "Change files", CodexDetail(parameters))),
             context.Delta,
@@ -106,6 +106,11 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
             })
         {
             Activity = context.Activity,
+            AskUser = async parameters =>
+            {
+                var request = new ChatApproval(AgentKind.Codex, "Answer questions", "", Questions: ChatQuestions.FromCodex(parameters));
+                return await context.Approve(request) ? request.Reply.Answers : null;
+            },
             ReviewChange = settings.Mode == PermissionMode.Ask && context.Worktree is { } worktree
                 ? new CodexEditReview(worktree, context.Approve).ReviewAsync
                 : null,
@@ -122,8 +127,14 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
         if (permit.Permit is not { } granted)
             throw new InvalidOperationException(permit.Reason);
         string? reported = null, usage = null;
+        ChatApproval? asked = null;
         var adapter = new ClaudeCodeAdapter(context.Lease, new ClaudeCodeLaunch(status.Executable!, arguments, settings.Model, settings.Effort, granted),
-            (tool, input) => context.Approve(new ChatApproval(AgentKind.Claude, tool, Clip(input.ValueKind == JsonValueKind.Object ? input.GetRawText() : tool))),
+            (tool, input) => context.Approve(asked = tool switch
+            {
+                ChatQuestions.ClaudeAsk => new ChatApproval(AgentKind.Claude, "Answer questions", "", Questions: ChatQuestions.FromClaude(input)),
+                ChatQuestions.ClaudeExitPlan when ChatQuestions.ClaudePlan(input) is { } plan => new ChatApproval(AgentKind.Claude, "Approve plan", "", Plan: plan),
+                _ => new ChatApproval(AgentKind.Claude, tool, Clip(input.ValueKind == JsonValueKind.Object ? input.GetRawText() : tool)),
+            }),
             context.Delta, context.TurnEnded,
             _ => context.Note("Claude withdrew its permission request."),
             frame =>
@@ -132,7 +143,12 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
                     reported = frame["session-model=".Length..];
                 if (frame.StartsWith("usage=", StringComparison.Ordinal))
                     usage = frame["usage=".Length..] + ".";
-            }) { Activity = context.Activity };
+            }) {
+                Activity = context.Activity,
+                // Approving AskUserQuestion without answers would let Claude go on with none; the card requires one per question.
+                AllowedInput = (tool, input) => tool == ChatQuestions.ClaudeAsk && asked is { Questions: not null } request
+                    ? ChatQuestions.WithClaudeAnswers(input, request.Reply.Answers) : input,
+            };
         return new(adapter, () => adapter.Completion, adapter.InterruptAsync, () => adapter.SessionId, () => reported, () => usage, () => adapter.Limits);
     }
 

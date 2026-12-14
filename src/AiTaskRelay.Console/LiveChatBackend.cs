@@ -5,7 +5,13 @@ namespace AiTaskRelay.Desktop;
 
 /// <summary>An edit or command the agent asked to run. Shown to the operator; nothing runs until they approve.</summary>
 /// <param name="Review">True for a change already made that the operator keeps or reverts; false for a request made before acting.</param>
-internal sealed record ChatApproval(AgentKind Agent, string Action, string Detail, bool Review = false);
+/// <param name="Questions">Questions to answer instead of a yes/no; the answers go back through <see cref="Reply"/>.</param>
+/// <param name="Plan">A plan to approve (markdown), shown instead of the raw request.</param>
+internal sealed record ChatApproval(AgentKind Agent, string Action, string Detail, bool Review = false,
+    IReadOnlyList<ChatQuestion>? Questions = null, string? Plan = null)
+{
+    public ChatReply Reply { get; } = new();
+}
 
 internal sealed record LiveChatContext(
     WindowsWriterLease Lease, Action<string> Delta, Action<Guid, RunOutcome> TurnEnded, Func<ChatApproval, Task<bool>> Approve, Action<string> Note,

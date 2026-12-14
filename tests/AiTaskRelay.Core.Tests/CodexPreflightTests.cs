@@ -100,3 +100,32 @@ public sealed class CodexPreflightTests
             await Task.Delay(25, timeout.Token);
     }
 }
+
+public sealed class CodexPlanModeTests
+{
+    [Fact]
+    public async Task PlanAsksForPlanModeAndSendsTheOperatorsAnswers()
+    {
+        using var fixture = new FixtureScenario();
+        using var lease = new WindowsWriterLease(fixture.Worktree.Path);
+        var coordinator = new TaskCoordinator(fixture.Worktree, lease, new MemoryTaskStore(), new TaskRecord("Edit the fixture."));
+        var deltas = new List<string>();
+        string? asked = null;
+        var codex = new CodexAdapter(lease, CodexFixtureLaunch.Create(fixture, "plan") with { Plan = true }, (_, _) => Task.FromResult(false),
+            deltas.Add, coordinator.ObserveTurnEnd)
+        {
+            AskUser = parameters =>
+            {
+                asked = parameters.GetProperty("questions")[0].GetProperty("question").GetString();
+                return Task.FromResult<IReadOnlyDictionary<string, string[]>?>(new Dictionary<string, string[]> { ["passwords"] = ["Skip"] });
+            },
+        };
+
+        Assert.True(coordinator.Start(codex));
+        await codex.Completion!.WaitAsync(TimeSpan.FromSeconds(15));
+
+        Assert.Equal("Skip or mask?", asked);
+        Assert.Contains("answered Skip", deltas);
+        Assert.Equal(RunOutcome.Completed, coordinator.Task.Outcome);
+    }
+}

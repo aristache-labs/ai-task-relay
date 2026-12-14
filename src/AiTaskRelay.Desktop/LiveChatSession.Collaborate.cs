@@ -228,7 +228,8 @@ internal sealed partial class LiveChatSession
             }
             var mode = Mode(receiver);
             _review = (receiver, mode);
-            _modes[receiver] = PermissionMode.Plan;
+            // A review only reads; Codex's Plan would also switch it into its question-asking plan mode.
+            _modes[receiver] = receiver == AgentKind.Codex ? PermissionMode.ReadOnly : PermissionMode.Plan;
             if (StartJob(receiver, Handoff.BuildReview(_relay.Task, Patch()), "collaboration · review"))
                 return true;
             _modes[receiver] = mode;

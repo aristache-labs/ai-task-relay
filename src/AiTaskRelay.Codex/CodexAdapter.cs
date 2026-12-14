@@ -8,7 +8,7 @@ namespace AiTaskRelay.Codex;
 /// <param name="ResumeThreadId">A Live chat thread from an earlier turn on the same profile; null starts a new thread.</param>
 public sealed record CodexLaunch(
     string Executable, IReadOnlyList<string> Arguments, string Model, string Effort, LaunchPermit Permit, CodexRoute Route, string? ResumeThreadId = null,
-    string? ServiceTier = null);
+    string? ServiceTier = null, bool Plan = false);
 
 public sealed class CodexAdapter(
     WindowsWriterLease lease, CodexLaunch launch,
@@ -19,6 +19,12 @@ public sealed class CodexAdapter(
 {
     /// <summary>Live chat only: what the agent is doing ("status") and each finished step ("thinking" or "tool"), for the transcript.</summary>
     public Action<string, string>? Activity { get; init; }
+
+    /// <summary>
+    /// Live chat only: answers Codex's request_user_input questions (plan mode). Gets the request params and returns question id → chosen
+    /// answers, or null when the operator declined.
+    /// </summary>
+    public Func<JsonElement, Task<IReadOnlyDictionary<string, string[]>?>>? AskUser { get; init; }
 
     internal static (string Kind, string Text)? Describe(JsonElement item, bool started)
     {
@@ -158,7 +164,10 @@ public sealed class CodexAdapter(
             var drain = pipes.Error.CopyToAsync(Stream.Null);
             try
             {
-                await Request(1, "initialize", new { clientInfo = new { name = "ai_task_relay", version = "0.1.0" } });
+                // Plan mode is an experimental collaboration mode; the capability is asked for only when it is used.
+                await Request(1, "initialize", launch.Plan
+                    ? new { clientInfo = new { name = "ai_task_relay", version = "0.1.0" }, capabilities = (object?)new { experimentalApi = true } }
+                    : new { clientInfo = new { name = "ai_task_relay", version = "0.1.0" }, capabilities = (object?)null });
                 if (Refuse(launch.Route.CheckInitialize(await Response(output, 1))))
                     return;
                 await Send(new { method = "initialized" });
@@ -266,16 +275,21 @@ public sealed class CodexAdapter(
                 }
                 ThreadId = threadId;
                 TurnStartSent = diag;
-                await Request(5, "turn/start", new
+                var turnStart = new Dictionary<string, object?>
                 {
-                    threadId, input = new[] { new { type = "text", text = run.Input } },
-                    model = launch.Model, effort = launch.Effort, cwd = run.WorktreePath,
-                    serviceTier = launch.ServiceTier, // null inherits the thread's tier, which is standard speed
-                    approvalPolicy = "on-request",
-                    sandboxPolicy = diag
-                        ? (object)new { type = "readOnly", networkAccess = false }
+                    ["threadId"] = threadId, ["input"] = new[] { new { type = "text", text = run.Input } },
+                    ["model"] = launch.Model, ["effort"] = launch.Effort, ["cwd"] = run.WorktreePath,
+                    ["serviceTier"] = launch.ServiceTier, // null inherits the thread's tier, which is standard speed
+                    ["approvalPolicy"] = "on-request",
+                    // The turn's policy replaces the thread's, so a read-only thread (Read only, Plan) stays read-only here too.
+                    ["sandboxPolicy"] = diag || launch.Permit.Required.Sandbox == "read-only"
+                        ? new { type = "readOnly", networkAccess = false }
                         : new { type = "workspaceWrite", writableRoots = new[] { run.WorktreePath }, networkAccess = false },
-                });
+                };
+                if (launch.Plan && !diag)
+                    // null instructions = Codex's built-in plan-mode instructions.
+                    turnStart["collaborationMode"] = new { mode = "plan", settings = new { model = launch.Model, reasoning_effort = launch.Effort, developer_instructions = (string?)null } };
+                await Request(5, "turn/start", turnStart);
                 var earlyFrames = new Queue<JsonElement>();
                 var turn = await Response(output, 5, earlyFrames);
                 var turnId = turn.GetProperty("turn").GetProperty("id").GetString()!;
@@ -305,6 +319,10 @@ public sealed class CodexAdapter(
                                 && await approve(method, parameters);
                             await Send(new { id = requestId, result = new { decision = accepted ? "accept" : "decline" } });
                         }
+                        else if (method == "item/tool/requestUserInput" && !diag && AskUser is { } ask &&
+                                 Text(parameters, "threadId") == threadId && Text(parameters, "turnId") == turnId &&
+                                 await ask(parameters.Clone()) is { } answers)
+                            await Send(new { id = requestId, result = new { answers = answers.ToDictionary(pair => pair.Key, pair => new { answers = pair.Value }) } });
                         else
                             await Send(new { id = requestId, error = new { code = -32601, message = "Unsupported server request" } });
                         continue;
