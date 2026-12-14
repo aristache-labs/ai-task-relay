@@ -560,6 +560,22 @@ public sealed class LiveChatWindowTests
     }
 
     [AvaloniaFact]
+    public async Task TheModelPillOpensItsMenuWithoutThrowing()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var window = new DemoWindow(new FakeChatBackend(), fixture.Worktree);
+        window.Show();
+        try
+        {
+            await Until(() => Get<ComboBox>(window, "ChatModelSelector").SelectedItem is not null);
+            Click(Get<Button>(window, "ChatModelButton"));
+        }
+        finally { await Close(window); }
+    }
+
+    [AvaloniaFact]
     public async Task AutoInTheModelPickerKeepsEffortAndPickingAModelTurnsItOff()
     {
         if (!OperatingSystem.IsWindows())

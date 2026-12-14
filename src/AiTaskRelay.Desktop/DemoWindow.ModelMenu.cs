@@ -10,82 +10,83 @@ namespace AiTaskRelay.Desktop;
 /// <summary>The composer's model pill: current model, an Effort submenu and a More models submenu, like the design.</summary>
 public partial class DemoWindow
 {
+    // One popup holding the main list and the side list, so hovering Effort or More models always swaps the side list.
+    // (Two separate menus stopped the first one reacting to hover once the second opened.)
     private void OpenModelMenu(object? sender, RoutedEventArgs args)
     {
         var current = ChatModelSelector.SelectedItem;
-        var menu = new MenuFlyout { Placement = PlacementMode.TopEdgeAlignedLeft };
-        if (SpeedRow() is { } speed)
-            menu.Items.Add(speed);
-        menu.Items.Add(new MenuItem { Header = MenuRow(current, true), IsHitTestVisible = false });
-        menu.Items.Add(new Separator());
+        var flyout = new Flyout { Placement = PlacementMode.TopEdgeAlignedLeft, FlyoutPresenterClasses = { "modelMenu" } };
+        // Both side lists are built up front and stacked in one cell as big as the larger one, so the popup never changes size
+        // (a resize moved and redrew the main list on every hover). Hover only shows one list and hides the other.
+        var side = new Grid { Margin = new Thickness(6, 0, 0, 0) };
+        var main = new StackPanel();
+        Border? open = null;
+
+        Border Row(Control content, Action? click = null, Control? list = null)
+        {
+            var row = new Border { Child = content, Classes = { "menuRow" } };
+            row.PointerEntered += (_, _) =>
+            {
+                if (list is null || open == row)
+                    return;
+                open?.Classes.Remove("open");
+                (open = row).Classes.Add("open");
+                foreach (var shown in side.Children)
+                    (shown.Opacity, shown.IsHitTestVisible) = shown == list ? (1, true) : (0, false);
+            };
+            row.PointerReleased += (_, _) =>
+            {
+                if (click is null)
+                    return;
+                click();
+                flyout.Hide();
+            };
+            return row;
+        }
+        Control Choices(ComboBox owner, IEnumerable<object> items, Func<object, Control?>? badge = null)
+        {
+            var rows = new StackPanel();
+            rows.Children.AddRange(items.Select(item => Row(MenuRow(item, Equals(owner.SelectedItem, item), badge?.Invoke(item)), () => owner.SelectedItem = item)));
+            var panel = MenuPanel();
+            // A long model list scrolls inside its own panel instead of growing past the window.
+            panel.Child = new ScrollViewer { Content = rows, MaxHeight = 420, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+            panel.VerticalAlignment = VerticalAlignment.Bottom;
+            (panel.Opacity, panel.IsHitTestVisible) = (0, false);
+            side.Children.Add(panel);
+            return panel;
+        }
+
+        if (Chat is { } chat && _pickerFor is { } kind && SpeedOffered(chat, kind))
+        {
+            var speed = Row(MenuRow("⚡ 1.5x speed", chat.Fast(kind)), () =>
+            {
+                chat.SetFast(kind, !chat.Fast(kind));
+                SaveSettings();
+            });
+            ToolTip.SetTip(speed, kind == AgentKind.Claude
+                ? "Claude fast mode: billed to usage credits. On Team or Enterprise an Owner must turn it on, or Claude reports it is unavailable."
+                : "Codex's faster service tier: uses your limits faster.");
+            main.Children.Add(speed);
+        }
+        main.Children.Add(new Border { Child = MenuRow(current, true), Padding = new Thickness(10, 6) });
+        main.Children.Add(new Border { Height = 1, Background = Brush.Parse("#373531"), Margin = new Thickness(6, 3) });
         if (ChatEffortPicker.IsVisible && ChatEffortSelector.ItemsSource is IEnumerable<string> efforts && efforts.Any())
         {
             var recommended = (current as ModelOption)?.DefaultEffort;
-            menu.Items.Add(Opens(menu, SubmenuHeader("Effort", ComposerMenu.Label.Convert(ChatEffortSelector.SelectedItem, typeof(string), null, null) as string),
-                efforts.Select(item => Choice(ChatEffortSelector, item, item == recommended ? Badge("Recommended", "#33322E", "#B0ACA4")
-                    : item is "max" or "ultra" ? Badge("⚠ Uses limits much faster", "#3A2E1A", "#E0B866") : null))));
+            main.Children.Add(Row(SubmenuHeader("Effort", ComposerMenu.Label.Convert(ChatEffortSelector.SelectedItem, typeof(string), null, null) as string),
+                list: Choices(ChatEffortSelector, efforts, item => (string)item == recommended ? Badge("Recommended", "#33322E", "#B0ACA4")
+                    : item is "max" or "ultra" ? Badge("⚠ Uses limits much faster", "#3A2E1A", "#E0B866") : null)));
         }
         var models = ChatModelSelector.ItemsSource?.Cast<object>().ToList() ?? [];
-        if (models.Count > 1)
-            menu.Items.Add(Opens(menu, SubmenuHeader("More models", null), models.Select(item => Choice(ChatModelSelector, item))));
-        else
-            menu.Items.Add(new MenuItem { Header = "No model list yet — the chat has not loaded one", IsEnabled = false });
-        menu.ShowAt(ChatModelButton);
-    }
+        main.Children.Add(models.Count > 1
+            ? Row(SubmenuHeader("More models", null), list: Choices(ChatModelSelector, models))
+            : new Border { Padding = new Thickness(10, 6), Child = new TextBlock { Text = "No model list yet — the chat has not loaded one", Foreground = Brush.Parse("#8F8B84") } });
 
-    /// <summary>"⚡ 1.5x speed · More usage", like the design; only when the model (on Auto, any offered model) has a faster tier.</summary>
-    private MenuItem? SpeedRow()
-    {
-        if (Chat is not { } chat || _pickerFor is not { } kind)
-            return null;
-        var offered = ChatModelSelector.SelectedItem is ModelOption model ? [model] : chat.Offered(kind);
-        if (!offered.Any(option => option.FastTier is not null))
-            return null;
-        var on = chat.Fast(kind);
-        var row = new MenuItem
-        {
-            Header = MenuRow("⚡ 1.5x speed", on, null),
-            [ToolTip.TipProperty] = kind == AgentKind.Claude
-                ? "Claude fast mode: billed to usage credits. On Team or Enterprise an Owner must turn it on, or Claude reports it is unavailable."
-                : "Codex's faster service tier: uses your limits faster.",
-        };
-        row.Click += (_, _) =>
-        {
-            chat.SetFast(kind, !on);
-            SaveSettings();
-        };
-        return row;
-    }
-
-    private MenuFlyout? _sideMenu;
-    private MenuItem? _sideRow;
-
-    /// <summary>A main-menu row that opens its list in a second menu beside the first, on hover or click.</summary>
-    private MenuItem Opens(MenuFlyout parent, Control header, IEnumerable<MenuItem> choices)
-    {
-        var row = new MenuItem { Header = header, StaysOpenOnClick = true };
-        void Show()
-        {
-            if (_sideMenu is { IsOpen: true } && _sideRow == row)
-                return;
-            _sideMenu?.Hide();
-            // The row whose list is open stays highlighted while the pointer is in that list.
-            _sideRow?.Classes.Remove("open");
-            row.Classes.Add("open");
-            _sideRow = row;
-            var list = new MenuFlyout { Placement = PlacementMode.RightEdgeAlignedTop, HorizontalOffset = 6 };
-            foreach (var choice in choices)
-            {
-                choice.Click += (_, _) => parent.Hide();
-                list.Items.Add(choice);
-            }
-            list.Closed += (_, _) => row.Classes.Remove("open");
-            _sideMenu = list;
-            list.ShowAt(row);
-        }
-        row.PointerEntered += (_, _) => Show();
-        row.Click += (_, _) => Show();
-        return row;
+        var frame = MenuPanel();
+        frame.Child = main;
+        frame.VerticalAlignment = VerticalAlignment.Bottom; // keeps its own height when the side list is taller
+        flyout.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { frame, side } };
+        flyout.ShowAt(ChatModelButton);
     }
 
     // The shield icon and padding are part of the permissions pill, so a click anywhere on it opens the menu.
@@ -98,19 +99,22 @@ public partial class DemoWindow
             ChatModeSelector.IsDropDownOpen = true;
     }
 
+    private static Border MenuPanel() => new()
+    {
+        Background = Brush.Parse("#242321"), BorderBrush = Brush.Parse("#3D3B37"), BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = new StackPanel(),
+    };
+
+    /// <summary>"⚡ 1.5x speed · More usage" is offered when the model (on Auto, any offered model) has a faster tier.</summary>
+    private bool SpeedOffered(LiveChatSession chat, AgentKind kind) =>
+        (ChatModelSelector.SelectedItem is ModelOption model ? [model] : chat.Offered(kind)).Any(option => option.FastTier is not null);
+
     private static Border Badge(string text, string back, string ink) => new()
     {
         Background = Brush.Parse(back), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1), Margin = new Thickness(8, 0, 0, 0),
         VerticalAlignment = VerticalAlignment.Center,
         Child = new TextBlock { Text = text, FontSize = 11, Foreground = Brush.Parse(ink) },
     };
-
-    private static MenuItem Choice(ComboBox owner, object item, Control? badge = null)
-    {
-        var row = new MenuItem { Header = MenuRow(item, Equals(owner.SelectedItem, item), badge) };
-        row.Click += (_, _) => owner.SelectedItem = item;
-        return row;
-    }
 
     private static Control SubmenuHeader(string text, string? value) => new DockPanel
     {
@@ -128,7 +132,7 @@ public partial class DemoWindow
         var description = ComposerMenu.Description.Convert(item, typeof(string), null, null) as string;
         var text = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Left };
         var label = new TextBlock { Text = ComposerMenu.Label.Convert(item, typeof(string), null, null) as string, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        text.Width = 250; // one width for every row, with or without a badge, so labels and checks line up
+        text.Width = 220; // one width for every row, with or without a badge, so labels and checks line up
         text.Children.Add(badge is null ? label : new StackPanel { Orientation = Orientation.Horizontal, Children = { label, badge } });
         if (description is not null)
             text.Children.Add(new TextBlock { Text = description, FontSize = 11, Foreground = Brush.Parse("#B0ACA4"), TextWrapping = TextWrapping.Wrap });
