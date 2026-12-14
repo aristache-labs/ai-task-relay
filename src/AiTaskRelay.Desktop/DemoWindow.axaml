@@ -706,6 +706,7 @@
               <StackPanel x:Name="FailedTurnActions" Orientation="Horizontal" Spacing="6" Margin="0,4,0,0" IsVisible="False">
                 <Button Content="↻  Retry" Click="RetryLastMessage" AutomationProperties.Name="Send the last message again" ToolTip.Tip="Send the last message again" />
                 <Button Content="✎  Edit message" Click="EditLastMessage" AutomationProperties.Name="Edit the last message" ToolTip.Tip="Put the last message back in the box to change it" />
+                <Button x:Name="ContinueAfterFailure" Classes="primary" Click="Switch" IsVisible="False" ToolTip.Tip="Review a handoff to the other agent; your changes stay in the worktree" />
               </StackPanel>
             </StackPanel>
           </Border>

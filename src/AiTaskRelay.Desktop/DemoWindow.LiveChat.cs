@@ -334,6 +334,7 @@ public sealed partial class DemoWindow
         SetComposerAction(snapshot.Busy, enabled && !PreviewCard.IsVisible, enabled);
         SwitchButton.IsEnabled = enabled && !snapshot.Busy && !_writerHeld && !PreviewCard.IsVisible;
         ContinueAfterQuota.IsEnabled = SwitchButton.IsEnabled;
+        ContinueAfterFailure.IsEnabled = SwitchButton.IsEnabled;
         ReviewItem.IsEnabled = SwitchButton.IsEnabled && chat.Record.Agent is not null;
         ShowEscalation(chat);
         UpdateChatNotice(snapshot);
@@ -405,6 +406,9 @@ public sealed partial class DemoWindow
         ActivityCard.IsVisible = !quota && !snapshot.Busy &&
             !snapshot.Status.EndsWith(" finished. Send a follow-up or switch agent.", StringComparison.Ordinal) &&
             !snapshot.Status.EndsWith(" stopped. Send a follow-up or switch agent.", StringComparison.Ordinal);        FailedTurnActions.IsVisible = ActivityCard.IsVisible && snapshot.Status.Contains(" ended as ", StringComparison.Ordinal);
+        // Rate limit or overload: offer the other agent, but never switch on its own (only confirmed usage limits do).
+        ContinueAfterFailure.IsVisible = FailedTurnActions.IsVisible && _record?.Outcome == RunOutcome.TransientFailure;
+        ContinueAfterFailure.Content = $"Continue with {(snapshot.Active == AgentKind.Codex ? AgentKind.Claude : AgentKind.Codex)}";
 
         if (!QuotaNotice.IsVisible)
             StopAutoSwitch();

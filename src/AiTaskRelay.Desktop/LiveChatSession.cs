@@ -720,6 +720,7 @@ internal sealed partial class LiveChatSession : IRelaySession
                     RunOutcome.Completed => $"{kind} finished. Send a follow-up or switch agent.",
                     RunOutcome.ConfirmedQuota => $"{kind} reached its usage limit. Your changes are saved in the worktree. Wait, or switch agent.",
                     RunOutcome.Interrupted => $"{kind} stopped. Send a follow-up or switch agent.",
+                    RunOutcome.TransientFailure => $"{kind} ended as a temporary failure (rate limit, overload or connection). Retry, or continue with {Other(kind)}.",
                     _ => $"{kind} ended as {outcome}. Send a follow-up or switch agent.",
                 };
             if (outcome == RunOutcome.Interrupted)

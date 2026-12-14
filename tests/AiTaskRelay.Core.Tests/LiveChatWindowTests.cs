@@ -54,6 +54,39 @@ public sealed class LiveChatWindowTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task RateLimitOffersTheOtherAgentWithoutSwitchingOnItsOwn()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        using var fixture = new FixtureScenario();
+        var backend = new FakeChatBackend { Outcome = RunOutcome.TransientFailure };
+        var window = new DemoWindow(backend, fixture.Worktree);
+        window.Show();
+        try
+        {
+            var send = Get<Button>(window, "SendButton");
+            await Until(() => send.IsEnabled);
+            Get<TextBox>(window, "Composer").Text = "Check the task";
+            Click(send);
+            await Until(() => backend.Agents.Count == 1 && backend.Agents[0].Run is not null);
+            backend.Agents[0].Finish();
+            var next = Get<Button>(window, "ContinueAfterFailure");
+            await Until(() => next.IsEffectivelyVisible && next.IsEnabled);
+            Assert.False(Get<Border>(window, "QuotaNotice").IsVisible);
+            Assert.Single(backend.Agents);
+
+            Click(next);
+            await Until(() => Get<Button>(window, "ConfirmButton").IsEnabled);
+            Assert.Single(backend.Agents);
+        }
+        finally
+        {
+            await Close(window);
+            backend.Cleanup();
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]

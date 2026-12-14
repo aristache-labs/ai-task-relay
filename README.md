@@ -235,7 +235,7 @@ There is no installer, MSIX or auto-update: the publish folder is the package. B
   - after a confirmed usage limit, following a 10-second countdown you can cancel; or
   - before sending a message, when the 5-hour or weekly window is at or below its reserve, or has less left than 1.5x a typical recent turn (that estimate is capped at 10%).
 - **Usage is known only after the agent's first turn in a chat.** Codex also reads its usage at startup.
-- **It never switches on rate limits or overload.**
+- **Rate limits and overload never switch on their own.** The turn ends as a temporary failure with **Retry** and **Continue with <other agent>**, which opens the reviewed handoff.
 - **No packaging beyond the publish folder** — no installer, signing or update channel.
 
 ---
