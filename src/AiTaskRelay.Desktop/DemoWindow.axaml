@@ -439,7 +439,7 @@
             <TextBox x:Name="TaskSearch" Watermark="Search tasks" AutomationProperties.Name="Search tasks"
                      ToolTip.Tip="Ctrl+K" TextChanged="FilterTasks" MinHeight="30" FontSize="12"
                      Background="#21201E" BorderBrush="#302F2C" />
-            <DockPanel Margin="6,4,0,0">
+            <DockPanel Margin="6,4,0,0" Background="Transparent" Cursor="Hand" Tapped="ToggleSectionRow">
               <Button x:Name="NewChatButton" DockPanel.Dock="Right" Content="+ Project" IsVisible="False" Click="NewChat"
                       Background="Transparent" Foreground="#BAB6AE" FontSize="11" Padding="6,1" ToolTip.Tip="New project, import a project, or a new chat here" />
               <Button DockPanel.Dock="Right" Classes="chevron open" Tag="ProjectChats" Click="ToggleSection"
@@ -505,7 +505,7 @@
             </ItemsControl>
             </StackPanel>
             <StackPanel x:Name="OtherProjectsSection" IsVisible="False" Spacing="2" Margin="0,8,0,0">
-              <DockPanel Margin="0,0,0,2">
+              <DockPanel Margin="0,0,0,2" Background="Transparent" Cursor="Hand" Tapped="ToggleSectionRow">
                 <Button DockPanel.Dock="Right" Classes="chevron open" Tag="OtherProjects" Click="ToggleSection"
                         ToolTip.Tip="Collapse" AutomationProperties.Name="Show or hide other projects"><Path /></Button>
                 <TextBlock Text="OTHER PROJECTS" Classes="label" Margin="6,0,0,0" VerticalAlignment="Center" />

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 
 namespace AiTaskRelay.Desktop;
 
@@ -568,6 +569,15 @@ public sealed partial class DemoWindow
         if (!_collapsedChats.Remove(id))
             _collapsedChats.Add(id);
         RunAction(RefreshPastChats);
+    }
+
+    /// <summary>A tap anywhere on a section header row toggles it, except on its buttons, which do their own thing.</summary>
+    private void ToggleSectionRow(object? sender, Avalonia.Input.TappedEventArgs args)
+    {
+        if (args.Source is Avalonia.Visual source && source.FindAncestorOfType<Button>(includeSelf: true) is not null)
+            return;
+        if ((sender as Panel)?.Children.OfType<Button>().FirstOrDefault(button => button.Classes.Contains("chevron")) is { } chevron)
+            ToggleSection(chevron, args);
     }
 
     /// <summary>A section header's chevron: shows or hides the panel named in its Tag.</summary>
