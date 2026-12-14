@@ -4,7 +4,7 @@ namespace AiTaskRelay.Desktop;
 
 internal enum SetupState { Ok, Missing, NeedsAction, Warning }
 
-internal enum SetupAction { None, InstallGit, InstallCodex, InstallClaude, ChooseExecutable, SignInCodex, SignInClaude, CodexSandbox }
+internal enum SetupAction { None, InstallGit, InstallCodex, InstallClaude, ChooseExecutable, SignInCodex, SignInClaude, CodexSandbox, UpdateCodex, UpdateClaude }
 
 /// <summary>One line of the Setup screen: what was checked, what Relay found, and the one action that fixes it.</summary>
 internal sealed record SetupItem(string Name, SetupState State, string Detail, SetupAction Action = SetupAction.None);
@@ -27,13 +27,18 @@ internal static class SetupCheck
         _ => null,
     };
 
-    internal static IReadOnlyList<SetupItem> Build(bool gitFound, AgentStatus codex, AgentStatus claude)
+    /// <summary>The CLI's own updater, run on the install Relay uses. Null for any other action.</summary>
+    internal static string? UpdateCommand(SetupAction action, string? executable) =>
+        executable is not null && action is SetupAction.UpdateCodex or SetupAction.UpdateClaude
+            ? $"& '{executable.Replace("'", "''")}' update" : null;
+
+    internal static IReadOnlyList<SetupItem> Build(bool gitFound, AgentStatus codex, AgentStatus claude, string? latestCodex = null, string? latestClaude = null)
     {
         List<SetupItem> items =
         [
             gitFound ? new("Git", SetupState.Ok, "Found on PATH.") : new("Git", SetupState.Missing, "Relay needs Git to track what agents change.", SetupAction.InstallGit),
-            Cli(codex, "Codex CLI", SetupAction.InstallCodex),
-            Cli(claude, "Claude Code", SetupAction.InstallClaude),
+            Cli(codex, "Codex CLI", SetupAction.InstallCodex, latestCodex, SetupAction.UpdateCodex),
+            Cli(claude, "Claude Code", SetupAction.InstallClaude, latestClaude, SetupAction.UpdateClaude),
         ];
         if (codex.Executable is not null)
         {
@@ -49,12 +54,14 @@ internal static class SetupCheck
         return items;
     }
 
-    private static SetupItem Cli(AgentStatus status, string name, SetupAction install)
+    private static SetupItem Cli(AgentStatus status, string name, SetupAction install, string? latest = null, SetupAction update = SetupAction.None)
     {
-        if (status.Executable is { } path)
+        if (status.Executable is { } path && LatestVersions.IsOlder(status.Version, latest))
+            return new(name, SetupState.Warning, $"{status.VersionText} at {path}. Update available: {latest} is the latest official release.", update);
+        if (status.Executable is { } path2)
             return status.VersionVerified || status.CanChat
-                ? new(name, SetupState.Ok, $"{status.VersionText} at {path}")
-                : new(name, SetupState.Warning, $"{status.VersionText} at {path}. See the chat readiness checks below.");
+                ? new(name, SetupState.Ok, $"{status.VersionText} at {path2}")
+                : new(name, SetupState.Warning, $"{status.VersionText} at {path2}. See the chat readiness checks below.");
         if (status.Candidates.Count > 1)
             return new(name, SetupState.NeedsAction,
                 $"{status.Candidates.Count} installs found. Choose one below; removing the extra install is up to you:\n  " + string.Join("\n  ", status.Candidates),

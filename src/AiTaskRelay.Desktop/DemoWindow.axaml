@@ -17,11 +17,13 @@
     <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver">#46443F</SolidColorBrush>
     <SolidColorBrush x:Key="ComboBoxDropDownBackground">#242321</SolidColorBrush>
     <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush">#3D3B37</SolidColorBrush>
-    <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver">#33322E</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver">#302F2C</SolidColorBrush>
     <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed">#3A3834</SolidColorBrush>
-    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected">#2A3127</SolidColorBrush>
-    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver">#313A2D</SolidColorBrush>
-    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed">#384333</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected">Transparent</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver">#302F2C</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed">#3A3834</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemForegroundSelected">#E6E2DB</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPointerOver">#E6E2DB</SolidColorBrush>
     <x:Double x:Key="ComboBoxThemeMinWidth">0</x:Double>
     <DataTemplate x:Key="ComposerMenuSelection">
       <TextBlock Text="{Binding Converter={x:Static local:ComposerMenu.Label}}" />
@@ -34,7 +36,7 @@
                      IsVisible="{Binding Text, ElementName=MenuDescription, Converter={x:Static ObjectConverters.IsNotNull}}"
                      FontSize="11" Foreground="#B0ACA4" TextWrapping="Wrap" />
         </StackPanel>
-        <TextBlock Grid.Column="1" Text="✓" Foreground="#A3B49A" HorizontalAlignment="Right"
+        <TextBlock Grid.Column="1" Text="✓" Foreground="#E6E2DB" HorizontalAlignment="Right"
                    IsVisible="{Binding $parent[ComboBoxItem].IsSelected}" />
       </Grid>
     </DataTemplate>
@@ -261,7 +263,9 @@
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="ComboBoxItem">
-      <Setter Property="Padding" Value="9,5" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="Margin" Value="4,0" />
+      <Setter Property="CornerRadius" Value="5" />
       <Setter Property="FontSize" Value="12" />
     </Style>
     <Style Selector="Button.switchAgent:disabled /template/ ContentPresenter#PART_ContentPresenter">
@@ -291,6 +295,9 @@
     <Style Selector="Border.composerPicker ComboBox /template/ Border#Background, Border.composerPicker ComboBox:pointerover /template/ Border#Background, Border.composerPicker ComboBox:pressed /template/ Border#Background, Border.composerPicker ComboBox:dropdownopen /template/ Border#Background">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.composerPicker ComboBox">
+      <Setter Property="Foreground" Value="#E6E2DB" />
     </Style>
     <Style Selector="Border.composerPicker:disabled">
       <Setter Property="Opacity" Value="0.5" />
@@ -495,10 +502,13 @@
             <Border CornerRadius="6" Background="#22211E" BorderBrush="#3D3B37" BorderThickness="1" Padding="10,4" VerticalAlignment="Center">
               <TextBlock x:Name="ActiveAgent" Text="●  No active run" Foreground="#A3B49A" FontWeight="SemiBold" FontSize="12" />
             </Border>
-            <local:ComposerMenu x:Name="ViewSelector" Classes="compact richMenu" Heading="TRANSCRIPT VIEW"
-                      ItemsSource="{x:Static local:DemoWindow.TranscriptViews}" SelectedIndex="0" SelectionChanged="ViewChanged"
-                      AutomationProperties.Name="Transcript view"
-                      ToolTip.Tip="Choose how much activity appears in the conversation." />
+            <!-- Same pill as the composer's model and permissions pickers: the whole pill hovers and opens the list. -->
+            <Border Classes="composerPicker" Padding="0" VerticalAlignment="Center">
+              <local:ComposerMenu x:Name="ViewSelector" Classes="compact richMenu" Heading="TRANSCRIPT VIEW" Padding="10,3,4,3"
+                        ItemsSource="{x:Static local:DemoWindow.TranscriptViews}" SelectedIndex="0" SelectionChanged="ViewChanged"
+                        AutomationProperties.Name="Transcript view"
+                        ToolTip.Tip="Choose how much activity appears in the conversation." />
+            </Border>
             <Button x:Name="TerminalToggle" Click="ToggleTerminal" AutomationProperties.Name="Terminal" ToolTip.Tip="Show or hide the terminal">
               <StackPanel Orientation="Horizontal" Spacing="7">
                 <TextBlock Text="&gt;_" FontFamily="Consolas" />

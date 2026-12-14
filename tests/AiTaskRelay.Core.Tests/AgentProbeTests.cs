@@ -154,6 +154,18 @@ public sealed class AgentProbeTests : IDisposable
         // A self-updated Claude Code that passes the chat checks is also green, not "detected" in yellow.
         var claude = newer with { Agent = AgentKind.Claude };
         Assert.Contains(SetupCheck.Build(true, newer, claude), item => item.Name == "Claude Code" && item.State == SetupState.Ok);
+
+        // An older install than the latest official release gets an Update button running its own updater; equal or unreadable does not.
+        var outdated = SetupCheck.Build(true, newer, claude, latestCodex: "0.178.0").Single(item => item.Name == "Codex CLI");
+        Assert.Equal((SetupState.Warning, SetupAction.UpdateCodex), (outdated.State, outdated.Action));
+        Assert.Contains("0.178.0", outdated.Detail);
+        Assert.Equal(SetupState.Ok, SetupCheck.Build(true, newer, claude, latestCodex: "0.177.0").Single(item => item.Name == "Codex CLI").State);
+        Assert.Equal("& 'C:\\a b\\codex.exe' update", SetupCheck.UpdateCommand(SetupAction.UpdateCodex, "C:\\a b\\codex.exe"));
+        Assert.True(LatestVersions.IsOlder("2.1.345", "2.1.346"));
+        Assert.True(LatestVersions.IsOlder("0.99.0", "0.177.1"));
+        Assert.False(LatestVersions.IsOlder("2.1.346", "2.1.346"));
+        Assert.False(LatestVersions.IsOlder("2.1.346", null));
+        Assert.False(LatestVersions.IsOlder("unknown", "2.1.346"));
     }
 
     [Fact]
