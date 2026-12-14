@@ -167,6 +167,19 @@ public sealed partial class DemoWindow
         var models = chat.Offered(kind);
         var selection = chat.Selection(kind);
         var model = models.FirstOrDefault(option => option.Id == selection?.Model);
+        // A new chat or first start has no valid pick yet: default to Auto on the provider's default model, so the pill shows a choice,
+        // Auto can send, and the effort picker has that model's efforts.
+        if (model is null)
+        {
+            chat.Auto = true;
+            model = models.FirstOrDefault(option => option.IsDefault && option.Efforts.Count > 0) ?? models.FirstOrDefault(option => option.Efforts.Count > 0);
+            if (model is not null)
+            {
+                var efforts = model.Efforts;
+                chat.Select(kind, new RequestedSettings(model.Id, model.DefaultEffort is { } usual && efforts.Contains(usual) ? usual : efforts[efforts.Count / 2]));
+                selection = chat.Selection(kind);
+            }
+        }
         _updatingChatPicker = true;
         if (_pickerFor != kind)
             SaveLastAgent(kind);
@@ -180,11 +193,10 @@ public sealed partial class DemoWindow
         ChatModelSelector.SelectedItem = chat.Auto ? AutoChoice : model;
         ChatEffortSelector.ItemsSource = model?.Efforts;
         ChatEffortSelector.SelectedItem = selection?.Effort;
-        ChatEffortPicker.IsVisible = !chat.Auto;
+        ChatEffortPicker.IsVisible = model is not null; // shown on Auto too: Auto picks the model, the effort stays the operator's
         var modes = PermissionModes.For(kind).Select(mode => new ModeChoice(kind, mode)).ToList();
         ChatModeSelector.ItemsSource = modes;
         ChatModeSelector.SelectedItem = modes.First(choice => choice.Mode == chat.Mode(kind));
-        ChatModeWarning.IsVisible = PermissionModes.Unrestricted(chat.Mode(kind));
         _updatingChatPicker = false;
     }
 
@@ -260,7 +272,6 @@ public sealed partial class DemoWindow
         chat.SetMode(choice.Agent, choice.Mode);
         SaveSettings();
         Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowCurrentMode(chat, choice.Agent));
-        ChatModeWarning.IsVisible = PermissionModes.Unrestricted(chat.Mode(chat.Snapshot.Active));
     }
 
     /// <summary>Shows the agent's applied mode in Settings and, when it is the active agent, in the composer.</summary>
@@ -269,7 +280,6 @@ public sealed partial class DemoWindow
         FillModeSetting(chat, kind, kind == AgentKind.Codex ? CodexModeSetting : ClaudeModeSetting);
         if (chat.Snapshot.Active == kind)
             FillModeSetting(chat, kind, ChatModeSelector);
-        ChatModeWarning.IsVisible = PermissionModes.Unrestricted(chat.Mode(chat.Snapshot.Active));
     }
 
     private void FillModeSetting(LiveChatSession chat, AgentKind kind, ComboBox box)
@@ -285,16 +295,15 @@ public sealed partial class DemoWindow
     {
         if (_updatingChatPicker || Chat is not { } chat || _pickerFor is not { } kind)
             return;
-        if (ChatModelSelector.SelectedItem is AutoChoice)
+        var auto = ChatModelSelector.SelectedItem is AutoChoice;
+        // On Auto the effort applies to the composer's own model, which stays the base Auto routes from.
+        var model = auto ? chat.Offered(kind).FirstOrDefault(option => option.Id == chat.Selection(kind)?.Model) : ChatModelSelector.SelectedItem as ModelOption;
+        chat.Auto = auto;
+        if (model is null)
         {
-            chat.Auto = true;
-            ChatEffortPicker.IsVisible = false;
             SaveSettings();
             return;
         }
-        if (ChatModelSelector.SelectedItem is not ModelOption model)
-            return;
-        chat.Auto = false;
         ChatEffortPicker.IsVisible = true;
         var effort = ChatEffortSelector.SelectedItem as string;
         if (sender == ChatModelSelector)
@@ -802,7 +811,7 @@ public sealed partial class DemoWindow
             _shell?.Path, CollaborateToggle.IsChecked == true, _projectChecks, chat.Auto,
             (from kind in new[] { AgentKind.Codex, AgentKind.Claude } from tier in Enum.GetValues<RouteTier>()
              let saved = chat.TierSetting(kind, tier) where saved is not null
-             select (Key: $"{kind}:{tier}", Pick: $"{saved.Model} / {saved.Effort}")).ToDictionary(row => row.Key, row => row.Pick))
+             select (Key: $"{kind}:{tier}", Pick: saved.Model)).ToDictionary(row => row.Key, row => row.Pick))
             .Save(ChatSettings.DefaultPath);
     }
 

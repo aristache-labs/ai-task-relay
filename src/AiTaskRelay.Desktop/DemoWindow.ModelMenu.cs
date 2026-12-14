@@ -1,3 +1,4 @@
+using AiTaskRelay.Core;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -17,21 +18,62 @@ public partial class DemoWindow
         menu.Items.Add(new Separator());
         if (ChatEffortPicker.IsVisible && ChatEffortSelector.ItemsSource is IEnumerable<string> efforts && efforts.Any())
         {
-            var effort = new MenuItem { Header = SubmenuHeader("Effort", ComposerMenu.Label.Convert(ChatEffortSelector.SelectedItem, typeof(string), null, null) as string) };
-            foreach (var item in efforts)
-                effort.Items.Add(Choice(ChatEffortSelector, item));
-            menu.Items.Add(effort);
+            var recommended = (current as ModelOption)?.DefaultEffort;
+            menu.Items.Add(Opens(menu, SubmenuHeader("Effort", ComposerMenu.Label.Convert(ChatEffortSelector.SelectedItem, typeof(string), null, null) as string),
+                efforts.Select(item => Choice(ChatEffortSelector, item, item == recommended ? Badge("Recommended", "#33322E", "#B0ACA4")
+                    : item is "max" or "ultra" ? Badge("⚠ Uses limits much faster", "#3A2E1A", "#E0B866") : null))));
         }
-        var models = new MenuItem { Header = SubmenuHeader("More models", null) };
-        foreach (var item in ChatModelSelector.ItemsSource?.Cast<object>() ?? [])
-            models.Items.Add(Choice(ChatModelSelector, item));
-        menu.Items.Add(models);
+        var models = ChatModelSelector.ItemsSource?.Cast<object>().ToList() ?? [];
+        if (models.Count > 1)
+            menu.Items.Add(Opens(menu, SubmenuHeader("More models", null), models.Select(item => Choice(ChatModelSelector, item))));
+        else
+            menu.Items.Add(new MenuItem { Header = "No model list yet — the chat has not loaded one", IsEnabled = false });
         menu.ShowAt(ChatModelButton);
     }
 
-    private static MenuItem Choice(ComboBox owner, object item)
+    private MenuFlyout? _sideMenu;
+
+    /// <summary>A main-menu row that opens its list in a second menu beside the first, on hover or click.</summary>
+    private MenuItem Opens(MenuFlyout parent, Control header, IEnumerable<MenuItem> choices)
     {
-        var row = new MenuItem { Header = MenuRow(item, Equals(owner.SelectedItem, item)) };
+        var row = new MenuItem { Header = header, StaysOpenOnClick = true };
+        void Show()
+        {
+            _sideMenu?.Hide();
+            var list = new MenuFlyout { Placement = PlacementMode.RightEdgeAlignedTop, HorizontalOffset = 6 };
+            foreach (var choice in choices)
+            {
+                choice.Click += (_, _) => parent.Hide();
+                list.Items.Add(choice);
+            }
+            _sideMenu = list;
+            list.ShowAt(row);
+        }
+        row.PointerEntered += (_, _) => Show();
+        row.Click += (_, _) => Show();
+        return row;
+    }
+
+    // The shield icon and padding are part of the permissions pill, so a click anywhere on it opens the menu.
+    private void OpenModeMenu(object? sender, Avalonia.Input.PointerPressedEventArgs args)
+    {
+        // A press on the ComboBox itself is its own toggle; opening it here too made it open and close at once.
+        if (args.Source is Avalonia.Visual source && Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<ComboBox>(source, includeSelf: true) is not null)
+            return;
+        if (ChatModeSelector.IsEffectivelyEnabled && !ChatModeSelector.IsDropDownOpen)
+            ChatModeSelector.IsDropDownOpen = true;
+    }
+
+    private static Border Badge(string text, string back, string ink) => new()
+    {
+        Background = Brush.Parse(back), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1), Margin = new Thickness(8, 0, 0, 0),
+        VerticalAlignment = VerticalAlignment.Center,
+        Child = new TextBlock { Text = text, FontSize = 11, Foreground = Brush.Parse(ink) },
+    };
+
+    private static MenuItem Choice(ComboBox owner, object item, Control? badge = null)
+    {
+        var row = new MenuItem { Header = MenuRow(item, Equals(owner.SelectedItem, item), badge) };
         row.Click += (_, _) => owner.SelectedItem = item;
         return row;
     }
@@ -42,16 +84,18 @@ public partial class DemoWindow
         Children =
         {
             new TextBlock { Text = value ?? "", Foreground = Brush.Parse("#8F8B84"), [DockPanel.DockProperty] = Dock.Right, Margin = new Thickness(12, 0, 0, 0) },
-            new TextBlock { Text = text },
+            new TextBlock { Text = text + "  ›" },
         },
     };
 
     /// <summary>Bold label, dim description, check on the selected one — the same row as the other composer menus.</summary>
-    private static Control MenuRow(object? item, bool selected)
+    private static Control MenuRow(object? item, bool selected, Control? badge = null)
     {
         var description = ComposerMenu.Description.Convert(item, typeof(string), null, null) as string;
         var text = new StackPanel { Spacing = 2, Width = 200 };
-        text.Children.Add(new TextBlock { Text = ComposerMenu.Label.Convert(item, typeof(string), null, null) as string, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
+        var label = new TextBlock { Text = ComposerMenu.Label.Convert(item, typeof(string), null, null) as string, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        text.Width = badge is null ? 200 : 260;
+        text.Children.Add(badge is null ? label : new StackPanel { Orientation = Orientation.Horizontal, Children = { label, badge } });
         if (description is not null)
             text.Children.Add(new TextBlock { Text = description, FontSize = 11, Foreground = Brush.Parse("#B0ACA4"), TextWrapping = TextWrapping.Wrap });
         return new DockPanel

@@ -27,6 +27,23 @@ public sealed class PlainFolderTests : IDisposable
         Assert.Equal(new[] { " M notes.txt", "?? new.txt" }, tracked.Snapshot().Changes.Order());
     }
 
+    [Fact]
+    public void ANestedRepositoryIsFingerprintedInsteadOfStoppingTheChat()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "with-nested")).FullName;
+        var tracked = GitWorktree.OpenPlainFolder(folder, Path.Combine(_root.FullName, "history-nested"));
+        var nested = Directory.CreateDirectory(Path.Combine(folder, "lib")).FullName;
+        new GitWorktree(nested).Run("init", "-q");
+        File.WriteAllText(Path.Combine(nested, "a.txt"), "a\n");
+
+        var before = tracked.Snapshot();
+        File.WriteAllText(Path.Combine(nested, "b.txt"), "b\n");
+        var after = tracked.Snapshot();
+
+        Assert.Contains("?? lib/", before.Changes);
+        Assert.NotEqual(before.Fingerprint, after.Fingerprint);
+    }
+
     internal sealed class PlainKey : IKeyProtector
     {
         public byte[] Protect(byte[] key) => [.. key];

@@ -24,22 +24,21 @@ internal static partial class RoutePlan
     internal static string Name(JobKind job) => job.ToString().ToLowerInvariant();
 
     /// <summary>
-    /// The tier's saved pair when it is still allowed, else the default: Normal is the composer's pick, Light and Strong are that
-    /// model at its lowest and highest allowed effort. Null when neither is allowed.
+    /// A tier picks only the model (its saved one while allowed, else the composer's); the effort is the composer's, since each agent
+    /// names its efforts differently. Strong, used for a retry, takes that model's highest allowed effort. When the model does not list the
+    /// composer's effort, its default (or middle) effort is used. Null when no model is allowed.
     /// </summary>
     internal static RequestedSettings? Resolve(RouteTier tier, RequestedSettings? saved, RequestedSettings normal, AgentPreference preference, IReadOnlyList<ModelOption> catalog)
     {
         var offered = preference.Filter(catalog);
-        if (saved is not null && offered.Any(model => model.Lists(saved.Model, saved.Effort)))
-            return saved;
-        if (offered.FirstOrDefault(model => model.Lists(normal.Model, normal.Effort)) is not { } listed)
+        var model = (saved is null ? null : offered.FirstOrDefault(option => option.Id == saved.Model && option.Efforts.Count > 0))
+            ?? offered.FirstOrDefault(option => option.Lists(normal.Model, normal.Effort));
+        if (model is null)
             return null;
-        var efforts = listed.Efforts;
-        return tier switch
-        {
-            RouteTier.Light => normal with { Effort = efforts[0] },
-            RouteTier.Strong => normal with { Effort = efforts[^1] },
-            _ => normal,
-        };
+        var efforts = model.Efforts;
+        var effort = tier == RouteTier.Strong ? efforts[^1]
+            : efforts.Contains(normal.Effort) ? normal.Effort
+            : model.DefaultEffort is { } fallback && efforts.Contains(fallback) ? fallback : efforts[efforts.Count / 2];
+        return normal with { Model = model.Id, Effort = effort };
     }
 }

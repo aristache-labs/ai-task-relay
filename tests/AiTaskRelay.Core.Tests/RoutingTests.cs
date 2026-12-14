@@ -23,21 +23,25 @@ public sealed class RoutingTests
         Assert.Equal(JobKind.Change, RoutePlan.Classify(new string('x', RoutePlan.LongMessage)));
 
     [Fact]
-    public void DefaultTiersUseTheComposerModelAtItsLowestAndHighestAllowedEffort()
+    public void DefaultTiersUseTheComposerModelAndEffortAndStrongTakesTheHighestAllowed()
     {
         var normal = new RequestedSettings("sol", "medium");
         var preference = AgentPreference.Unrestricted; // max is off by default
-        Assert.Equal(new RequestedSettings("sol", "low"), RoutePlan.Resolve(RouteTier.Light, null, normal, preference, Catalog));
+        Assert.Equal(normal, RoutePlan.Resolve(RouteTier.Light, null, normal, preference, Catalog));
         Assert.Equal(normal, RoutePlan.Resolve(RouteTier.Normal, null, normal, preference, Catalog));
         Assert.Equal(new RequestedSettings("sol", "high"), RoutePlan.Resolve(RouteTier.Strong, null, normal, preference, Catalog));
     }
 
     [Fact]
-    public void ASavedTierIsUsedOnlyWhileTheLimitsAllowIt()
+    public void ASavedTierPicksOnlyTheModelAndKeepsTheComposerEffort()
     {
-        var normal = new RequestedSettings("sol", "medium");
+        var normal = new RequestedSettings("sol", "high");
+        Assert.Equal(new RequestedSettings("terra", "medium"), // terra has no "high": its middle effort
+            RoutePlan.Resolve(RouteTier.Light, new("terra", ""), normal, AgentPreference.Unrestricted, Catalog));
         Assert.Equal(new RequestedSettings("terra", "low"),
-            RoutePlan.Resolve(RouteTier.Light, new("terra", "low"), normal, AgentPreference.Unrestricted, Catalog));
+            RoutePlan.Resolve(RouteTier.Light, new("terra", ""), normal with { Effort = "low" }, AgentPreference.Unrestricted, Catalog));
+        Assert.Equal(new RequestedSettings("sol", "medium"),
+            RoutePlan.Resolve(RouteTier.Normal, new("gone", ""), normal with { Effort = "medium" }, AgentPreference.Unrestricted, Catalog));
         Assert.Equal(new RequestedSettings("sol", "high"),
             RoutePlan.Resolve(RouteTier.Strong, new("sol", "max"), normal, AgentPreference.Unrestricted, Catalog));
     }

@@ -261,6 +261,21 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
+    <!-- The model pill keeps the pill's own background in every state; disabled only fades it. -->
+    <Style Selector="Button#ChatModelButton /template/ ContentPresenter#PART_ContentPresenter, Button#ChatModelButton:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button#ChatModelButton:pressed /template/ ContentPresenter#PART_ContentPresenter, Button#ChatModelButton:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.composerPicker:pointerover">
+      <Setter Property="Background" Value="#302F2C" />
+      <Setter Property="BorderBrush" Value="#4A4844" />
+    </Style>
+    <Style Selector="Border.composerPicker ComboBox /template/ Border#Background, Border.composerPicker ComboBox:pointerover /template/ Border#Background, Border.composerPicker ComboBox:pressed /template/ Border#Background, Border.composerPicker ComboBox:dropdownopen /template/ Border#Background">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.composerPicker:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
     <Style Selector="ComboBox.dimmed">
       <Setter Property="Foreground" Value="#8F8B84" />
     </Style>
@@ -834,18 +849,18 @@
                 <Border x:Name="DemoComposerSettings" Classes="card" Padding="7,5" VerticalAlignment="Center" IsVisible="False">
                   <TextBlock x:Name="DemoComposerSelection" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="270" />
                 </Border>
-                  <Border x:Name="ChatPicker" Classes="composerPicker" IsVisible="False" VerticalAlignment="Center">
+                  <Border x:Name="ChatPicker" Classes="composerPicker" Padding="0" IsVisible="False" VerticalAlignment="Center">
                     <!-- One pill like the design: "GPT-5 Codex Medium ⌄", the effort dimmed beside the model. -->
                     <Panel>
                       <!-- The selectors hold the choices and apply them; the button below opens them as one cascading menu. -->
                       <local:ComposerMenu x:Name="ChatModelSelector" IsVisible="False" SelectionChanged="ChatPickerChanged" />
                       <Border x:Name="ChatEffortPicker" IsVisible="False" />
                       <local:ComposerMenu x:Name="ChatEffortSelector" IsVisible="False" SelectionChanged="ChatPickerChanged" />
-                      <Button x:Name="ChatModelButton" BorderThickness="0" Background="Transparent" Padding="0,4,8,4" MinHeight="28"
+                      <Button x:Name="ChatModelButton" BorderThickness="0" Background="Transparent" Padding="10,4,8,4" MinHeight="28"
                               Click="OpenModelMenu" AutomationProperties.Name="Model and effort for the active agent">
                         <StackPanel Orientation="Horizontal" Spacing="5">
                           <TextBlock FontSize="12" Foreground="#E6E2DB" VerticalAlignment="Center" MaxWidth="150" TextTrimming="CharacterEllipsis"
-                                     Text="{Binding SelectedItem, ElementName=ChatModelSelector, Converter={x:Static local:ComposerMenu.Label}, FallbackValue=Model}" />
+                                     Text="{Binding SelectedItem, ElementName=ChatModelSelector, Converter={x:Static local:ComposerMenu.Label}, FallbackValue=Auto, TargetNullValue=Auto}" />
                           <TextBlock FontSize="12" Foreground="#8F8B84" VerticalAlignment="Center"
                                      IsVisible="{Binding IsVisible, ElementName=ChatEffortPicker}"
                                      Text="{Binding SelectedItem, ElementName=ChatEffortSelector, Converter={x:Static local:ComposerMenu.Label}}" />
@@ -854,7 +869,7 @@
                       </Button>
                     </Panel>
                   </Border>
-                  <Border Classes="composerPicker" VerticalAlignment="Center"
+                  <Border Classes="composerPicker" VerticalAlignment="Center" PointerPressed="OpenModeMenu"
                           IsVisible="{Binding IsVisible, ElementName=ChatPicker}" IsEnabled="{Binding IsEnabled, ElementName=ChatPicker}">
                     <StackPanel Orientation="Horizontal" Spacing="2">
                       <TextBlock Text="&#xE83D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#B0ACA4" VerticalAlignment="Center" />
@@ -887,8 +902,6 @@
                         ToolTip.Tip="Run the failed job again once, with this agent's Strong tier" />
               </WrapPanel>
             </DockPanel>
-            <TextBlock x:Name="ChatModeWarning" Foreground="#FF8A80" FontSize="11" IsVisible="False"
-                       Text="No approvals: the agent can do anything" />
           </StackPanel>
         </Border>
       </Grid>

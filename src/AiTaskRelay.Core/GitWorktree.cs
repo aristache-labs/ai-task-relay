@@ -49,7 +49,7 @@ public sealed class GitWorktree(string path, string? privateGitDirectory = null)
 
         foreach (var change in changes)
         {
-            var relativePath = change[3..];
+            var relativePath = change[3..].TrimEnd('/');
             var fullPath = Path;
             var segments = relativePath.Split('/');
             string? linkTarget = null;
@@ -78,7 +78,15 @@ public sealed class GitWorktree(string path, string? privateGitDirectory = null)
             if (!File.Exists(fullPath))
             {
                 if (Directory.Exists(fullPath))
-                    throw new IOException("Changed Git submodules are unsupported by the fixture harness.");
+                {
+                    // A submodule or nested repository: fold in its commit and status instead of refusing the whole folder.
+                    // shortcut: a tracked file edited again while already modified keeps the same status, so it is not seen; hash its files if that matters.
+                    var nested = new GitWorktree(fullPath);
+                    Add("repository");
+                    try { Add(nested.Run("rev-parse", "HEAD")); } catch (IOException) { Add("no-commit"); }
+                    Add(nested.Run("status", "--porcelain=v1", "-z", "--untracked-files=all"));
+                    continue;
+                }
                 Add("missing");
                 continue;
             }

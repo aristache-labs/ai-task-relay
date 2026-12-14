@@ -28,7 +28,7 @@ public partial class DemoWindow
         EscalateButton.Content = offer;
     }
 
-    /// <summary>Fills one picker per agent and tier with the allowed pairs; "Default" follows the agent's usual pick.</summary>
+    /// <summary>Fills one picker per agent and tier with the allowed models; "Default" follows the composer's model. Effort comes from the composer.</summary>
     private void FillTiers(LiveChatSession chat)
     {
         _fillingTiers = true;
@@ -45,10 +45,9 @@ public partial class DemoWindow
                     TierGrid.Children.Add(box);
                     _tierBoxes[(kind, tier)] = box;
                 }
-                var pairs = chat.Offered(kind).SelectMany(model => model.Efforts.Select(effort => $"{model.Id} / {effort}")).ToList();
-                box.ItemsSource = pairs.Prepend(DefaultTier).ToList();
+                box.ItemsSource = chat.Offered(kind).Select(model => model.Id).Prepend(DefaultTier).ToList();
                 var saved = chat.TierSetting(kind, tier);
-                box.SelectedItem = saved is null ? DefaultTier : $"{saved.Model} / {saved.Effort}";
+                box.SelectedItem = saved is null ? DefaultTier : saved.Model;
                 if (box.SelectedItem is null)
                     box.SelectedIndex = 0;
                 ToolTip.SetTip(box, chat.Tier(kind, tier) is { } now ? $"Now: {now.Model} / {now.Effort}" : "Shows once the model list is read");
@@ -65,6 +64,7 @@ public partial class DemoWindow
         SaveSettings();
     }
 
+    /// <summary>A tier keeps only its model; an older "model / effort" save keeps its model. "Default" is no saved model.</summary>
     internal static RequestedSettings? ParsePair(string pick) =>
-        pick.Split(" / ", 2) is [var model, var effort] ? new RequestedSettings(model, effort) : null;
+        pick == DefaultTier || string.IsNullOrWhiteSpace(pick) ? null : new RequestedSettings(pick.Split(" / ", 2)[0], "");
 }
