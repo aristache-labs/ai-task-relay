@@ -1,5 +1,17 @@
 # ai-task-relay
 
+## 1.3.2
+
+### Added
+
+- fetch usage limits on startup via get_usage request (4136c0a)
+
+### Changed
+
+- improve usage-aware switching reasons and update tests (85dc9ce)
+
+
+
 ## 1.3.1
 
 ### Fixed
