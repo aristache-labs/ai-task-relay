@@ -1,5 +1,15 @@
 # ai-task-relay
 
+## 1.3.1
+
+### Fixed
+
+- handle missing task parameters in relay service (ce82dbd)
+- handle paid extra usage (overage) in rate limit detection (0fcace3)
+- offer manual agent switch on transient failures without auto-switching (049c6b0)
+
+
+
 ## 1.3.0
 
 ### Added
