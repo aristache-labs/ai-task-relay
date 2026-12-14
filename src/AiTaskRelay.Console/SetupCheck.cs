@@ -52,7 +52,7 @@ internal static class SetupCheck
     private static SetupItem Cli(AgentStatus status, string name, SetupAction install)
     {
         if (status.Executable is { } path)
-            return status.VersionVerified || status.Agent == AgentKind.Codex && status.CanChat
+            return status.VersionVerified || status.CanChat
                 ? new(name, SetupState.Ok, $"{status.VersionText} at {path}")
                 : new(name, SetupState.Warning, $"{status.VersionText} at {path}. See the chat readiness checks below.");
         if (status.Candidates.Count > 1)

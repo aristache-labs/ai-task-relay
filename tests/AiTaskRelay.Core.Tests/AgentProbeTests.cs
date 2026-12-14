@@ -151,6 +151,9 @@ public sealed class AgentProbeTests : IDisposable
         Assert.True(newer.CanChat);
         Assert.Equal("0.177.0 (chat preflight passed)", newer.VersionText);
         Assert.Contains(SetupCheck.Build(true, newer, newer), item => item.Name == "Codex CLI" && item.State == SetupState.Ok);
+        // A self-updated Claude Code that passes the chat checks is also green, not "detected" in yellow.
+        var claude = newer with { Agent = AgentKind.Claude };
+        Assert.Contains(SetupCheck.Build(true, newer, claude), item => item.Name == "Claude Code" && item.State == SetupState.Ok);
     }
 
     [Fact]
