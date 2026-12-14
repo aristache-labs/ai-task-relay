@@ -17,11 +17,13 @@
     <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver">#46443F</SolidColorBrush>
     <SolidColorBrush x:Key="ComboBoxDropDownBackground">#242321</SolidColorBrush>
     <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush">#3D3B37</SolidColorBrush>
-    <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver">#33322E</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver">#302F2C</SolidColorBrush>
     <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed">#3A3834</SolidColorBrush>
-    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected">#2A3127</SolidColorBrush>
-    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver">#313A2D</SolidColorBrush>
-    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed">#384333</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected">Transparent</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver">#302F2C</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed">#3A3834</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemForegroundSelected">#E6E2DB</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPointerOver">#E6E2DB</SolidColorBrush>
     <x:Double x:Key="ComboBoxThemeMinWidth">0</x:Double>
     <DataTemplate x:Key="ComposerMenuSelection">
       <TextBlock Text="{Binding Converter={x:Static local:ComposerMenu.Label}}" />
@@ -34,7 +36,7 @@
                      IsVisible="{Binding Text, ElementName=MenuDescription, Converter={x:Static ObjectConverters.IsNotNull}}"
                      FontSize="11" Foreground="#B0ACA4" TextWrapping="Wrap" />
         </StackPanel>
-        <TextBlock Grid.Column="1" Text="✓" Foreground="#A3B49A" HorizontalAlignment="Right"
+        <TextBlock Grid.Column="1" Text="✓" Foreground="#E6E2DB" HorizontalAlignment="Right"
                    IsVisible="{Binding $parent[ComboBoxItem].IsSelected}" />
       </Grid>
     </DataTemplate>
@@ -158,6 +160,30 @@
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="Foreground" Value="#B0ACA4" />
     </Style>
+    <Style Selector="Button.chevron">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.chevron Path">
+      <Setter Property="Data" Value="M 0,0 L 3,3 L 0,6" />
+      <Setter Property="Stroke" Value="#9C988F" />
+      <Setter Property="StrokeThickness" Value="1.4" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    </Style>
+    <Style Selector="Button.chevron.open Path">
+      <Setter Property="RenderTransform" Value="rotate(90deg)" />
+    </Style>
     <Style Selector="Button.drawerOpen">
       <Setter Property="Background" Value="#2B2A27" />
       <Setter Property="BorderBrush" Value="#3A4048" />
@@ -204,6 +230,25 @@
     <Style Selector="MenuItem:pointerover /template/ Border#PART_LayoutRoot">
       <Setter Property="Background" Value="#302F2C" />
     </Style>
+    <Style Selector="FlyoutPresenter.modelMenu">
+      <Setter Property="MaxWidth" Value="10000" />
+      <Setter Property="MaxHeight" Value="10000" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+      <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="Border.menuRow">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.menuRow:pointerover, Border.menuRow.open">
+      <Setter Property="Background" Value="#302F2C" />
+    </Style>
     <Style Selector="MenuItem.danger">
       <Setter Property="Foreground" Value="#F2A3A3" />
     </Style>
@@ -242,7 +287,9 @@
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="ComboBoxItem">
-      <Setter Property="Padding" Value="9,5" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="Margin" Value="4,0" />
+      <Setter Property="CornerRadius" Value="5" />
       <Setter Property="FontSize" Value="12" />
     </Style>
     <Style Selector="Button.switchAgent:disabled /template/ ContentPresenter#PART_ContentPresenter">
@@ -251,8 +298,8 @@
       <Setter Property="Foreground" Value="#8F8B84" />
     </Style>
     <Style Selector="Border.composerPicker">
-      <Setter Property="Background" Value="#21201E" />
-      <Setter Property="BorderBrush" Value="#373531" />
+      <Setter Property="Background" Value="#262624" />
+      <Setter Property="BorderBrush" Value="#3A3936" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="6" />
       <Setter Property="Padding" Value="8,0,0,0" />
@@ -260,6 +307,32 @@
     <Style Selector="Border.composerPicker ComboBox">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <!-- The model pill keeps the pill's own background in every state; disabled only fades it. -->
+    <Style Selector="Button#ChatModelButton /template/ ContentPresenter#PART_ContentPresenter, Button#ChatModelButton:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button#ChatModelButton:pressed /template/ ContentPresenter#PART_ContentPresenter, Button#ChatModelButton:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.composerPicker:pointerover">
+      <Setter Property="Background" Value="#302F2C" />
+      <Setter Property="BorderBrush" Value="#4A4844" />
+    </Style>
+    <Style Selector="Border.composerPicker ComboBox /template/ Border#Background, Border.composerPicker ComboBox:pointerover /template/ Border#Background, Border.composerPicker ComboBox:pressed /template/ Border#Background, Border.composerPicker ComboBox:dropdownopen /template/ Border#Background">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.composerPicker ComboBox">
+      <Setter Property="Foreground" Value="#E6E2DB" />
+    </Style>
+    <Style Selector="Border.composerPicker:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="ComboBox.dimmed">
+      <Setter Property="Foreground" Value="#8F8B84" />
+    </Style>
+    <Style Selector="Button.switchAgent, ToggleButton.switchAgent">
+      <Setter Property="Background" Value="#262624" />
+      <Setter Property="BorderBrush" Value="#3A3936" />
+      <Setter Property="Foreground" Value="#E6E2DB" />
     </Style>
     <Style Selector="Border.pill">
       <Setter Property="Background" Value="#1E2B29" />
@@ -366,22 +439,29 @@
             <TextBox x:Name="TaskSearch" Watermark="Search tasks" AutomationProperties.Name="Search tasks"
                      ToolTip.Tip="Ctrl+K" TextChanged="FilterTasks" MinHeight="30" FontSize="12"
                      Background="#21201E" BorderBrush="#302F2C" />
-            <DockPanel Margin="6,4,0,0">
+            <DockPanel Margin="6,4,0,0" Background="Transparent" Cursor="Hand" Tapped="ToggleSectionRow">
               <Button x:Name="NewChatButton" DockPanel.Dock="Right" Content="+ Project" IsVisible="False" Click="NewChat"
                       Background="Transparent" Foreground="#BAB6AE" FontSize="11" Padding="6,1" ToolTip.Tip="New project, import a project, or a new chat here" />
+              <Button DockPanel.Dock="Right" Classes="chevron open" Tag="ProjectChats" Click="ToggleSection"
+                      ToolTip.Tip="Collapse" AutomationProperties.Name="Show or hide this project's chats"><Path /></Button>
               <TextBlock x:Name="ProjectName" Text="relay-fixture" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </DockPanel>
+            <StackPanel x:Name="ProjectChats" Spacing="8">
             <ItemsControl x:Name="PastChatsAbove">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Padding="{Binding Indent}"
+                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" Padding="{Binding Indent}"
                           Click="OpenPastChat" ToolTip.Tip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
                     <Button.ContextMenu>
                       <ContextMenu>
                         <MenuItem Header="Delete chat…" Classes="danger" Click="AskDeletePastChat" />
                       </ContextMenu>
                     </Button.ContextMenu>
-                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="#BAB6AE" />
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Classes="chevron" Classes.open="{Binding Expanded}" IsVisible="{Binding HasForks}"
+                              ToolTip.Tip="{Binding ChevronTip}" AutomationProperties.Name="{Binding ChevronTip}" Click="ToggleForks"><Path /></Button>
+                      <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="#BAB6AE" VerticalAlignment="Center" />
+                    </DockPanel>
                   </Button>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
@@ -399,26 +479,37 @@
                 <Border DockPanel.Dock="Right" Classes="pill" Padding="5,1" Margin="5,0,0,0">
                   <TextBlock x:Name="RailAgentBadge" FontSize="10" Foreground="#A3B49A" />
                 </Border>
+                <Button x:Name="RailTaskChevron" DockPanel.Dock="Right" Classes="chevron" IsVisible="False" Click="ToggleForks"
+                        AutomationProperties.Name="Show or hide nested chats"><Path /></Button>
                 <TextBlock x:Name="RailTaskTitle" Text="Continue the fixture" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
               </DockPanel>
             </Button>
             <ItemsControl x:Name="PastChats">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Padding="{Binding Indent}"
+                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" Padding="{Binding Indent}"
                           Click="OpenPastChat" ToolTip.Tip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
                     <Button.ContextMenu>
                       <ContextMenu>
                         <MenuItem Header="Delete chat…" Classes="danger" Click="AskDeletePastChat" />
                       </ContextMenu>
                     </Button.ContextMenu>
-                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="#BAB6AE" />
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Classes="chevron" Classes.open="{Binding Expanded}" IsVisible="{Binding HasForks}"
+                              ToolTip.Tip="{Binding ChevronTip}" AutomationProperties.Name="{Binding ChevronTip}" Click="ToggleForks"><Path /></Button>
+                      <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Foreground="#BAB6AE" VerticalAlignment="Center" />
+                    </DockPanel>
                   </Button>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            </StackPanel>
             <StackPanel x:Name="OtherProjectsSection" IsVisible="False" Spacing="2" Margin="0,8,0,0">
-              <TextBlock Text="OTHER PROJECTS" Classes="label" Margin="6,0,0,2" />
+              <DockPanel Margin="0,0,0,2" Background="Transparent" Cursor="Hand" Tapped="ToggleSectionRow">
+                <Button DockPanel.Dock="Right" Classes="chevron open" Tag="OtherProjects" Click="ToggleSection"
+                        ToolTip.Tip="Collapse" AutomationProperties.Name="Show or hide other projects"><Path /></Button>
+                <TextBlock Text="OTHER PROJECTS" Classes="label" Margin="6,0,0,0" VerticalAlignment="Center" />
+              </DockPanel>
               <ItemsControl x:Name="OtherProjects">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
@@ -453,10 +544,13 @@
             <Border CornerRadius="6" Background="#22211E" BorderBrush="#3D3B37" BorderThickness="1" Padding="10,4" VerticalAlignment="Center">
               <TextBlock x:Name="ActiveAgent" Text="●  No active run" Foreground="#A3B49A" FontWeight="SemiBold" FontSize="12" />
             </Border>
-            <local:ComposerMenu x:Name="ViewSelector" Classes="compact richMenu" Heading="TRANSCRIPT VIEW"
-                      ItemsSource="{x:Static local:DemoWindow.TranscriptViews}" SelectedIndex="0" SelectionChanged="ViewChanged"
-                      AutomationProperties.Name="Transcript view"
-                      ToolTip.Tip="Choose how much activity appears in the conversation." />
+            <!-- Same pill as the composer's model and permissions pickers: the whole pill hovers and opens the list. -->
+            <Border Classes="composerPicker" Padding="0" VerticalAlignment="Center">
+              <local:ComposerMenu x:Name="ViewSelector" Classes="compact richMenu" Heading="TRANSCRIPT VIEW" Padding="10,3,4,3"
+                        ItemsSource="{x:Static local:DemoWindow.TranscriptViews}" SelectedIndex="0" SelectionChanged="ViewChanged"
+                        AutomationProperties.Name="Transcript view"
+                        ToolTip.Tip="Choose how much activity appears in the conversation." />
+            </Border>
             <Button x:Name="TerminalToggle" Click="ToggleTerminal" AutomationProperties.Name="Terminal" ToolTip.Tip="Show or hide the terminal">
               <StackPanel Orientation="Horizontal" Spacing="7">
                 <TextBlock Text="&gt;_" FontFamily="Consolas" />
@@ -810,14 +904,14 @@
                 <TextBlock Classes="muted" Text="Enter to send" FontSize="11" VerticalAlignment="Center"
                            IsVisible="{Binding IsVisible, ElementName=SendButton}" />
                 <Grid>
-                  <Button x:Name="SendButton" Classes="tool" Background="#373531" Foreground="#F0EDE7" Content="↑" FontSize="16"
+                  <Button x:Name="SendButton" Classes="tool" Background="#3A3936" Foreground="#F0EDE7" Content="↑" FontSize="16"
                           AutomationProperties.Name="Send message" ToolTip.Tip="Send message (Enter)" Click="Send" IsEnabled="False" />
                   <Button x:Name="StopButton" Classes="tool" Background="#373531" Foreground="#F0EDE7" Content="■" FontSize="12"
                           AutomationProperties.Name="Stop" ToolTip.Tip="Stop the current turn" Click="Stop" IsEnabled="False" IsVisible="False" />
                 </Grid>
               </StackPanel>
               <WrapPanel ItemSpacing="6" LineSpacing="5">
-                <Border Classes="pill">
+                <Border x:Name="ChatAgentPill" Classes="pill">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <Ellipse x:Name="ChatAgentDot" Fill="#A3B49A" Width="6" Height="6" VerticalAlignment="Center" />
                     <TextBlock x:Name="ChatAgentLabel" Text="Idle" FontWeight="SemiBold" FontSize="12" Foreground="#A3B49A" />
@@ -826,27 +920,36 @@
                 <Border x:Name="DemoComposerSettings" Classes="card" Padding="7,5" VerticalAlignment="Center" IsVisible="False">
                   <TextBlock x:Name="DemoComposerSelection" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="270" />
                 </Border>
-                  <Border x:Name="ChatPicker" Classes="composerPicker" IsVisible="False" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                      <TextBlock Text="Model" Classes="muted" FontSize="12" VerticalAlignment="Center" />
-                      <local:ComposerMenu x:Name="ChatModelSelector" Classes="compact richMenu" MaxWidth="155" AppliesFromNextMessage="True"
-                            AutomationProperties.Name="Model for the active agent" SelectionChanged="ChatPickerChanged" PlaceholderText="Model" />
-                    </StackPanel>
+                  <Border x:Name="ChatPicker" Classes="composerPicker" Padding="0" IsVisible="False" VerticalAlignment="Center">
+                    <!-- One pill like the design: "GPT-5 Codex Medium ⌄", the effort dimmed beside the model. -->
+                    <Panel>
+                      <!-- The selectors hold the choices and apply them; the button below opens them as one cascading menu. -->
+                      <local:ComposerMenu x:Name="ChatModelSelector" IsVisible="False" SelectionChanged="ChatPickerChanged" />
+                      <Border x:Name="ChatEffortPicker" IsVisible="False" />
+                      <local:ComposerMenu x:Name="ChatEffortSelector" IsVisible="False" SelectionChanged="ChatPickerChanged" />
+                      <Button x:Name="ChatModelButton" BorderThickness="0" Background="Transparent" Padding="10,4,8,4" MinHeight="28"
+                              Click="OpenModelMenu" AutomationProperties.Name="Model and effort for the active agent">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                          <TextBlock FontSize="12" Foreground="#E6E2DB" VerticalAlignment="Center" MaxWidth="150" TextTrimming="CharacterEllipsis"
+                                     Text="{Binding SelectedItem, ElementName=ChatModelSelector, Converter={x:Static local:ComposerMenu.Label}, FallbackValue=Auto, TargetNullValue=Auto}" />
+                          <TextBlock FontSize="12" Foreground="#8F8B84" VerticalAlignment="Center"
+                                     IsVisible="{Binding IsVisible, ElementName=ChatEffortPicker}"
+                                     Text="{Binding SelectedItem, ElementName=ChatEffortSelector, Converter={x:Static local:ComposerMenu.Label}}" />
+                          <TextBlock Text="⌄" FontSize="11" Foreground="#8F8B84" Margin="0,-4,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                    </Panel>
                   </Border>
-                  <Border x:Name="ChatEffortPicker" Classes="composerPicker" VerticalAlignment="Center" IsVisible="False"
-                          IsEnabled="{Binding IsEnabled, ElementName=ChatPicker}">
-                    <StackPanel Orientation="Horizontal">
-                      <TextBlock Text="Effort" Classes="muted" FontSize="12" VerticalAlignment="Center" />
-                      <local:ComposerMenu x:Name="ChatEffortSelector" Classes="compact richMenu" AppliesFromNextMessage="True"
-                            AutomationProperties.Name="Effort for the active agent"
-                            SelectionChanged="ChatPickerChanged" PlaceholderText="Effort" />
-                    </StackPanel>
-                  </Border>
-                  <local:ComposerMenu x:Name="ChatModeSelector" Classes="compact richMenu" AppliesFromNextMessage="True" AutomationProperties.Name="Permissions for the active agent"
-                            IsVisible="{Binding IsVisible, ElementName=ChatPicker}" IsEnabled="{Binding IsEnabled, ElementName=ChatPicker}"
+                  <Border Classes="composerPicker" VerticalAlignment="Center" PointerPressed="OpenModeMenu"
+                          IsVisible="{Binding IsVisible, ElementName=ChatPicker}" IsEnabled="{Binding IsEnabled, ElementName=ChatPicker}">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                      <TextBlock Text="&#xE83D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#B0ACA4" VerticalAlignment="Center" />
+                      <local:ComposerMenu x:Name="ChatModeSelector" Classes="compact richMenu" AppliesFromNextMessage="True" AutomationProperties.Name="Permissions for the active agent"
                             SelectionChanged="ChatModeChanged" PlaceholderText="Permissions" />
-                <Button x:Name="SwitchButton" Classes="switchAgent" Padding="7,4" FontSize="12" MinHeight="28"
-                        Content="⇄ Switch" Click="Switch" IsEnabled="False" VerticalAlignment="Center"
+                    </StackPanel>
+                  </Border>
+                <Button x:Name="SwitchButton" Classes="switchAgent" Padding="9,4" FontSize="12" MinHeight="28"
+                        Content="⇄  Switch agent" Click="Switch" IsEnabled="False" VerticalAlignment="Center"
                         AutomationProperties.Name="Switch agent" ToolTip.Tip="Switch agent" />
                 <ToggleButton x:Name="CollaborateToggle" Classes="switchAgent" Padding="7,4" FontSize="12" MinHeight="28" VerticalAlignment="Center"
                         Content="⚑ Collaborate" IsCheckedChanged="CollaborateChanged" IsVisible="{Binding IsVisible, ElementName=ChatPicker}"
@@ -870,8 +973,6 @@
                         ToolTip.Tip="Run the failed job again once, with this agent's Strong tier" />
               </WrapPanel>
             </DockPanel>
-            <TextBlock x:Name="ChatModeWarning" Foreground="#FF8A80" FontSize="11" IsVisible="False"
-                       Text="No approvals: the agent can do anything" />
           </StackPanel>
         </Border>
       </Grid>
@@ -1078,7 +1179,7 @@
                 </StackPanel>
                 <StackPanel Spacing="6" IsVisible="{Binding IsVisible, ElementName=AutoSwitchOnQuota}">
                   <TextBlock Text="Auto routing tiers" FontWeight="SemiBold" />
-                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="With Auto on in the composer: a short question or plan uses Light, a change, a fix job or a review uses Normal, and Strong is only used when you accept a retry after a failure. Default means Normal follows the composer pick, and Light and Strong use that model at its lowest and highest allowed effort. Only models and efforts allowed above are listed." />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="With Auto on in the composer: a short question or plan uses Light, a change, a fix job or a review uses Normal, and Strong is only used when you accept a retry after a failure. Each tier picks only a model; the effort is the one chosen in the composer, since each agent names its efforts differently. Default uses the composer's model, and a Strong retry runs at that model's highest allowed effort. Only models allowed above are listed." />
                   <Grid x:Name="TierGrid" ColumnDefinitions="90,Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
                     <TextBlock Grid.Column="1" Text="Light" Classes="label" />
                     <TextBlock Grid.Column="2" Text="Normal" Classes="label" />

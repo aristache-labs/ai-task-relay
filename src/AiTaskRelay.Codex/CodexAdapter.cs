@@ -7,7 +7,8 @@ namespace AiTaskRelay.Codex;
 
 /// <param name="ResumeThreadId">A Live chat thread from an earlier turn on the same profile; null starts a new thread.</param>
 public sealed record CodexLaunch(
-    string Executable, IReadOnlyList<string> Arguments, string Model, string Effort, LaunchPermit Permit, CodexRoute Route, string? ResumeThreadId = null);
+    string Executable, IReadOnlyList<string> Arguments, string Model, string Effort, LaunchPermit Permit, CodexRoute Route, string? ResumeThreadId = null,
+    string? ServiceTier = null);
 
 public sealed class CodexAdapter(
     WindowsWriterLease lease, CodexLaunch launch,
@@ -269,6 +270,7 @@ public sealed class CodexAdapter(
                 {
                     threadId, input = new[] { new { type = "text", text = run.Input } },
                     model = launch.Model, effort = launch.Effort, cwd = run.WorktreePath,
+                    serviceTier = launch.ServiceTier, // null inherits the thread's tier, which is standard speed
                     approvalPolicy = "on-request",
                     sandboxPolicy = diag
                         ? (object)new { type = "readOnly", networkAccess = false }

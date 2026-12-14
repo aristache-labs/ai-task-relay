@@ -41,7 +41,10 @@ public sealed partial class DemoWindow
         var codex = backend.RefreshAsync(AgentKind.Codex);
         var claude = backend.RefreshAsync(AgentKind.Claude);
         var git = Task.Run(backend.Probe.GitFound);
-        IReadOnlyList<SetupItem> items = SetupCheck.Build(await git, await codex, await claude);
+        // The one network read in Setup: each CLI's latest official version, cached for hours; offline it is skipped.
+        var latestCodex = LatestVersions.GetAsync(AgentKind.Codex);
+        var latestClaude = LatestVersions.GetAsync(AgentKind.Claude);
+        IReadOnlyList<SetupItem> items = SetupCheck.Build(await git, await codex, await claude, await latestCodex, await latestClaude);
         ShowSetup(items, backend);
         SetupNote.Text = items.All(item => item.State is SetupState.Ok or SetupState.Warning) ? "Everything Live chat needs is ready." : "";
         SetupCheckButton.IsEnabled = true;
@@ -75,6 +78,13 @@ public sealed partial class DemoWindow
         {
             panel.Children.Add(Button("Install", $"Install {item.Name}", () => RunInTerminal($"Install {item.Name}", command)));
             panel.Children.Add(new TextBlock { Text = command, VerticalAlignment = VerticalAlignment.Center, FontFamily = new FontFamily("Consolas") });
+        }
+
+        var agent = item.Action == SetupAction.UpdateCodex ? AgentKind.Codex : AgentKind.Claude;
+        if (SetupCheck.UpdateCommand(item.Action, backend.Status(agent)?.Executable) is { } update)
+        {
+            panel.Children.Add(Button("Update", $"Update {item.Name}", () => RunInTerminal($"Update {item.Name}", update)));
+            panel.Children.Add(new TextBlock { Text = $"{update}   (then press Check again)", VerticalAlignment = VerticalAlignment.Center, FontFamily = new FontFamily("Consolas") });
         }
 
         switch (item.Action)

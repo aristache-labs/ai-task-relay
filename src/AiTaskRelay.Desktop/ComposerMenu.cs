@@ -31,6 +31,7 @@ public sealed class ComposerMenu : ComboBox
     {
         DemoWindow.ModeChoice mode => mode.Description,
         DemoWindow.AutoChoice => "Relay picks the model and effort for each message from your tiers in Settings → Agents.",
+        "⚡ 1.5x speed" => "More usage",
         "none" => "Uses the model without extra reasoning effort.",
         "minimal" or "low" => "Less time spent reasoning.",
         "medium" => "Balances reasoning time and depth.",

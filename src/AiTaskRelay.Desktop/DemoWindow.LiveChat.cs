@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 
 namespace AiTaskRelay.Desktop;
 
@@ -167,6 +168,19 @@ public sealed partial class DemoWindow
         var models = chat.Offered(kind);
         var selection = chat.Selection(kind);
         var model = models.FirstOrDefault(option => option.Id == selection?.Model);
+        // A new chat or first start has no valid pick yet: default to Auto on the provider's default model, so the pill shows a choice,
+        // Auto can send, and the effort picker has that model's efforts.
+        if (model is null)
+        {
+            chat.Auto = true;
+            model = models.FirstOrDefault(option => option.IsDefault && option.Efforts.Count > 0) ?? models.FirstOrDefault(option => option.Efforts.Count > 0);
+            if (model is not null)
+            {
+                var efforts = model.Efforts;
+                chat.Select(kind, new RequestedSettings(model.Id, model.DefaultEffort is { } usual && efforts.Contains(usual) ? usual : efforts[efforts.Count / 2]));
+                selection = chat.Selection(kind);
+            }
+        }
         _updatingChatPicker = true;
         if (_pickerFor != kind)
             SaveLastAgent(kind);
@@ -180,11 +194,10 @@ public sealed partial class DemoWindow
         ChatModelSelector.SelectedItem = chat.Auto ? AutoChoice : model;
         ChatEffortSelector.ItemsSource = model?.Efforts;
         ChatEffortSelector.SelectedItem = selection?.Effort;
-        ChatEffortPicker.IsVisible = !chat.Auto;
+        ChatEffortPicker.IsVisible = model is not null; // shown on Auto too: Auto picks the model, the effort stays the operator's
         var modes = PermissionModes.For(kind).Select(mode => new ModeChoice(kind, mode)).ToList();
         ChatModeSelector.ItemsSource = modes;
         ChatModeSelector.SelectedItem = modes.First(choice => choice.Mode == chat.Mode(kind));
-        ChatModeWarning.IsVisible = PermissionModes.Unrestricted(chat.Mode(kind));
         _updatingChatPicker = false;
     }
 
@@ -260,7 +273,6 @@ public sealed partial class DemoWindow
         chat.SetMode(choice.Agent, choice.Mode);
         SaveSettings();
         Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowCurrentMode(chat, choice.Agent));
-        ChatModeWarning.IsVisible = PermissionModes.Unrestricted(chat.Mode(chat.Snapshot.Active));
     }
 
     /// <summary>Shows the agent's applied mode in Settings and, when it is the active agent, in the composer.</summary>
@@ -269,7 +281,6 @@ public sealed partial class DemoWindow
         FillModeSetting(chat, kind, kind == AgentKind.Codex ? CodexModeSetting : ClaudeModeSetting);
         if (chat.Snapshot.Active == kind)
             FillModeSetting(chat, kind, ChatModeSelector);
-        ChatModeWarning.IsVisible = PermissionModes.Unrestricted(chat.Mode(chat.Snapshot.Active));
     }
 
     private void FillModeSetting(LiveChatSession chat, AgentKind kind, ComboBox box)
@@ -285,16 +296,15 @@ public sealed partial class DemoWindow
     {
         if (_updatingChatPicker || Chat is not { } chat || _pickerFor is not { } kind)
             return;
-        if (ChatModelSelector.SelectedItem is AutoChoice)
+        var auto = ChatModelSelector.SelectedItem is AutoChoice;
+        // On Auto the effort applies to the composer's own model, which stays the base Auto routes from.
+        var model = auto ? chat.Offered(kind).FirstOrDefault(option => option.Id == chat.Selection(kind)?.Model) : ChatModelSelector.SelectedItem as ModelOption;
+        chat.Auto = auto;
+        if (model is null)
         {
-            chat.Auto = true;
-            ChatEffortPicker.IsVisible = false;
             SaveSettings();
             return;
         }
-        if (ChatModelSelector.SelectedItem is not ModelOption model)
-            return;
-        chat.Auto = false;
         ChatEffortPicker.IsVisible = true;
         var effort = ChatEffortSelector.SelectedItem as string;
         if (sender == ChatModelSelector)
@@ -523,11 +533,20 @@ public sealed partial class DemoWindow
         var all = await Task.Run(() => ChatHistory.List(root, current.Repository));
         RailTaskTitle.Text = all.FirstOrDefault(entry => entry.ChatId == current.ChatId)?.Title ?? (current.IsUnsaved ? "Unsaved chat (No-save)" : "New chat");
         // The open chat's row sits where the tree puts it, so a fork shows nested under the chat it came from.
-        var nested = ChatEntry.Nest(all.Any(entry => entry.ChatId == current.ChatId) ? all : [new(current.ChatId, "", DateTime.UtcNow), .. all]);
+        var listed = all.Any(entry => entry.ChatId == current.ChatId) ? all : [new(current.ChatId, "", DateTime.UtcNow), .. all];
+        // The open chat stays visible: its ancestors are never collapsed.
+        for (var parent = listed.FirstOrDefault(entry => entry.ChatId == current.ChatId)?.ParentId; parent is not null;
+             parent = listed.FirstOrDefault(entry => entry.ChatId == parent)?.ParentId)
+            if (!_collapsedChats.Remove(parent))
+                break;
+        var nested = ChatEntry.Nest(listed, _collapsedChats);
         var at = nested.FindIndex(entry => entry.ChatId == current.ChatId);
         PastChatsAbove.ItemsSource = nested[..at];
         PastChats.ItemsSource = nested[(at + 1)..];
         RailTask.Margin = new Avalonia.Thickness(nested[at].Depth * 14, 0, 0, 0);
+        RailTaskChevron.IsVisible = nested[at].HasForks;
+        RailTaskChevron.Classes.Set("open", nested[at].Expanded);
+        ToolTip.SetTip(RailTaskChevron, nested[at].ChevronTip);
         var others = (await Task.Run(() => ChatHistory.Projects(root)))
             .Where(path => !string.Equals(path, current.Repository, StringComparison.OrdinalIgnoreCase))
             .Select(path => new ProjectEntry(path, Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar)))).ToList();
@@ -536,6 +555,40 @@ public sealed partial class DemoWindow
     }
 
     public sealed record ProjectEntry(string Path, string Name);
+
+    /// <summary>Chats whose forks are hidden in the sidebar, for this run of the app.</summary>
+    private readonly HashSet<string> _collapsedChats = [];
+
+    /// <summary>The chevron on a chat row: shows or hides its forks.</summary>
+    private void ToggleForks(object? sender, RoutedEventArgs args)
+    {
+        args.Handled = true;
+        var id = sender == RailTaskChevron ? _chatHistory?.ChatId : ((sender as Control)?.DataContext as ChatEntry)?.ChatId;
+        if (id is null)
+            return;
+        if (!_collapsedChats.Remove(id))
+            _collapsedChats.Add(id);
+        RunAction(RefreshPastChats);
+    }
+
+    /// <summary>A tap anywhere on a section header row toggles it, except on its buttons, which do their own thing.</summary>
+    private void ToggleSectionRow(object? sender, Avalonia.Input.TappedEventArgs args)
+    {
+        if (args.Source is Avalonia.Visual source && source.FindAncestorOfType<Button>(includeSelf: true) is not null)
+            return;
+        if ((sender as Panel)?.Children.OfType<Button>().FirstOrDefault(button => button.Classes.Contains("chevron")) is { } chevron)
+            ToggleSection(chevron, args);
+    }
+
+    /// <summary>A section header's chevron: shows or hides the panel named in its Tag.</summary>
+    private void ToggleSection(object? sender, RoutedEventArgs args)
+    {
+        if (sender is not Button { Tag: string name } button || this.FindControl<Control>(name) is not { } panel)
+            return;
+        panel.IsVisible = !panel.IsVisible;
+        button.Classes.Set("open", panel.IsVisible);
+        ToolTip.SetTip(button, panel.IsVisible ? "Collapse" : "Expand");
+    }
 
     /// <summary>Switches to another project: its last chat if it still opens, otherwise a new chat there.</summary>
     private void OpenProject(object? sender, RoutedEventArgs args) => RunAction(async () =>
@@ -802,7 +855,7 @@ public sealed partial class DemoWindow
             _shell?.Path, CollaborateToggle.IsChecked == true, _projectChecks, chat.Auto,
             (from kind in new[] { AgentKind.Codex, AgentKind.Claude } from tier in Enum.GetValues<RouteTier>()
              let saved = chat.TierSetting(kind, tier) where saved is not null
-             select (Key: $"{kind}:{tier}", Pick: $"{saved.Model} / {saved.Effort}")).ToDictionary(row => row.Key, row => row.Pick))
+             select (Key: $"{kind}:{tier}", Pick: saved.Model)).ToDictionary(row => row.Key, row => row.Pick))
             .Save(ChatSettings.DefaultPath);
     }
 

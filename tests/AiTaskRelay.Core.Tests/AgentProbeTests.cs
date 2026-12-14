@@ -151,6 +151,27 @@ public sealed class AgentProbeTests : IDisposable
         Assert.True(newer.CanChat);
         Assert.Equal("0.177.0 (chat preflight passed)", newer.VersionText);
         Assert.Contains(SetupCheck.Build(true, newer, newer), item => item.Name == "Codex CLI" && item.State == SetupState.Ok);
+        // A self-updated Claude Code that passes the chat checks is also green, not "detected" in yellow.
+        var claude = newer with { Agent = AgentKind.Claude };
+        Assert.Contains(SetupCheck.Build(true, newer, claude), item => item.Name == "Claude Code" && item.State == SetupState.Ok);
+
+        // An older install than the latest official release gets an Update button running its own updater; equal or unreadable does not.
+        var outdated = SetupCheck.Build(true, newer, claude, latestCodex: "0.178.0").Single(item => item.Name == "Codex CLI");
+        Assert.Equal((SetupState.Warning, SetupAction.UpdateCodex), (outdated.State, outdated.Action));
+        Assert.Contains("0.178.0", outdated.Detail);
+        Assert.Equal(SetupState.Ok, SetupCheck.Build(true, newer, claude, latestCodex: "0.177.0").Single(item => item.Name == "Codex CLI").State);
+        Assert.Equal("& 'C:\\a b\\codex.exe' update", SetupCheck.UpdateCommand(SetupAction.UpdateCodex, "C:\\a b\\codex.exe"));
+        var standalone = Directory.CreateTempSubdirectory("relay-codex-");
+        File.WriteAllText(Path.Combine(standalone.FullName, "codex-package.json"), "{}");
+        Assert.Equal(SetupCheck.CodexInstall, SetupCheck.UpdateCommand(SetupAction.UpdateCodex, Path.Combine(standalone.FullName, "bin", "codex.exe")));
+        Assert.Equal(SetupCheck.CodexUpgrade, SetupCheck.UpdateCommand(SetupAction.UpdateCodex, @"C:\Users\x\AppData\Local\Microsoft\WinGet\Packages\OpenAI.Codex\codex.exe"));
+        Assert.Equal("npm install --global @openai/codex@latest", SetupCheck.UpdateCommand(SetupAction.UpdateCodex, @"C:\Users\x\AppData\Roaming\npm\node_modules\@openai\codex\bin\codex.exe"));
+        Assert.Equal("& 'C:\\c\\claude.exe' update", SetupCheck.UpdateCommand(SetupAction.UpdateClaude, "C:\\c\\claude.exe"));
+        Assert.True(LatestVersions.IsOlder("2.1.345", "2.1.346"));
+        Assert.True(LatestVersions.IsOlder("0.99.0", "0.177.1"));
+        Assert.False(LatestVersions.IsOlder("2.1.346", "2.1.346"));
+        Assert.False(LatestVersions.IsOlder("2.1.346", null));
+        Assert.False(LatestVersions.IsOlder("unknown", "2.1.346"));
     }
 
     [Fact]

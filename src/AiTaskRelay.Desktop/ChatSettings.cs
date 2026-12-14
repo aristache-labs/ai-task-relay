@@ -4,7 +4,7 @@ using AiTaskRelay.Core;
 namespace AiTaskRelay.Desktop;
 
 /// <summary>One agent's saved choices: the composer's model, effort and permission mode, and its Settings → Agents preferences.</summary>
-internal sealed record SavedAgent(string? Model, string? Effort, PermissionMode Mode, string? PreferredModel, string[]? Levels, bool Enabled);
+internal sealed record SavedAgent(string? Model, string? Effort, PermissionMode Mode, string? PreferredModel, string[]? Levels, bool Enabled, bool Fast = false);
 
 /// <summary>
 /// Live chat settings kept between launches, written when the window closes. Each value is applied only if it is still valid:
@@ -43,7 +43,7 @@ internal sealed record ChatSettings(int View, bool ShowTurnStats, bool[] Share, 
     {
         var selection = chat.Selection(kind);
         var preference = chat.Preference(kind);
-        return new(selection?.Model, selection?.Effort, chat.Mode(kind), preference.PreferredModel, preference.Levels?.ToArray(), preference.Enabled);
+        return new(selection?.Model, selection?.Effort, chat.Mode(kind), preference.PreferredModel, preference.Levels?.ToArray(), preference.Enabled, chat.Fast(kind));
     }
 
     /// <summary>Restores what the provider still allows; call after the model lists are read.</summary>
@@ -58,6 +58,7 @@ internal sealed record ChatSettings(int View, bool ShowTurnStats, bool[] Share, 
                 try { chat.Select(kind, new RequestedSettings(model, effort)); }
                 catch (ArgumentException) { } // no longer listed or allowed: the preferred default stays
             }
+            chat.SetFast(kind, saved.Fast);
             if (PermissionModes.For(kind).Contains(saved.Mode))
                 chat.SetMode(kind, saved.Mode);
         }

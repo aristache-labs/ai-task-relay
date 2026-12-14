@@ -27,6 +27,23 @@ public sealed class PlainFolderTests : IDisposable
         Assert.Equal(new[] { " M notes.txt", "?? new.txt" }, tracked.Snapshot().Changes.Order());
     }
 
+    [Fact]
+    public void ANestedRepositoryIsFingerprintedInsteadOfStoppingTheChat()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "with-nested")).FullName;
+        var tracked = GitWorktree.OpenPlainFolder(folder, Path.Combine(_root.FullName, "history-nested"));
+        var nested = Directory.CreateDirectory(Path.Combine(folder, "lib")).FullName;
+        new GitWorktree(nested).Run("init", "-q");
+        File.WriteAllText(Path.Combine(nested, "a.txt"), "a\n");
+
+        var before = tracked.Snapshot();
+        File.WriteAllText(Path.Combine(nested, "b.txt"), "b\n");
+        var after = tracked.Snapshot();
+
+        Assert.Contains("?? lib/", before.Changes);
+        Assert.NotEqual(before.Fingerprint, after.Fingerprint);
+    }
+
     internal sealed class PlainKey : IKeyProtector
     {
         public byte[] Protect(byte[] key) => [.. key];
@@ -117,6 +134,21 @@ public sealed class PlainFolderTests : IDisposable
         var rows = ToolStep.Changed(string.Join(ToolStep.Separator, ToolStep.FromPatch(folder, tracked.DiffTrees(before, tracked.SnapshotTree()))));
 
         Assert.Equal([("README.md", 1, 1), ("new.txt", 1, 0)], rows.Select(row => (row.Target, row.Added, row.Removed)).OrderBy(row => row.Target, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void NewAndDeletedBinaryFilesKeepTheirPathsInTheChangesPanel()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root.FullName, "binary")).FullName;
+        File.WriteAllBytes(Path.Combine(folder, "old.bin"), [0, 1, 2, 0]);
+        var tracked = GitWorktree.OpenPlainFolder(folder, Path.Combine(_root.FullName, "history-binary"));
+        var start = tracked.SnapshotTree();
+        File.WriteAllBytes(Path.Combine(folder, "new.png"), [0x89, 0, 0, 1]);
+        File.Delete(Path.Combine(folder, "old.bin"));
+
+        var paths = ToolStep.FromPatch(folder, tracked.DiffTrees(start, tracked.SnapshotTree())).Select(step => step.Split('\n', 2)[0]).ToList();
+
+        Assert.Equal([$"Edit `{Path.Combine(folder, "new.png")}`", $"Edit `{Path.Combine(folder, "old.bin")}`"], paths.Order());
     }
 
     [Fact]

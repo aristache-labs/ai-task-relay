@@ -195,6 +195,18 @@ public static class LaunchGate
                 new ProviderFacts("openai", "chatgpt", null, "read-only", "on-request"), false, environment, true)
             : null;
 
+    /// <summary>The one --settings value a chat may pass: Claude Code's fast mode, nothing that could add rules, hooks or tools.</summary>
+    public const string ClaudeFastSettings = "{\"fastMode\":true}";
+
+    private static IReadOnlyList<string> WithoutFastSettings(IReadOnlyList<string> arguments)
+    {
+        var list = arguments.ToList();
+        var at = list.IndexOf("--settings");
+        if (at >= 0 && at + 1 < list.Count && list[at + 1] == ClaudeFastSettings)
+            list.RemoveRange(at, 2);
+        return list;
+    }
+
     private static readonly string[] ForbiddenChatFlags =
     [
         "--bare", "--fallback-model", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions",
@@ -232,7 +244,7 @@ public static class LaunchGate
                 arguments.Count(argument => argument.StartsWith("--permission-prompt-tool", StringComparison.Ordinal)) != 1 ||
                 !ContainsPair(arguments, "--permission-prompt-tool", "stdio") ||
                 (mode != PermissionMode.FullAccess && arguments.Contains("bypassPermissions")) ||
-                arguments.Any(argument => ForbiddenChatFlags.Any(flag => argument == flag || argument.StartsWith(flag + "=", StringComparison.Ordinal)))))
+                WithoutFastSettings(arguments).Any(argument => ForbiddenChatFlags.Any(flag => argument == flag || argument.StartsWith(flag + "=", StringComparison.Ordinal)))))
             return Block("Claude must run in the chosen permission mode, without the user's own settings, with Relay answering every prompt.");
         if (!PermissionModes.For(agent).Contains(mode))
             return Block($"{agent} does not offer that permission mode.");

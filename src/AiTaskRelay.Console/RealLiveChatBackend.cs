@@ -93,7 +93,8 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
         if (permit.Permit is not { } granted)
             throw new InvalidOperationException(permit.Reason);
         CodexAdapter? adapter = null;
-        adapter = new CodexAdapter(context.Lease, new CodexLaunch(status.Executable!, arguments, settings.Model, settings.Effort, granted, route, resume),
+        adapter = new CodexAdapter(context.Lease, new CodexLaunch(status.Executable!, arguments, settings.Model, settings.Effort, granted, route, resume,
+            settings.Fast ? status.Models.FirstOrDefault(model => model.Id == settings.Model)?.FastTier : null),
             (method, parameters) => context.Approve(new ChatApproval(AgentKind.Codex,
                 method.Contains("commandExecution", StringComparison.Ordinal) ? "Run a command" : "Change files", CodexDetail(parameters))),
             context.Delta,
@@ -114,7 +115,8 @@ internal sealed class RealLiveChatBackend(AgentProbe probe) : ILiveChatBackend
 
     private static LiveChatAgent Claude(AgentStatus status, RequestedSettings settings, string? resume, LiveChatContext context)
     {
-        var arguments = ClaudeLaunchArguments.BuildChat(settings.Model, settings.Effort, resume, settings.Mode);
+        var arguments = ClaudeLaunchArguments.BuildChat(settings.Model, settings.Effort, resume, settings.Mode,
+            settings.Fast && status.Models.Any(model => model.Id == settings.Model && model.FastTier is not null));
         var environment = ClaudeSmoke.SanitizedEnvironment();
         var permit = LaunchGate.AuthorizeChat(AgentKind.Claude, status.Executable!, arguments, environment, settings.Model, settings.Effort, status.Models, signedIn: true, settings.Mode);
         if (permit.Permit is not { } granted)

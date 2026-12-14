@@ -12,17 +12,26 @@ internal sealed record ChatEntry(string ChatId, string Title, DateTime Updated, 
     /// <summary>How deep the sidebar nests it under the chat it was forked from.</summary>
     public int Depth { get; init; }
     public Avalonia.Thickness Indent => new(9 + Depth * 14, 4, 9, 4);
+    /// <summary>How many forks it has directly, and whether they are shown.</summary>
+    public int Forks { get; init; }
+    public bool Expanded { get; init; } = true;
+    public bool HasForks => Forks > 0;
+    public string ChevronTip => Expanded ? "Hide nested chats" : $"Show {Forks} nested chat{(Forks == 1 ? "" : "s")}";
 
-    /// <summary>Each chat followed by its forks (and theirs), keeping the given order among siblings; a fork whose parent is not listed is top level.</summary>
-    internal static List<ChatEntry> Nest(IReadOnlyList<ChatEntry> entries)
+    /// <summary>Each chat followed by its forks (and theirs), keeping the given order among siblings; a fork whose parent is not listed is top level.
+    /// The forks of a chat in <paramref name="collapsed"/> are left out.</summary>
+    internal static List<ChatEntry> Nest(IReadOnlyList<ChatEntry> entries, IReadOnlySet<string>? collapsed = null)
     {
         var ids = entries.Select(entry => entry.ChatId).ToHashSet();
         var nested = new List<ChatEntry>();
         void Add(ChatEntry entry, int depth)
         {
-            nested.Add(entry with { Depth = depth });
-            foreach (var child in entries.Where(child => child.ParentId == entry.ChatId))
-                Add(child, depth + 1);
+            var forks = entries.Where(child => child.ParentId == entry.ChatId).ToList();
+            var expanded = collapsed?.Contains(entry.ChatId) != true;
+            nested.Add(entry with { Depth = depth, Forks = forks.Count, Expanded = expanded });
+            if (expanded)
+                foreach (var child in forks)
+                    Add(child, depth + 1);
         }
         foreach (var root in entries.Where(entry => entry.ParentId is null || !ids.Contains(entry.ParentId)))
             Add(root, 0);

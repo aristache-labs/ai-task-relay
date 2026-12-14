@@ -4,7 +4,7 @@ namespace AiTaskRelay.Desktop;
 
 internal enum SetupState { Ok, Missing, NeedsAction, Warning }
 
-internal enum SetupAction { None, InstallGit, InstallCodex, InstallClaude, ChooseExecutable, SignInCodex, SignInClaude, CodexSandbox }
+internal enum SetupAction { None, InstallGit, InstallCodex, InstallClaude, ChooseExecutable, SignInCodex, SignInClaude, CodexSandbox, UpdateCodex, UpdateClaude }
 
 /// <summary>One line of the Setup screen: what was checked, what Relay found, and the one action that fixes it.</summary>
 internal sealed record SetupItem(string Name, SetupState State, string Detail, SetupAction Action = SetupAction.None);
@@ -16,7 +16,9 @@ internal sealed record SetupItem(string Name, SetupState State, string Detail, S
 internal static class SetupCheck
 {
     internal const string GitInstall = "winget install --id Git.Git --exact --source winget";
-    internal const string CodexInstall = "winget install --id OpenAI.Codex --exact --source winget";
+    // OpenAI's documented Windows install, which is also its update (learn.chatgpt.com/codex/cli); the winget package lags behind it.
+    internal const string CodexInstall = "irm https://chatgpt.com/codex/install.ps1 | iex";
+    internal const string CodexUpgrade = "winget upgrade --id OpenAI.Codex --exact --source winget";
     internal const string ClaudeInstall = "irm https://claude.ai/install.ps1 | iex";
 
     internal static string? InstallCommand(SetupAction action) => action switch
@@ -27,13 +29,33 @@ internal static class SetupCheck
         _ => null,
     };
 
-    internal static IReadOnlyList<SetupItem> Build(bool gitFound, AgentStatus codex, AgentStatus claude)
+    /// <summary>The CLI's own updater, run on the install Relay uses. Null for any other action.</summary>
+    /// Codex's own "update" cannot tell how it was installed, so the way is detected here: the standalone installer (codex-package.json
+    /// beside bin) reruns that installer, npm and winget installs use npm and winget, anything else tries the CLI's own updater.
+    internal static string? UpdateCommand(SetupAction action, string? executable)
+    {
+        if (executable is null || action is not (SetupAction.UpdateCodex or SetupAction.UpdateClaude))
+            return null;
+        if (action == SetupAction.UpdateCodex)
+        {
+            var path = executable.Replace('/', '\\');
+            if (System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(path)) is { } root && File.Exists(System.IO.Path.Combine(root, "codex-package.json")))
+                return CodexInstall;
+            if (path.Contains(@"\npm\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\node_modules\", StringComparison.OrdinalIgnoreCase))
+                return "npm install --global @openai/codex@latest";
+            if (path.Contains(@"\WinGet\", StringComparison.OrdinalIgnoreCase))
+                return CodexUpgrade;
+        }
+        return $"& '{executable.Replace("'", "''")}' update";
+    }
+
+    internal static IReadOnlyList<SetupItem> Build(bool gitFound, AgentStatus codex, AgentStatus claude, string? latestCodex = null, string? latestClaude = null)
     {
         List<SetupItem> items =
         [
             gitFound ? new("Git", SetupState.Ok, "Found on PATH.") : new("Git", SetupState.Missing, "Relay needs Git to track what agents change.", SetupAction.InstallGit),
-            Cli(codex, "Codex CLI", SetupAction.InstallCodex),
-            Cli(claude, "Claude Code", SetupAction.InstallClaude),
+            Cli(codex, "Codex CLI", SetupAction.InstallCodex, latestCodex, SetupAction.UpdateCodex),
+            Cli(claude, "Claude Code", SetupAction.InstallClaude, latestClaude, SetupAction.UpdateClaude),
         ];
         if (codex.Executable is not null)
         {
@@ -49,12 +71,14 @@ internal static class SetupCheck
         return items;
     }
 
-    private static SetupItem Cli(AgentStatus status, string name, SetupAction install)
+    private static SetupItem Cli(AgentStatus status, string name, SetupAction install, string? latest = null, SetupAction update = SetupAction.None)
     {
-        if (status.Executable is { } path)
-            return status.VersionVerified || status.Agent == AgentKind.Codex && status.CanChat
-                ? new(name, SetupState.Ok, $"{status.VersionText} at {path}")
-                : new(name, SetupState.Warning, $"{status.VersionText} at {path}. See the chat readiness checks below.");
+        if (status.Executable is { } path && LatestVersions.IsOlder(status.Version, latest))
+            return new(name, SetupState.Warning, $"{status.VersionText} at {path}. Update available: {latest} is the latest official release.", update);
+        if (status.Executable is { } path2)
+            return status.VersionVerified || status.CanChat
+                ? new(name, SetupState.Ok, $"{status.VersionText} at {path2}")
+                : new(name, SetupState.Warning, $"{status.VersionText} at {path2}. See the chat readiness checks below.");
         if (status.Candidates.Count > 1)
             return new(name, SetupState.NeedsAction,
                 $"{status.Candidates.Count} installs found. Choose one below; removing the extra install is up to you:\n  " + string.Join("\n  ", status.Candidates),

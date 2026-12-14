@@ -235,7 +235,8 @@ public sealed partial class ToolStep : INotifyPropertyChanged
             else if (!inHunks && line.StartsWith("--- a/", StringComparison.Ordinal))
                 path ??= line[6..];
             else if (!inHunks && line.StartsWith("Binary files ", StringComparison.Ordinal) && BinaryPath().Match(line) is { Success: true } binary)
-                path = binary.Groups[1].Value;
+                // A new binary has only the b/ side and a deleted one only the a/ side; an empty path would mean the folder itself.
+                path = binary.Groups[2].Success ? binary.Groups[2].Value : binary.Groups[1].Value;
             else if (line.StartsWith("@@ ", StringComparison.Ordinal) || inHunks)
             {
                 inHunks = true;
@@ -248,12 +249,12 @@ public sealed partial class ToolStep : INotifyPropertyChanged
 
         void Flush()
         {
-            if (path is not null)
+            if (!string.IsNullOrEmpty(path))
                 steps.Add($"Edit `{Path.GetFullPath(Path.Combine(root, path))}`\n" + string.Join("\n", hunks).TrimEnd('\n'));
         }
     }
 
-    [GeneratedRegex(@"Binary files (?:a/(.+?)|/dev/null) and (?:b/.+|/dev/null) differ")]
+    [GeneratedRegex(@"Binary files (?:a/(.+?)|/dev/null) and (?:b/(.+)|/dev/null) differ")]
     private static partial Regex BinaryPath();
 
     // A Codex change lists several files under one title: each file's path line, then its hunks. Give each file its own step.

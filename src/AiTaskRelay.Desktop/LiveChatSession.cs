@@ -154,6 +154,9 @@ internal sealed partial class LiveChatSession : IRelaySession
     {
         if (Snapshot.Busy || _lease.IsHeld)
             return "Stop the running turn before discarding changes.";
+        // A nested repository shows as one "Subproject commit" row; Relay never deletes or resets a whole repository.
+        if (Directory.Exists(fullPath))
+            return $"\"{Path.GetFileName(fullPath)}\" is a separate Git repository inside the project, so Relay leaves it alone. Move or delete that folder yourself if you do not need it.";
         try { _worktree.RestorePath(tree, Path.GetRelativePath(_worktree.Path, fullPath)); }
         catch (Exception error) when (error is IOException or ArgumentException) { return $"Could not discard: {error.Message}"; }
         return null;

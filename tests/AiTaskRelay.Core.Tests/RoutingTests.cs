@@ -23,21 +23,25 @@ public sealed class RoutingTests
         Assert.Equal(JobKind.Change, RoutePlan.Classify(new string('x', RoutePlan.LongMessage)));
 
     [Fact]
-    public void DefaultTiersUseTheComposerModelAtItsLowestAndHighestAllowedEffort()
+    public void DefaultTiersUseTheComposerModelAndEffortAndStrongTakesTheHighestAllowed()
     {
         var normal = new RequestedSettings("sol", "medium");
         var preference = AgentPreference.Unrestricted; // max is off by default
-        Assert.Equal(new RequestedSettings("sol", "low"), RoutePlan.Resolve(RouteTier.Light, null, normal, preference, Catalog));
+        Assert.Equal(normal, RoutePlan.Resolve(RouteTier.Light, null, normal, preference, Catalog));
         Assert.Equal(normal, RoutePlan.Resolve(RouteTier.Normal, null, normal, preference, Catalog));
         Assert.Equal(new RequestedSettings("sol", "high"), RoutePlan.Resolve(RouteTier.Strong, null, normal, preference, Catalog));
     }
 
     [Fact]
-    public void ASavedTierIsUsedOnlyWhileTheLimitsAllowIt()
+    public void ASavedTierPicksOnlyTheModelAndKeepsTheComposerEffort()
     {
-        var normal = new RequestedSettings("sol", "medium");
+        var normal = new RequestedSettings("sol", "high");
+        Assert.Equal(new RequestedSettings("terra", "medium"), // terra has no "high": its middle effort
+            RoutePlan.Resolve(RouteTier.Light, new("terra", ""), normal, AgentPreference.Unrestricted, Catalog));
         Assert.Equal(new RequestedSettings("terra", "low"),
-            RoutePlan.Resolve(RouteTier.Light, new("terra", "low"), normal, AgentPreference.Unrestricted, Catalog));
+            RoutePlan.Resolve(RouteTier.Light, new("terra", ""), normal with { Effort = "low" }, AgentPreference.Unrestricted, Catalog));
+        Assert.Equal(new RequestedSettings("sol", "medium"),
+            RoutePlan.Resolve(RouteTier.Normal, new("gone", ""), normal with { Effort = "medium" }, AgentPreference.Unrestricted, Catalog));
         Assert.Equal(new RequestedSettings("sol", "high"),
             RoutePlan.Resolve(RouteTier.Strong, new("sol", "max"), normal, AgentPreference.Unrestricted, Catalog));
     }
@@ -56,7 +60,7 @@ public sealed class RoutingTests
     }
 
     [Fact]
-    public async Task AutoRunsAQuestionAtLightAndAChangeAtNormal()
+    public async Task AutoKeepsTheComposerEffortForQuestionsAndChanges()
     {
         if (!OperatingSystem.IsWindows())
             return;
@@ -67,12 +71,29 @@ public sealed class RoutingTests
             session.Select(AgentKind.Codex, new("gpt-6.1-sol", "medium"));
             session.Auto = true;
             Assert.True(session.Send("what does the parser do?"));
-            Assert.Equal("low", backend.Agents[0].Settings.Effort);
+            Assert.Equal("medium", backend.Agents[0].Settings.Effort);
             backend.Agents[0].Finish();
             await Until(() => !session.Snapshot.Busy);
             Assert.True(session.Send("add a page"));
             Assert.Equal("medium", backend.Agents[1].Settings.Effort);
             Assert.Equal("Codex is working · Auto: change → gpt-6.1-sol / medium", session.Snapshot.Status);
+        }
+        finally { Close(opened); }
+    }
+
+    [Fact]
+    public async Task FastIsRequestedOnlyOnAModelThatListsAFasterTier()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        var opened = await OpenAsync();
+        var (session, _, _) = opened;
+        try
+        {
+            session.Select(AgentKind.Codex, new("gpt-6.1-sol", "medium"));
+            session.SetFast(AgentKind.Codex, true);
+            Assert.True(session.Fast(AgentKind.Codex));
+            Assert.False(session.Planned(AgentKind.Codex)!.Fast); // the fixture's model lists no service tier
         }
         finally { Close(opened); }
     }

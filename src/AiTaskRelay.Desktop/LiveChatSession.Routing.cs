@@ -74,10 +74,34 @@ internal sealed partial class LiveChatSession
     {
         if (!_selections.TryGetValue(kind, out var manual) || !Valid(kind, manual))
             return null;
-        if (!Auto)
-            return manual;
         var tier = _escalate ? RouteTier.Strong : RoutePlan.TierFor(_job);
-        return Tier(kind, tier) is { } routed ? manual with { Model = routed.Model, Effort = routed.Effort } : manual;
+        var pick = Auto && Tier(kind, tier) is { } routed ? manual with { Model = routed.Model, Effort = routed.Effort } : manual;
+        // Faster speed only on a model that lists it; on Auto a routed model without it runs at standard speed.
+        return pick with { Fast = _fast.Contains(kind) && SupportsFast(kind, pick.Model) };
+    }
+
+    private readonly HashSet<AgentKind> _fast = [];
+
+    /// <summary>The operator's 1.5x speed choice for this agent; it costs more usage and applies only to models that offer it.</summary>
+    public bool Fast(AgentKind kind)
+    {
+        lock (_gate)
+            return _fast.Contains(kind);
+    }
+
+    public void SetFast(AgentKind kind, bool on)
+    {
+        lock (_gate)
+        {
+            if (on ? _fast.Add(kind) : _fast.Remove(kind))
+                _version++;
+        }
+    }
+
+    internal bool SupportsFast(AgentKind kind, string model)
+    {
+        lock (_gate)
+            return _catalogs.TryGetValue(kind, out var catalog) && catalog.Any(option => option.Id == model && option.FastTier is not null);
     }
 
     private string Describe(RequestedSettings settings) =>

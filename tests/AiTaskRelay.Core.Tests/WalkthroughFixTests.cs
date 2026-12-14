@@ -130,7 +130,7 @@ public sealed class WalkthroughFixTests
             Assert.NotNull(preview);
             Assert.Equal(AgentKind.Claude, preview.Receiver);
             var previewPair = session.Planned(preview.Receiver);
-            Assert.Equal(new RequestedSettings("claude-haiku-5-5", "low"), previewPair);
+            Assert.Equal(new RequestedSettings("claude-haiku-5-5", "medium"), previewPair); // the tier picks the model, the composer the effort
             Assert.True(session.Confirm(preview));
             var receivingAgent = opened.Backend.Agents[1];
             Assert.Equal(previewPair, receivingAgent.Settings);
