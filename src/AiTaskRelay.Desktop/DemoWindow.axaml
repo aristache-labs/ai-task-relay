@@ -251,8 +251,8 @@
       <Setter Property="Foreground" Value="#8F8B84" />
     </Style>
     <Style Selector="Border.composerPicker">
-      <Setter Property="Background" Value="#21201E" />
-      <Setter Property="BorderBrush" Value="#373531" />
+      <Setter Property="Background" Value="#262624" />
+      <Setter Property="BorderBrush" Value="#3A3936" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="6" />
       <Setter Property="Padding" Value="8,0,0,0" />
@@ -260,6 +260,14 @@
     <Style Selector="Border.composerPicker ComboBox">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ComboBox.dimmed">
+      <Setter Property="Foreground" Value="#8F8B84" />
+    </Style>
+    <Style Selector="Button.switchAgent, ToggleButton.switchAgent">
+      <Setter Property="Background" Value="#262624" />
+      <Setter Property="BorderBrush" Value="#3A3936" />
+      <Setter Property="Foreground" Value="#E6E2DB" />
     </Style>
     <Style Selector="Border.pill">
       <Setter Property="Background" Value="#1E2B29" />
@@ -810,14 +818,14 @@
                 <TextBlock Classes="muted" Text="Enter to send" FontSize="11" VerticalAlignment="Center"
                            IsVisible="{Binding IsVisible, ElementName=SendButton}" />
                 <Grid>
-                  <Button x:Name="SendButton" Classes="tool" Background="#373531" Foreground="#F0EDE7" Content="↑" FontSize="16"
+                  <Button x:Name="SendButton" Classes="tool" Background="#3A3936" Foreground="#F0EDE7" Content="↑" FontSize="16"
                           AutomationProperties.Name="Send message" ToolTip.Tip="Send message (Enter)" Click="Send" IsEnabled="False" />
                   <Button x:Name="StopButton" Classes="tool" Background="#373531" Foreground="#F0EDE7" Content="■" FontSize="12"
                           AutomationProperties.Name="Stop" ToolTip.Tip="Stop the current turn" Click="Stop" IsEnabled="False" IsVisible="False" />
                 </Grid>
               </StackPanel>
               <WrapPanel ItemSpacing="6" LineSpacing="5">
-                <Border Classes="pill">
+                <Border x:Name="ChatAgentPill" Classes="pill">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <Ellipse x:Name="ChatAgentDot" Fill="#A3B49A" Width="6" Height="6" VerticalAlignment="Center" />
                     <TextBlock x:Name="ChatAgentLabel" Text="Idle" FontWeight="SemiBold" FontSize="12" Foreground="#A3B49A" />
@@ -827,26 +835,35 @@
                   <TextBlock x:Name="DemoComposerSelection" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="270" />
                 </Border>
                   <Border x:Name="ChatPicker" Classes="composerPicker" IsVisible="False" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                      <TextBlock Text="Model" Classes="muted" FontSize="12" VerticalAlignment="Center" />
-                      <local:ComposerMenu x:Name="ChatModelSelector" Classes="compact richMenu" MaxWidth="155" AppliesFromNextMessage="True"
-                            AutomationProperties.Name="Model for the active agent" SelectionChanged="ChatPickerChanged" PlaceholderText="Model" />
-                    </StackPanel>
+                    <!-- One pill like the design: "GPT-5 Codex Medium ⌄", the effort dimmed beside the model. -->
+                    <Panel>
+                      <!-- The selectors hold the choices and apply them; the button below opens them as one cascading menu. -->
+                      <local:ComposerMenu x:Name="ChatModelSelector" IsVisible="False" SelectionChanged="ChatPickerChanged" />
+                      <Border x:Name="ChatEffortPicker" IsVisible="False" />
+                      <local:ComposerMenu x:Name="ChatEffortSelector" IsVisible="False" SelectionChanged="ChatPickerChanged" />
+                      <Button x:Name="ChatModelButton" BorderThickness="0" Background="Transparent" Padding="0,4,8,4" MinHeight="28"
+                              Click="OpenModelMenu" AutomationProperties.Name="Model and effort for the active agent">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                          <TextBlock FontSize="12" Foreground="#E6E2DB" VerticalAlignment="Center" MaxWidth="150" TextTrimming="CharacterEllipsis"
+                                     Text="{Binding SelectedItem, ElementName=ChatModelSelector, Converter={x:Static local:ComposerMenu.Label}, FallbackValue=Model}" />
+                          <TextBlock FontSize="12" Foreground="#8F8B84" VerticalAlignment="Center"
+                                     IsVisible="{Binding IsVisible, ElementName=ChatEffortPicker}"
+                                     Text="{Binding SelectedItem, ElementName=ChatEffortSelector, Converter={x:Static local:ComposerMenu.Label}}" />
+                          <TextBlock Text="⌄" FontSize="11" Foreground="#8F8B84" Margin="0,-4,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                    </Panel>
                   </Border>
-                  <Border x:Name="ChatEffortPicker" Classes="composerPicker" VerticalAlignment="Center" IsVisible="False"
-                          IsEnabled="{Binding IsEnabled, ElementName=ChatPicker}">
-                    <StackPanel Orientation="Horizontal">
-                      <TextBlock Text="Effort" Classes="muted" FontSize="12" VerticalAlignment="Center" />
-                      <local:ComposerMenu x:Name="ChatEffortSelector" Classes="compact richMenu" AppliesFromNextMessage="True"
-                            AutomationProperties.Name="Effort for the active agent"
-                            SelectionChanged="ChatPickerChanged" PlaceholderText="Effort" />
-                    </StackPanel>
-                  </Border>
-                  <local:ComposerMenu x:Name="ChatModeSelector" Classes="compact richMenu" AppliesFromNextMessage="True" AutomationProperties.Name="Permissions for the active agent"
-                            IsVisible="{Binding IsVisible, ElementName=ChatPicker}" IsEnabled="{Binding IsEnabled, ElementName=ChatPicker}"
+                  <Border Classes="composerPicker" VerticalAlignment="Center"
+                          IsVisible="{Binding IsVisible, ElementName=ChatPicker}" IsEnabled="{Binding IsEnabled, ElementName=ChatPicker}">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                      <TextBlock Text="&#xE83D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#B0ACA4" VerticalAlignment="Center" />
+                      <local:ComposerMenu x:Name="ChatModeSelector" Classes="compact richMenu" AppliesFromNextMessage="True" AutomationProperties.Name="Permissions for the active agent"
                             SelectionChanged="ChatModeChanged" PlaceholderText="Permissions" />
-                <Button x:Name="SwitchButton" Classes="switchAgent" Padding="7,4" FontSize="12" MinHeight="28"
-                        Content="⇄ Switch" Click="Switch" IsEnabled="False" VerticalAlignment="Center"
+                    </StackPanel>
+                  </Border>
+                <Button x:Name="SwitchButton" Classes="switchAgent" Padding="9,4" FontSize="12" MinHeight="28"
+                        Content="⇄  Switch agent" Click="Switch" IsEnabled="False" VerticalAlignment="Center"
                         AutomationProperties.Name="Switch agent" ToolTip.Tip="Switch agent" />
                 <ToggleButton x:Name="CollaborateToggle" Classes="switchAgent" Padding="7,4" FontSize="12" MinHeight="28" VerticalAlignment="Center"
                         Content="⚑ Collaborate" IsCheckedChanged="CollaborateChanged" IsVisible="{Binding IsVisible, ElementName=ChatPicker}"

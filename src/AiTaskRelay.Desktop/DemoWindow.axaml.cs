@@ -1004,6 +1004,13 @@ public sealed partial class DemoWindow : Window
     {
         var ink = kind switch { AgentKind.Claude => ClaudeInk, AgentKind.Codex => CodexInk, _ => IdleInk };
         ChatAgentLabel.Foreground = ChatAgentDot.Fill = ActiveAgent.Foreground = RailAgentBadge.Foreground = ink;
+        // Tinted agent chip, as in the design: Codex periwinkle, Claude clay, sage when idle.
+        (ChatAgentPill.Background, ChatAgentPill.BorderBrush) = kind switch
+        {
+            AgentKind.Claude => (Brush.Parse("#33261F"), Brush.Parse("#5A3E30")),
+            AgentKind.Codex => (Brush.Parse("#262B3D"), Brush.Parse("#3F4A6E")),
+            _ => (Brush.Parse("#1E2B29"), Brush.Parse("#33564A")),
+        };
     }
 
     private void SetChangeRows(IReadOnlyList<CheckRow> checks, IReadOnlyList<string> files)
