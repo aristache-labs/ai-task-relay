@@ -1,5 +1,30 @@
 # ai-task-relay
 
+## 1.3.3
+
+### Added
+
+- support nested git repositories in worktrees and improve model menu UI (300ef23)
+- add 1.5x speed toggle and fast-mode support for Claude and Codex models (c5d3c33)
+- add update checks and upgrade actions for Codex and Claude CLIs in setup (b89265c)
+- add collapsible chat forks and sections in sidebar (613f2fb)
+- allow clicking entire section header row to toggle sidebar sections (bf8db1f)
+- add manual check rerun, diff file export, and UI improvements in Changes panel (88f4882)
+- group repeated check runs into single collapsible cards and add clear check functionality (01cb04b)
+
+### Fixed
+
+- allow any agent passing chat preflight to be marked OK in setup (ceb8870)
+- improve Codex update command selection based on installation method (c85fdc8)
+- correctly extract paths for new and deleted binary files in patch parser (0c944d5)
+
+### Changed
+
+- redesign chat picker and agent pill styles in DemoWindow (5a5634c)
+- redesign model selection flyout and add UI tests (f91b87a)
+
+
+
 ## 1.3.2
 
 ### Added
